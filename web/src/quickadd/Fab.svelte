@@ -57,11 +57,13 @@
     border-radius: var(--shape-md);
   }
 
+  /* The key cap is drawn as a stroke, so its letter sits on the primary itself (5.3:1, not 3.9:1 on a tint) */
   .fab kbd {
     margin-left: 2px;
     padding: 0 6px;
     border-radius: var(--shape-xs);
-    background: color-mix(in srgb, var(--md-sys-color-on-primary) 18%, transparent);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-on-primary) 55%, transparent);
     font: 600 calc(12px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
