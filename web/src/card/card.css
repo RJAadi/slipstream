@@ -46,6 +46,12 @@
   outline: 0;
 }
 
+/* While the tiles travel (explode and collapse) the card clips them as it
+   always does, but offers no scrollbar for the moment they overflow it */
+.xo-card.is-flying {
+  overflow: hidden;
+}
+
 .xo-ghosts {
   position: absolute;
   inset: 0;

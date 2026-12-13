@@ -4,7 +4,8 @@
  * task's fields in the card, and a long title on a strip.
  */
 
-import { test, expect, openBoard, strip, boardEl, iso, ZONE } from './fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import { test, expect, openBoard, strip, boardEl, tucked, settled, escapeRe, iso, ZONE } from './fixtures.ts';
 
 const HOUR = 3_600_000;
 
@@ -143,22 +144,81 @@ test('a long title stays on one line and ends in an ellipsis; its strip keeps th
   expect(eta$.x + eta$.width).toBeLessThanOrEqual(long$.x + long$.width);
 });
 
+/**
+ * Count the frames in which the card box could scroll: it overflows and isn't
+ * clipped, so a scrollbar shows (Playwright hides scrollbars; a desktop
+ * browser doesn't). Runs until `stopWatch`.
+ */
+async function watchScroll(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { scrollFrames: number; watching: boolean };
+    w.scrollFrames = 0;
+    w.watching = true;
+    const tick = () => {
+      const c = document.querySelector<HTMLElement>('.xo-card');
+      if (c && getComputedStyle(c).overflowY !== 'hidden' && c.scrollHeight - c.clientHeight > 1) w.scrollFrames++;
+      if (w.watching) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const stopWatch = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { scrollFrames: number; watching: boolean };
+    w.watching = false;
+    return w.scrollFrames;
+  });
+
+/**
+ * Open the card of every strip in `lists` and return the titles opened. No
+ * card scrolls once open, nor while it explodes and collapses (tiles flying
+ * in from a strip low on the screen would otherwise overflow the card box).
+ */
+async function cardsFit(page: Page, lists: Locator): Promise<string[]> {
+  const titles = await lists.locator('.task[data-id] .t-title').allTextContents();
+  for (const title of titles) {
+    const hit = lists.locator('.task[data-id]').filter({ has: page.locator('.t-title', { hasText: new RegExp(`^${escapeRe(title)}$`) }) });
+    await watchScroll(page);
+    await hit.locator('.t-hit').click();
+    const card = page.locator('.xo:not(.is-pending) .xo-card');
+    await expect(card).toBeVisible();
+    await settled(page);
+    const fit = await card.evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect.soft(fit, `${title} scrolls`).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.xo')).toHaveCount(0);
+    expect.soft(await stopWatch(page), `${title} shows a scrollbar while it opens or closes`).toBe(0);
+  }
+  return titles;
+}
+
+/** A board's lists: active, held (the Holding stack opened) and landed. */
+async function boardLists(page: Page, board: Locator): Promise<Locator> {
+  const holding = board.locator('.holding-btn');
+  if ((await holding.count()) && (await holding.getAttribute('aria-expanded')) !== 'true') await holding.click();
+  return board.locator('.task-list[data-list="active"], .holding-list, .landed-list');
+}
+
 test('every demo card fits at 1440×900, with Status in the State tile behind a picker', async ({ page, api }) => {
+  // All 30 demo cards, each opened and closed in full
+  test.slow();
   await api.loadDemo();
   await openBoard(page);
 
-  // No card on a main board scrolls
-  const titles = await page.locator('.boards .task-list[data-list="active"] .task[data-id] .t-title').allTextContents();
-  expect(titles.length).toBeGreaterThan(8);
-  for (const title of titles) {
-    await strip(page, title).locator('.t-hit').click();
-    const card = page.locator('.xo:not(.is-pending) .xo-card');
-    await expect(card).toBeVisible();
-    const fit = await card.evaluate((el) => el.scrollHeight - el.clientHeight);
-    expect(fit, `${title} scrolls`).toBeLessThanOrEqual(1);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.xo')).toHaveCount(0);
+  // No card scrolls: on the main boards (active, held and landed), and on each standby board revealed
+  const opened: string[] = [];
+  for (const board of await page.locator('.boards section.board').all()) opened.push(...(await cardsFit(page, await boardLists(page, board))));
+  const standby = await page.locator('.sb-tucked .bh-name').allTextContents();
+  expect(standby.length).toBeGreaterThan(0);
+  for (const name of standby) {
+    await tucked(page, name).click();
+    opened.push(...(await cardsFit(page, await boardLists(page, boardEl(page, name)))));
+    await page.getByRole('button', { name: 'Tuck all standby boards away' }).click();
+    await expect(tucked(page, name)).toBeVisible();
   }
+  const onBoards = (await api.tasks('board')).map((t) => t.title);
+  expect(opened.toSorted()).toEqual(onBoards.toSorted());
 
   // The 11-option Status is one chip in the State tile; its picker lists every option
   await strip(page, 'Renew infra certificates').locator('.t-hit').click();

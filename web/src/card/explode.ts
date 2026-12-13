@@ -413,6 +413,8 @@ export function openCard(strip: HTMLElement | null, card: HTMLElement, parts: Ca
       : null;
 
   strip?.classList.add('is-lifted');
+  // Tiles flying in from a strip below the card overflow it: no scrollbar while they fly
+  card.classList.add('is-flying');
 
   const ex: Explosion = {
     card,
@@ -463,6 +465,7 @@ export function settleCard(ex: Explosion): void {
   ex.anims = [];
   ex.fades = [];
   ex.ghostEls = [];
+  ex.card.classList.remove('is-flying');
   fitSurface(ex);
 }
 
@@ -491,6 +494,7 @@ export function closeCard(
     }
   };
 
+  ex.card.classList.add('is-flying');
   const strip = to instanceof HTMLElement ? to : null;
   const toStrip = stripOnScreen(strip) && !opts.fade && !ex.opts.reduced ? strip : null;
   const toOrigin = !strip && to && !opts.fade && !ex.opts.reduced ? (to as Origin) : null;
