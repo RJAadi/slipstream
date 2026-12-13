@@ -276,17 +276,19 @@
 
   const sectorEntries = $derived<MenuEntry[]>([
     { kind: 'header', text: 'Sector' },
-    { kind: 'item', label: 'No sector', checked: !task.sectorId, onselect: () => edits.patch({ sectorId: null }) },
+    { kind: 'item', label: 'No sector', checked: !task.sectorId, disc: null, onselect: () => edits.patch({ sectorId: null }) },
     ...[...app.sectors]
       .sort((a, b) => a.position - b.position)
-      .map(
-        (s): MenuEntry => ({
+      .map((s): MenuEntry => {
+        const { colorSet, icon } = sectorLook(s);
+        return {
           kind: 'item',
           label: s.name,
           checked: s.id === task.sectorId,
+          disc: { colorSet, icon },
           onselect: () => edits.patch({ sectorId: s.id }),
-        })
-      ),
+        };
+      }),
   ]);
 
   const fieldEntries = $derived<MenuEntry[]>([

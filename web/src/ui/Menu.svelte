@@ -31,6 +31,8 @@
     danger?: boolean;
     /** The accessible name, when the visible label leaves something out. */
     ariaLabel?: string;
+    /** A sector's disc before the label: its colour set (`data-sc`) and icon; `null` is the empty disc of "none". */
+    disc?: { colorSet: string; icon: string } | null;
     /** Opens this submenu beside the item instead of running an action. */
     submenu?: MenuEntry[];
     onselect?: () => void;
@@ -342,6 +344,13 @@
           {:else if entry.icon}
             <span class="mi-i"><Icon name={entry.icon} size={20} /></span>
           {/if}
+          {#if entry.disc !== undefined}
+            {#if entry.disc}
+              <span class="mi-disc" data-sc={entry.disc.colorSet} aria-hidden="true"><Icon name={entry.disc.icon} size={14} /></span>
+            {:else}
+              <span class="mi-disc is-none" aria-hidden="true"></span>
+            {/if}
+          {/if}
           <span class="mi-t">{entry.label}</span>
           {#if entry.submenu}
             <span class="mi-i"><Icon name="arrow_right" size={20} /></span>
@@ -439,6 +448,24 @@
   .mi-pad {
     width: 20px;
     flex: none;
+  }
+
+  /* A sector's disc, as on its strips: the colour that means the sector, where it is picked */
+  .mi-disc {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-right: -4px;
+    border-radius: 50%;
+    background: var(--sc);
+    color: var(--sc-on);
+  }
+
+  .mi-disc.is-none {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--md-sys-color-outline);
   }
 
   .mi-t {
