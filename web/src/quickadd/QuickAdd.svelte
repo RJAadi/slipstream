@@ -73,7 +73,68 @@
 
   function pick(id: Id) {
     templateId = templateId === id ? null : id;
+    roving = id;
     input.focus();
+  }
+
+  // ---- The template row: one tab stop, and a cue while chips are out of view ----
+
+  let tplRow = $state<HTMLDivElement>();
+  /** The chip the arrows last moved to; the chosen template, else the first, when none. */
+  let roving = $state<Id | null>(null);
+  const tabStop = $derived(
+    templates.find((t) => t.id === roving)?.id ?? templates.find((t) => t.id === templateId)?.id ?? templates[0]?.id ?? null
+  );
+  /** Which ends of the row have chips out of view. */
+  let tplOff = $state<'before' | 'after' | 'both' | null>(null);
+
+  function tplKey(e: KeyboardEvent, i: number) {
+    const last = templates.length - 1;
+    const to =
+      e.key === 'ArrowRight' ? Math.min(last, i + 1)
+      : e.key === 'ArrowLeft' ? Math.max(0, i - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : null;
+    if (to === null) return;
+    e.preventDefault();
+    roving = templates[to].id;
+    tplRow?.querySelectorAll<HTMLButtonElement>('.qa-tpl')[to]?.focus();
+  }
+
+  function measureTpls() {
+    const row = tplRow;
+    if (!row) return;
+    const before = row.scrollLeft > 1;
+    const after = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    tplOff = before && after ? 'both' : before ? 'before' : after ? 'after' : null;
+  }
+
+  /** Bring the next chip cut by the edge (or the one before) fully into view. */
+  function stepTpls(dir: -1 | 1) {
+    const row = tplRow;
+    if (!row) return;
+    const view = row.getBoundingClientRect();
+    const edge = 40; // the fade and the button over it
+    const chips = Array.from(row.querySelectorAll<HTMLElement>('.qa-tpl'), (el) => el.getBoundingClientRect());
+    const next = dir > 0 ? chips.find((c) => c.right > view.right - edge) : [...chips].reverse().find((c) => c.left < view.left + edge);
+    if (!next) return;
+    const by = dir > 0 ? next.right - (view.right - edge) : next.left - (view.left + edge);
+    row.scrollBy({ left: by, behavior: reduced ? 'auto' : 'smooth' });
+  }
+
+  function watchRow(node: HTMLElement) {
+    const ro = new ResizeObserver(measureTpls);
+    ro.observe(node);
+    for (const chip of Array.from(node.children)) ro.observe(chip);
+    node.addEventListener('scroll', measureTpls, { passive: true });
+    measureTpls();
+    return {
+      destroy() {
+        ro.disconnect();
+        node.removeEventListener('scroll', measureTpls);
+      },
+    };
   }
 
   // ---- Open and close ----
@@ -204,7 +265,8 @@
 
   // ---- Keys ----
 
-  const CONTROLS = 'button:not([disabled]), input:not([disabled])';
+  // Template chips other than the row's tab stop are left out: the arrows reach them
+  const CONTROLS = 'button:not([disabled]):not([tabindex="-1"]), input:not([disabled])';
 
   function onKey(e: KeyboardEvent) {
     if (e.isComposing) return;
@@ -270,13 +332,34 @@
 
     <div class="qa-foot" data-k="qa-foot">
       {#if templates.length}
-        <div class="qa-tpls" role="group" aria-labelledby="{uid}-tpl">
+        <div class="qa-tpl-row" data-off={tplOff}>
           <span class="qa-cap" id="{uid}-tpl">Templates</span>
-          {#each templates as t (t.id)}
-            <button type="button" class="qa-tpl sl" aria-pressed={t.id === templateId} onclick={() => pick(t.id)}>
-              <Icon name={t.id === templateId ? 'check' : 'bookmark_add'} size={18} />{t.name}
-            </button>
-          {/each}
+          <div class="qa-tpl-view">
+            <div bind:this={tplRow} class="qa-tpls" role="group" aria-labelledby="{uid}-tpl" use:watchRow>
+              {#each templates as t, i (t.id)}
+                <button
+                  type="button"
+                  class="qa-tpl sl"
+                  aria-pressed={t.id === templateId}
+                  tabindex={t.id === tabStop ? 0 : -1}
+                  onclick={() => pick(t.id)}
+                  onkeydown={(e) => tplKey(e, i)}
+                >
+                  <Icon name={t.id === templateId ? 'check' : 'bookmark_add'} size={18} />{t.name}
+                </button>
+              {/each}
+            </div>
+            {#if tplOff === 'before' || tplOff === 'both'}
+              <button type="button" class="qa-tpl-step sl before" aria-label="Earlier templates" title="Earlier templates" onclick={() => stepTpls(-1)}>
+                <Icon name="keyboard_arrow_left" size={20} />
+              </button>
+            {/if}
+            {#if tplOff === 'after' || tplOff === 'both'}
+              <button type="button" class="qa-tpl-step sl after" aria-label="More templates" title="More templates" onclick={() => stepTpls(1)}>
+                <Icon name="keyboard_arrow_right" size={20} />
+              </button>
+            {/if}
+          </div>
         </div>
       {/if}
       <span class="qa-keys" aria-hidden="true"><kbd>Enter</kbd> adds · <kbd>Shift</kbd> <kbd>Enter</kbd> full form</span>
@@ -474,21 +557,69 @@
     color: var(--sc);
   }
 
-  /* Templates on the left, the keys on the right */
+  /* The templates take the full width; the keys sit under them, on the right */
   .qa-foot {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 32px;
+    flex-direction: column;
+    gap: 6px;
     margin-top: 8px;
   }
 
   .qa-keys {
-    flex: none;
-    margin-left: auto;
+    align-self: flex-end;
     font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
     white-space: nowrap;
+  }
+
+  .qa-tpl-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .qa-tpl-view {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Chips out of view fade at that edge, under a button that brings the next one in */
+  .qa-tpl-row[data-off='after'] .qa-tpls {
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+
+  .qa-tpl-row[data-off='before'] .qa-tpls {
+    mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+  }
+
+  .qa-tpl-row[data-off='both'] .qa-tpls {
+    mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  }
+
+  .qa-tpl-step {
+    position: absolute;
+    top: 0;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-full, 50%);
+    background-color: var(--md-sys-color-surface-high);
+    box-shadow: inset 0 0 0 1px var(--md-sys-color-outline-variant);
+    color: var(--md-sys-color-on-surface-variant);
+    --sl-c: var(--md-sys-color-on-surface-variant);
+  }
+
+  .qa-tpl-step.before {
+    left: 0;
+  }
+
+  .qa-tpl-step.after {
+    right: 0;
   }
 
   .qa-keys kbd {
@@ -497,7 +628,6 @@
 
   .qa-tpls {
     display: flex;
-    flex: 0 1 auto;
     align-items: center;
     gap: 6px;
     min-width: 0;

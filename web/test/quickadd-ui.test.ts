@@ -282,6 +282,33 @@ describe('quick add', () => {
     expect(tasksApi.addAlarm).toHaveBeenCalledWith('new1', { kind: 'before_eta', offsetMs: 10 * 60_000, repeatEveryMs: null });
   });
 
+  it('template chips are one tab stop: arrows, Home and End move between them', async () => {
+    open({ templates: [template(), template({ id: 't2', name: 'Errand run', position: 1 }), template({ id: 't3', name: 'Call back', position: 2 })] });
+    await settle();
+    const chipsNow = () => screen.getAllByRole('button', { name: /Pay an invoice|Errand run|Call back/ });
+    const tabbable = () => chipsNow().filter((b) => b.tabIndex === 0).map((b) => b.textContent?.trim());
+    expect(tabbable()).toEqual(['Pay an invoice']);
+
+    const [first, second, third] = chipsNow();
+    first.focus();
+    await fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(second);
+    expect(tabbable()).toEqual(['Errand run']);
+    await fireEvent.keyDown(second, { key: 'End' });
+    expect(document.activeElement).toBe(third);
+    await fireEvent.keyDown(third, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(third);
+    await fireEvent.keyDown(third, { key: 'Home' });
+    expect(document.activeElement).toBe(first);
+    await fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(first);
+
+    // The chosen template is the tab stop
+    await fireEvent.click(third);
+    await settle();
+    expect(tabbable()).toEqual(['Call back']);
+  });
+
   it('typed tokens override the template', async () => {
     const { input } = open({ templates: [template()] });
     await fireEvent.click(screen.getByRole('button', { name: 'Pay an invoice' }));
