@@ -11,7 +11,8 @@
  *   under 3:1 (light teal, gold, yellow …).
  * - `--sc-c` the task container: tint50, dark shade40 (for a derived colour
  *   whose shade40 is near black, the first of shade30 and shade20 that isn't,
- *   so the container keeps its hue).
+ *   so the container keeps its hue; navy's lift, an electric blue, is then
+ *   held at the approved blue's lightness and chroma).
  * - `--sc-cc` the chip on the container: tint60, dark the step above the
  *   container.
  * - `--sc-ink` secondary text: shade30, dark tint40 — one step further out
@@ -24,7 +25,7 @@
 
 import { FLUENT_COLOR_KEYS, type FluentColorKey } from '@slipstream/shared';
 import { SHARED_RAMPS, type SharedStep } from './fluent.ts';
-import { contrast } from './ramp.ts';
+import { contrast, hexToOklch, oklchToHex } from './ramp.ts';
 
 export interface SectorTones {
   sc: string;
@@ -85,6 +86,21 @@ const DARK_CONTAINERS: [SharedStep, SharedStep][] = [
 /** Relative luminance, from the contrast with black ((L + 0.05) / 0.05). */
 const luminance = (hex: string) => contrast(hex, '#000000') * 0.05 - 0.05;
 
+/**
+ * A lifted dark container that reads brighter than its approved neighbour:
+ * navy's shade30 has twice the approved blue's chroma at the same lightness.
+ * Its container and chip are held at that neighbour's OKLCH lightness and
+ * chroma, in their own hue, so navy sits with the blues rather than glowing.
+ */
+const DARK_CAP: Partial<Record<FluentColorKey, FluentColorKey>> = { navy: 'blue' };
+
+/** `hex` no lighter and no more colourful (OKLCH) than `ceiling`, in its own hue. */
+function capTo(hex: string, ceiling: string): string {
+  const [L, C, H] = hexToOklch(hex);
+  const [cL, cC] = hexToOklch(ceiling);
+  return L <= cL && C <= cC ? hex : oklchToHex(Math.min(L, cL), Math.min(C, cC), H);
+}
+
 /** A shared colour's tonal set in light or dark mode. */
 export function sectorTones(key: FluentColorKey, mode: 'light' | 'dark'): SectorTones {
   const r = SHARED_RAMPS[key];
@@ -100,7 +116,13 @@ export function sectorTones(key: FluentColorKey, mode: 'light' | 'dark'): Sector
   const pair = approved
     ? DARK_CONTAINERS[0]
     : (DARK_CONTAINERS.find(([c]) => luminance(r[c]) >= DARK_FLOOR) ?? DARK_CONTAINERS[DARK_CONTAINERS.length - 1]);
-  const [scC, scCc] = pair.map((step) => r[step]);
+  let [scC, scCc] = pair.map((step) => r[step]);
+  const cap = DARK_CAP[key];
+  if (cap) {
+    const ceiling = sectorTones(cap, 'dark');
+    scC = capTo(scC, ceiling.scC);
+    scCc = capTo(scCc, ceiling.scCc);
+  }
   return { sc, scOn, scC, scCc, scInk: readable([r.tint40, r.tint50, r.tint60], [scC, scCc]) };
 }
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { FLUENT_COLOR_KEYS } from '@slipstream/shared';
 import { sectorTones, sectorToneCss } from '../src/theme/sectors.ts';
 import { colourName, SHARED_RAMPS } from '../src/theme/fluent.ts';
-import { contrast } from '../src/theme/ramp.ts';
+import { contrast, hexToOklch } from '../src/theme/ramp.ts';
 import { sectorLook } from '../src/board/sector.ts';
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -55,6 +55,25 @@ describe('sector tonal sets', () => {
     // Yellow's disc steps down a shade; dark red's container and chip step up one
     expect(sectorTones('yellow', 'light').sc).toBe(SHARED_RAMPS.yellow.shade10);
     expect(sectorTones('darkRed', 'dark')).toMatchObject({ scC: SHARED_RAMPS.darkRed.shade30, scCc: SHARED_RAMPS.darkRed.shade20 });
+  });
+
+  it('the lifted navy container reads no brighter than the approved blue: its own hue at blue\'s lightness and chroma', () => {
+    const navy = sectorTones('navy', 'dark');
+    const blue = sectorTones('blue', 'dark');
+    const hue = hexToOklch(SHARED_RAMPS.navy.shade30)[2];
+    // Container, then the chip on it, each held at the approved blue's (OKLCH, to the 8-bit rounding)
+    for (const [mine, theirs] of [[navy.scC, blue.scC], [navy.scCc, blue.scCc]]) {
+      const [L, C, H] = hexToOklch(mine);
+      const [bL, bC] = hexToOklch(theirs);
+      expect(L, mine).toBeLessThanOrEqual(bL + 0.002);
+      expect(C, mine).toBeLessThanOrEqual(bC + 0.002);
+      expect(Math.abs(H - hue), `${mine} keeps navy's hue`).toBeLessThan(3);
+    }
+    // No chroma jump from the container to its chip beyond the approved blue's own step
+    const step = (t: typeof navy) => hexToOklch(t.scCc)[1] - hexToOklch(t.scC)[1];
+    expect(step(navy)).toBeLessThanOrEqual(step(blue) + 0.004);
+    // The disc is navy's own lift, unchanged
+    expect(navy.sc).toBe(SHARED_RAMPS.navy.tint30);
   });
 
   it('text on every container and chip meets AA, and the disc icon 3:1, in both modes', () => {
