@@ -10,6 +10,7 @@ import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import { exportAll } from '../src/backup/backup.ts';
 import * as secretsRepo from '../src/repo/secrets.ts';
+import * as settingsRepo from '../src/repo/settings.ts';
 import { issueSession } from '../src/security/session.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import { createTestDb, openStream, type LiveStream } from './helpers.ts';
@@ -19,6 +20,7 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 const CONNECTED_ONLY = ': connected\n\n';
 const RESET_FRAME = `data: ${JSON.stringify({ type: 'reset' })}\n\n`;
 const HASH = 'scrypt$16384$8$1$c2FsdC1vbmU=$aGFzaC1vbmU=';
+const DAY = 86_400_000;
 
 describe('event streams and sessions', () => {
   let dataDir: string;
@@ -81,6 +83,16 @@ describe('event streams and sessions', () => {
     });
     expect(res.statusCode).toBe(200);
     return (res.headers['set-cookie'] as string).split(';')[0];
+  }
+
+  async function patchSettings(patch: object, cookie?: string) {
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      headers: cookie ? { ...JSON_HEADERS, cookie } : JSON_HEADERS,
+      payload: patch,
+    });
+    expect(res.statusCode).toBe(200);
   }
 
   async function restore(file: unknown, cookie?: string) {
@@ -264,6 +276,61 @@ describe('event streams and sessions', () => {
     expect(secretsRepo.get(db, 'session_epoch')).toBe(String(before + 1));
     await s.receive(RESET_FRAME);
     expect(s.closed).toBe(false);
+  });
+
+  it('› a stream ends once its session passes expiry', async () => {
+    await start();
+    const cookie = await passcode({ next: 'first-pass' });
+    const s = await stream(cookie);
+    const { sessionDays } = settingsRepo.get(db).security;
+
+    clock.advance(sessionDays * DAY - 1);
+    expect(bus.subscriberCount).toBe(1);
+
+    clock.advance(1);
+    expect(bus.subscriberCount).toBe(0);
+    await expectEndedSilently(s);
+    expect(await statusWith(cookie)).toBe(401);
+  });
+
+  it('› shortening sessionDays ends the now-expired streams, and the others end at the new expiry', async () => {
+    await start();
+    const oldCookie = await passcode({ next: 'first-pass' });
+    const old = await stream(oldCookie);
+    clock.advance(2 * DAY);
+    const freshCookie = await login('first-pass');
+    const fresh = await stream(freshCookie);
+    expect(bus.subscriberCount).toBe(2);
+
+    await patchSettings({ security: { sessionDays: 1 } }, freshCookie);
+
+    // The expired stream ends before the settings event goes out.
+    await expectEndedSilently(old);
+    await fresh.receive('"type":"settings"');
+    expect(fresh.closed).toBe(false);
+    expect(bus.subscriberCount).toBe(1);
+
+    clock.advance(DAY - 1);
+    expect(bus.subscriberCount).toBe(1);
+    clock.advance(1);
+    expect(bus.subscriberCount).toBe(0);
+    await fresh.ended;
+  });
+
+  it('› lengthening sessionDays keeps a stream open past its old expiry', async () => {
+    await start();
+    const cookie = await passcode({ next: 'first-pass' });
+    const s = await stream(cookie);
+    const { sessionDays } = settingsRepo.get(db).security;
+
+    await patchSettings({ security: { sessionDays: sessionDays * 2 } }, cookie);
+
+    clock.advance(sessionDays * DAY);
+    expect(bus.subscriberCount).toBe(1);
+    expect(s.closed).toBe(false);
+    clock.advance(sessionDays * DAY);
+    expect(bus.subscriberCount).toBe(0);
+    await s.ended;
   });
 
   it('› a stream whose session stops passing after the session check gets 401, not a stream', async () => {

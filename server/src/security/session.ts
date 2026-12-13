@@ -82,10 +82,9 @@ export function readSession(
     }
 
     const iatMs = iat * 1000;
-    const expiresAt = iatMs + sessionDays * 86400 * 1000;
 
     // Reject expired sessions
-    if (expiresAt <= currentTime) {
+    if (expiresAt(iat, sessionDays) <= currentTime) {
       return false;
     }
 
@@ -97,6 +96,25 @@ export function readSession(
     return true;
   } catch {
     return false;
+  }
+}
+
+/** When a session issued at `iat` (seconds) expires, in ms: valid while the time is before it. */
+function expiresAt(iat: number, sessionDays: number): number {
+  return iat * 1000 + sessionDays * 86400 * 1000;
+}
+
+/**
+ * When a cookie that readSession accepted expires (epoch ms), under
+ * `sessionDays`. Null if its payload can't be read. It verifies nothing:
+ * call it only on a cookie that has passed readSession.
+ */
+export function sessionExpiresAt(cookie: string, sessionDays: number): number | null {
+  try {
+    const { iat } = JSON.parse(Buffer.from(cookie.split('.')[0], 'base64url').toString());
+    return typeof iat === 'number' ? expiresAt(iat, sessionDays) : null;
+  } catch {
+    return null;
   }
 }
 
