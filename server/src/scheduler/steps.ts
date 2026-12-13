@@ -168,10 +168,15 @@ export const fireEtaNotifications: Step = ({ db }, ctx) => {
       // Older than the notification retention: its row may have been cleaned up,
       // and re-firing it would announce a stale overdue as new.
       if (ctx.now - etaMs > ctx.settings.cleanup.notificationRetentionMs) return false;
-      // Overdue before Notify at ETA or the retention last changed: turning the rule on
-      // or keeping notifications longer would otherwise announce every such task at once.
-      // A hold that ends after the change still announces its task.
-      const dueSince = Math.max(etaMs, task.holdUntil ? Date.parse(task.holdUntil) : -Infinity);
+      // Overdue before Notify at ETA or the retention last changed (or a restore):
+      // turning the rule on or keeping notifications longer would otherwise announce
+      // every such task at once. A hold that ends after the change still announces its
+      // task, and so does a task added after it with an ETA already past.
+      const dueSince = Math.max(
+        etaMs,
+        task.holdUntil ? Date.parse(task.holdUntil) : -Infinity,
+        Date.parse(task.createdAt)
+      );
       if (ctx.etaRulesChangedAt !== null && dueSince < ctx.etaRulesChangedAt) return false;
 
       const dedupeKey = `eta:${task.id}:${etaMs}`;

@@ -333,7 +333,7 @@ A notification is created when:
 
 Due soon is visual only and sends nothing.
 
-Turning **Notify at ETA** on, in Settings or for a board, making the notification log keep notifications longer (Settings → Cleanup rules), or restoring a backup doesn't announce the tasks that were already overdue. Tasks that go overdue afterwards are announced, and so is a held task whose hold ends afterwards.
+Turning **Notify at ETA** on, in Settings or for a board, making the notification log keep notifications longer (Settings → Cleanup rules), or restoring a backup doesn't announce the tasks that were already overdue. Tasks that go overdue afterwards are announced, and so are a held task whose hold ends afterwards and a task added afterwards with an ETA already past.
 
 Settings → Notifications → **Repeat an alarm**: when set to **Repeat**, an alarm that has gone off and isn't acknowledged goes off again every 10 min (5, 10, 15 or 30 min, or another interval). It is off by default.
 

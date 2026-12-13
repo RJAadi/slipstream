@@ -600,6 +600,24 @@ describe('scheduler', () => {
       expect(rowsFor(after.id)).toMatchObject([{ level: 3, late: false }]);
     });
 
+    it('a task added after the change with an ETA already past is announced', async () => {
+      const scheduler = makeScheduler();
+      const file = JSON.parse(JSON.stringify(exportAll(db, { includeSecrets: false, now: T0 })));
+      const dir = mkdtempSync(join(tmpdir(), 'slipstream-restore-'));
+      try {
+        clock.set(T0 + 20 * MIN);
+        restoreAll(db, file, { dir, now: clock.now() });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+
+      // Added after the restore, due before it: the demo, or a task typed in late
+      clock.set(T0 + 21 * MIN);
+      const late = addTask({ title: 'Typed in late', eta: iso(T0 + 5 * MIN) });
+      expect((await runAt(scheduler, T0 + 21 * MIN)).fired).toBe(1);
+      expect(rowsFor(late.id)).toMatchObject([{ level: 3, late: false }]);
+    });
+
     it('a hold that ends after the change still announces its task', async () => {
       const { app, send } = await api();
       const scheduler = makeScheduler();
