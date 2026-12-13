@@ -133,7 +133,7 @@
 
   .sb-tucked :global(.bh-sub) {
     font-size: calc(12px * var(--text-scale));
-    line-height: 16px;
+    line-height: calc(16px * var(--text-scale));
   }
 
   .chev {

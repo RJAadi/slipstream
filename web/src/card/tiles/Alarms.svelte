@@ -230,7 +230,7 @@
   .alm-t small {
     display: block;
     font-size: calc(12px * var(--text-scale));
-    line-height: 16px;
+    line-height: calc(16px * var(--text-scale));
     color: var(--sc-ink);
   }
 

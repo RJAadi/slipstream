@@ -104,12 +104,12 @@
 
   .x-title[data-size='m'] {
     font-size: calc(22px * var(--text-scale));
-    line-height: 30px;
+    line-height: calc(30px * var(--text-scale));
   }
 
   .x-title[data-size='s'] {
     font-size: calc(18px * var(--text-scale));
-    line-height: 26px;
+    line-height: calc(26px * var(--text-scale));
   }
 
   .x-sub {

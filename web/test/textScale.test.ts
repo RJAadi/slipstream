@@ -12,7 +12,8 @@ describe('text scale', () => {
     const plain: string[] = [];
     for (const [file, text] of Object.entries(sources)) {
       text.split('\n').forEach((line, i) => {
-        if (/^\s*font:\s*\d{3}\s+\d/.test(line) || /^\s*font-size:\s*\d/.test(line)) plain.push(`${file}:${i + 1} ${line.trim()}`);
+        if (/^\s*font:\s*\d{3}\s+\d/.test(line) || /^\s*font-size:\s*\d/.test(line) || /^\s*line-height:\s*\d+(\.\d+)?px/.test(line) || /^\s*font:.*\/\s*\d+(\.\d+)?px/.test(line))
+          plain.push(`${file}:${i + 1} ${line.trim()}`);
       });
     }
     expect(Object.keys(sources).length).toBeGreaterThan(40);

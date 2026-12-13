@@ -163,7 +163,7 @@
   /* Open standby boards sit lower and smaller than the main ones */
   .board-head.is-standby .bh-name {
     font-size: calc(20px * var(--text-scale));
-    line-height: 26px;
+    line-height: calc(26px * var(--text-scale));
   }
 
   /* Filter chip (sort) */
