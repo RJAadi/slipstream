@@ -84,6 +84,18 @@
     }
   }
 
+  /**
+   * Focus can fall out of the sheet onto the page: the button it was on goes
+   * disabled while its action runs (Back up now, a restore) or goes away. The
+   * keys then still act as inside it.
+   */
+  function onWindowKey(e: KeyboardEvent) {
+    if (!open || !sheet) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    onkeydown(e);
+  }
+
   // Opening puts focus on the current section in the rail; closing (any way: Escape, the route, Back) sends it to the Settings button
   let wasOpen = false;
   $effect(() => {
@@ -106,6 +118,8 @@
     if (body) body.scrollTop = 0;
   });
 </script>
+
+<svelte:window onkeydown={onWindowKey} />
 
 {#if open}
   <div class="st-layer">
