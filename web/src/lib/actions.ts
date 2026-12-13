@@ -268,10 +268,13 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
     },
 
     async restore(id, known) {
-      // Undo puts back what the restore took off: its time in the trash, or its place in the archive as it was
-      // (PATCH, not trash: that would start its time in the trash over, and the archive has no endpoint of its own)
+      // Undo puts back what the restore took off: its time in the trash (and, when the trash came from the
+      // archive, the archive time the restore started over), or its place in the archive as it was (PATCH, not
+      // trash: that would start its time in the trash over, and the archive has no endpoint of its own)
       const before = (t: Task): Partial<Task> =>
-        t.trashedAt ? { trashedAt: t.trashedAt } : { archivedAt: t.archivedAt, landedAt: t.landedAt, status: t.status };
+        t.trashedAt
+          ? { trashedAt: t.trashedAt, ...(t.archivedAt ? { archivedAt: t.archivedAt } : {}) }
+          : { archivedAt: t.archivedAt, landedAt: t.landedAt, status: t.status };
       const putBack = (back: Partial<Task>) =>
         queue(id, (x) => Object.assign(x, back), (target) => api.tasks.patch(id, { ...back, version: target.version }));
       const said = (t: Task, back: Partial<Task> | null) => {
@@ -297,9 +300,11 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       await queue(
         id,
         (x) => {
-          // As the server does it: out of the trash as it was, or out of the archive as a task to do
+          // As the server does it: out of the trash as it was (back in the archive, its time there from now),
+          // or out of the archive as a task to do
           if (x.trashedAt) {
             x.trashedAt = null;
+            if (x.archivedAt) x.archivedAt = iso(live.now());
           } else {
             x.archivedAt = null;
             x.landedAt = null;

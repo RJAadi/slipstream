@@ -414,10 +414,10 @@ describe('restore (a search result in the archive or trash)', () => {
   });
 
   it('a trashed task that was archived goes back to the Archive, and says so', async () => {
-    // Cleanup moves the archive on to the trash: restoring is one step back
-    tasksApi.restore.mockImplementation(async () => passport({ version: 5 }));
+    // Cleanup moves the archive on to the trash: restoring is one step back, and its archive time starts over
+    tasksApi.restore.mockImplementation(async () => passport({ archivedAt: iso(0), version: 5 }));
     await actions.restore('old', passport({ trashedAt: iso(-10), version: 4 }));
-    expect(state.tasksById.get('old')).toMatchObject({ archivedAt: iso(-60), trashedAt: null, version: 5 });
+    expect(state.tasksById.get('old')).toMatchObject({ archivedAt: iso(0), trashedAt: null, version: 5 });
     expect(state.boardView('home', NOW).active.map((t) => t.id)).not.toContain('old');
     expect(state.snack?.parts).toEqual([{ strong: 'Renew the passport' }, ' restored to the Archive']);
   });
@@ -432,11 +432,11 @@ describe('restore (a search result in the archive or trash)', () => {
     expect(state.snack?.parts).toEqual([{ strong: 'Task x' }, ' restored to Operations']);
   });
 
-  it('a loaded task in the trash from the archive keeps its archive place, and says the Archive', async () => {
+  it('a loaded task in the trash from the archive goes back to the Archive, its time there from now', async () => {
     Object.assign(state.tasksById.get('x')!, { status: 'landed', landedAt: iso(-90), archivedAt: iso(-60), trashedAt: iso(-5) });
-    tasksApi.restore.mockImplementation(async () => task('x', { status: 'landed', landedAt: iso(-90), archivedAt: iso(-60), version: 2 }));
+    tasksApi.restore.mockImplementation(async () => task('x', { status: 'landed', landedAt: iso(-90), archivedAt: iso(0), version: 2 }));
     const done = actions.restore('x');
-    expect(state.tasksById.get('x')).toMatchObject({ archivedAt: iso(-60), trashedAt: null });
+    expect(state.tasksById.get('x')).toMatchObject({ status: 'landed', archivedAt: iso(0), trashedAt: null });
     await done;
     expect(state.snack?.parts).toEqual([{ strong: 'Task x' }, ' restored to the Archive']);
   });
@@ -470,15 +470,29 @@ describe('restore (a search result in the archive or trash)', () => {
     expect(state.tasksById.get('old')!.version).toBe(5);
   });
 
-  it('Undo of an archive-to-archive restore puts it back in the trash', async () => {
-    tasksApi.restore.mockImplementation(async () => passport({ version: 5 }));
+  it('Undo of an archive-to-archive restore puts it back in the trash with both its old stamps', async () => {
+    tasksApi.restore.mockImplementation(async () => passport({ archivedAt: iso(0), version: 5 }));
     tasksApi.patch.mockImplementation(async (_id, p) => passport({ ...(p as Partial<Task>), version: 6 }));
     await actions.restore('old', passport({ trashedAt: iso(-10), version: 4 }));
 
     state.snack!.action!.run();
-    await flush();
-    expect(tasksApi.patch).toHaveBeenCalledWith('old', { trashedAt: iso(-10), version: 5 });
     expect(state.tasksById.get('old')).toMatchObject({ archivedAt: iso(-60), trashedAt: iso(-10) });
+    await flush();
+    // The restore started its archive time over; Undo puts back the one it had, so cleanup goes by it again
+    expect(tasksApi.patch).toHaveBeenCalledWith('old', { trashedAt: iso(-10), archivedAt: iso(-60), version: 5 });
+    expect(state.tasksById.get('old')).toMatchObject({ archivedAt: iso(-60), trashedAt: iso(-10) });
+  });
+
+  it('Undo of a loaded archive-to-archive restore puts back both stamps too', async () => {
+    Object.assign(state.tasksById.get('x')!, { status: 'landed', landedAt: iso(-90), archivedAt: iso(-60), trashedAt: iso(-5) });
+    tasksApi.restore.mockImplementation(async () => task('x', { status: 'landed', landedAt: iso(-90), archivedAt: iso(0), version: 2 }));
+    tasksApi.patch.mockImplementation(async (_id, p) => task('x', { status: 'landed', landedAt: iso(-90), ...(p as Partial<Task>), version: 3 }));
+    await actions.restore('x');
+
+    state.snack!.action!.run();
+    await flush();
+    expect(tasksApi.patch).toHaveBeenCalledWith('x', { trashedAt: iso(-5), archivedAt: iso(-60), version: 2 });
+    expect(state.tasksById.get('x')).toMatchObject({ archivedAt: iso(-60), trashedAt: iso(-5), version: 3 });
   });
 
   it('says so when the server refuses', async () => {

@@ -10,6 +10,7 @@ import { createScheduler } from '../src/scheduler/scheduler.ts';
 import { createDispatcher } from '../src/notify/dispatcher.ts';
 import { runCleanup } from '../src/backup/cleanup.ts';
 import { exportAll } from '../src/backup/backup.ts';
+import { createTaskService } from '../src/services/tasks.ts';
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
 import * as alarmsRepo from '../src/repo/alarms.ts';
@@ -82,6 +83,22 @@ describe('cleanup', () => {
 
     // Its time in the trash starts now, so the next run leaves it alone.
     expect(cleanup(T0 + HOUR)).toEqual({ archivedToTrash: 0, deleted: 0, notificationsDeleted: 0 });
+  });
+
+  it('› a task restored from the trash into the Archive starts its archive time over', () => {
+    const old = addTask({ title: 'Old', status: 'landed', landedAt: iso(T0 - 92 * DAY), archivedAt: iso(T0 - 91 * DAY) });
+    expect(cleanup(T0).archivedToTrash).toBe(1);
+
+    const RESTORED = T0 + HOUR;
+    clock.set(RESTORED);
+    const restored = createTaskService({ db, bus, clock }).restore(old.id);
+    expect(restored).toMatchObject({ trashedAt: null, archivedAt: iso(RESTORED), status: 'landed' });
+
+    // The next daily run, when its old archive time had long run out, leaves it in the Archive
+    expect(cleanup(T0 + DAY)).toEqual({ archivedToTrash: 0, deleted: 0, notificationsDeleted: 0 });
+    expect(tasksRepo.get(db, old.id)).toMatchObject({ trashedAt: null, archivedAt: iso(RESTORED) });
+    // It goes again once its new 90 days are up
+    expect(cleanup(RESTORED + 90 * DAY + MIN).archivedToTrash).toBe(1);
   });
 
   it('› trash older than 30d deleted', () => {

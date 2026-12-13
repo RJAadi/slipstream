@@ -770,8 +770,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     let updateData: Partial<Task> = {};
 
     if (task.trashedAt) {
-      // Restore from trash
+      // Restore from trash, to where it was: its board, or the Archive when cleanup moved it on from there. Back
+      // in the Archive its time there starts over, or the next daily cleanup would trash it again at once.
       updateData.trashedAt = null;
+      if (task.archivedAt) updateData.archivedAt = now;
     } else if (task.archivedAt) {
       // Restore from archive
       updateData.archivedAt = null;
