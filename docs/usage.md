@@ -187,7 +187,7 @@ Rules:
 - Tokens are case-insensitive and can go anywhere in the line. They are removed from the title, and the spaces left behind collapse.
 - A time is 24-hour, from `0:00` to `23:59`: one or two digits for the hour, two for the minutes. Times are in the display time zone (Settings → Appearance → Time zone, else the browser's).
 - A time outside that range (`@25:70`) or a date that doesn't exist (`@2026-02-31`, `@2027-02-29`) is not a token and stays in the title as typed, together with the day it follows (`@fri 24:00`).
-- When the line has several ETA or timer tokens, the last one wins; all of them are removed from the title. The same goes for several priority, sector or board tokens.
+- When the line has several ETA or timer tokens, the last one wins, and the earlier ones are not tokens: they stay in the title as typed, so nothing you typed is dropped unseen (`Book @tomorrow 9:30 +45m` is a 45 min timer titled "Book @tomorrow 9:30"). Several priority, sector or board tokens are different: the last one wins and all of them are removed from the title.
 - A priority token may follow a word directly (`Call back!`), but may not be followed by a letter, digit or `_`: in `!important` the `!` stays in the title.
 - A timer needs its units: `+45min` and `+90` stay in the title.
 - A `#name` or `>name` that matches no sector or board stays in the title.
@@ -205,8 +205,8 @@ Examples from the parser's tests, typed at 11:00 on a Sunday in Europe/Amsterdam
 | `Task @tomorrow` | Task | ETA 09:00 tomorrow |
 | `Task with #unknown-sector` | Task with #unknown-sector | No sector |
 | `Task   with   @09:00   spaces` | Task with spaces | ETA 09:00 tomorrow |
-| `Task @09:00 +1h` | Task | Timer of 1 h (the last token wins) |
-| `Task +1h @09:00` | Task | ETA 09:00 tomorrow (the last token wins) |
+| `Task @09:00 +1h` | Task @09:00 | Timer of 1 h (the last token wins; the earlier one stays in the title) |
+| `Task +1h @09:00` | Task +1h | ETA 09:00 tomorrow (the last token wins; the earlier one stays in the title) |
 | `@09:00 !!` | (empty) | ETA 09:00 tomorrow, Urgent |
 | `Call @25:70` | Call @25:70 | No ETA |
 | `Pay @2026-02-31` | Pay @2026-02-31 | No ETA |

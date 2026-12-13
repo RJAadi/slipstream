@@ -266,6 +266,9 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
     etaTimerMatches.sort((a, b) => a.start - b.start);
     const lastEtaTimer = etaTimerMatches[etaTimerMatches.length - 1];
 
+    // The earlier ones are not tokens: they stay in the title as typed, so nothing typed is dropped unseen
+    for (const earlier of etaTimerMatches.slice(0, -1)) matches.splice(matches.indexOf(earlier), 1);
+
     if (lastEtaTimer.kind === 'eta' && lastEtaTimer.etaValue) {
       eta = lastEtaTimer.etaValue;
       etaMode = 'eta';

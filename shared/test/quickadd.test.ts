@@ -152,7 +152,8 @@ describe('parseQuickAdd', () => {
       boards: baseBoards,
     });
     expect(result1.etaMode).toBe('timer');
-    expect(result1.tokens).toHaveLength(2); // Both tokens appear
+    expect(result1.tokens.map((t) => t.text)).toEqual(['+1h']); // the earlier @09:00 is not a token
+    expect(result1.title).toBe('Task @09:00');
 
     // Timer first, ETA last
     const result2 = parseQuickAdd('Task +1h @09:00', {
@@ -162,7 +163,26 @@ describe('parseQuickAdd', () => {
       boards: baseBoards,
     });
     expect(result2.etaMode).toBe('eta');
-    expect(result2.tokens).toHaveLength(2); // Both tokens appear
+    expect(result2.tokens.map((t) => t.text)).toEqual(['@09:00']);
+    expect(result2.title).toBe('Task +1h');
+  });
+
+  test('of several ETA or timer tokens the last wins, and the earlier ones stay in the title as typed', () => {
+    // 2026-12-13T10:00Z = 11:00 on a Sunday in Amsterdam
+    const ctx = { now: Date.UTC(2026, 11, 13, 10, 0, 0), tz: 'Europe/Amsterdam', sectors: baseSectors, boards: baseBoards };
+
+    const timer = parseQuickAdd('Book @tomorrow 09:30 +45m', ctx);
+    expect(timer.title).toBe('Book @tomorrow 09:30');
+    expect(timer.etaMode).toBe('timer');
+    expect(timer.timerDurationMs).toBe(45 * 60_000);
+    expect(timer.tokens.map((t) => t.text)).toEqual(['+45m']);
+
+    const eta = parseQuickAdd('Call +2h @fri 15:30 @tomorrow !', ctx);
+    expect(eta.title).toBe('Call +2h @fri 15:30');
+    expect(eta.etaMode).toBe('eta');
+    expect(eta.eta).toBe('2026-12-14T08:00:00.000Z'); // tomorrow 09:00
+    expect(eta.priority).toBe(2);
+    expect(eta.tokens.map((t) => t.kind)).toEqual(['eta', 'priority']);
   });
 
   describe('range checks', () => {
