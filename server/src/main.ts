@@ -13,75 +13,7 @@ import { systemClock, serverTimeZone } from './scheduler/clock.ts';
 import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
 import { backupDirFor } from './backup/backup.ts';
-
-let shutdownInProgress = false;
-
-/**
- * Perform graceful shutdown with hard deadline
- */
-export async function performShutdown(
-  scheduler: { stop(): Promise<void> },
-  app: { close(): Promise<void> },
-  db: { close(): void },
-  exit: (code: number) => void
-): Promise<void> {
-  // Second signal during shutdown → exit immediately
-  if (shutdownInProgress) {
-    exit(1);
-    return;
-  }
-  shutdownInProgress = true;
-
-  console.log('Shutting down...');
-
-  let deadlineExceeded = false;
-
-  // Set up 5s deadline
-  const deadline = setTimeout(() => {
-    console.warn('Shutdown deadline exceeded, forcing exit');
-    deadlineExceeded = true;
-    exit(1);
-  }, 5000);
-  deadline.unref(); // Don't keep process alive if shutdown completes normally
-
-  try {
-    await Promise.race([
-      (async () => {
-        await scheduler.stop();
-        await app.close();
-        db.close();
-      })(),
-      new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('deadline')), 5000);
-      }),
-    ]);
-
-    // Clean shutdown completed
-    if (!deadlineExceeded) {
-      clearTimeout(deadline);
-      exit(0);
-    }
-  } catch (error) {
-    if (!deadlineExceeded) {
-      if (error instanceof Error && error.message === 'deadline') {
-        // Deadline reached
-        exit(1);
-      } else {
-        // Other error during shutdown
-        console.error('Error during shutdown:', error);
-        clearTimeout(deadline);
-        exit(1);
-      }
-    }
-  }
-}
-
-/**
- * Reset shutdown state (for testing)
- */
-export function resetShutdownState(): void {
-  shutdownInProgress = false;
-}
+import { createShutdownHandler } from './shutdown.ts';
 
 async function main() {
   // Load configuration
@@ -120,14 +52,12 @@ async function main() {
   void scheduler.start();
 
   // Graceful shutdown
-  const shutdown = async () => {
-    await performShutdown(
-      scheduler,
-      app,
-      db,
-      (code: number) => process.exit(code)
-    );
-  };
+  const shutdown = createShutdownHandler({
+    scheduler,
+    app,
+    db,
+    exit: (code: number) => process.exit(code),
+  });
 
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
