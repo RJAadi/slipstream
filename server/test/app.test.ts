@@ -59,7 +59,7 @@ describe('app', () => {
     expect(response.statusCode).toBe(200);
     const data: Bootstrap = JSON.parse(response.payload);
 
-    expect(data.boards.length).toBeGreaterThanOrEqual(2);
+    expect(data.boards).toHaveLength(2);
     expect(data.sectors).toHaveLength(5);
     expect(data.fields).toHaveLength(7);
     expect(data.auth.required).toBe(false);

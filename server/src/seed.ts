@@ -44,7 +44,7 @@ export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
     sectorsRepo.insert(db, sector, now);
   }
 
-  // Create main boards
+  // Create main board "Tasks"
   boardsRepo.insert(
     db,
     {
@@ -63,13 +63,14 @@ export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
     now
   );
 
+  // Create standby board "Someday"
   boardsRepo.insert(
     db,
     {
-      name: 'Work',
+      name: 'Someday',
       code: null,
       position: 1,
-      placement: 'main',
+      placement: 'standby',
       sortMode: 'eta',
       faceFields: [],
       cardFields: [],

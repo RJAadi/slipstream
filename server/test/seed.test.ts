@@ -24,8 +24,17 @@ describe('seed', () => {
     await seed(db, systemClock);
 
     const boards = boardsRepo.list(db);
-    expect(boards.length).toBeGreaterThanOrEqual(2);
-    expect(boards.find(b => b.name === 'Tasks')).toBeDefined();
+    expect(boards).toHaveLength(2);
+
+    const tasksBoard = boards.find(b => b.name === 'Tasks');
+    expect(tasksBoard).toBeDefined();
+    expect(tasksBoard?.placement).toBe('main');
+    expect(tasksBoard?.sortMode).toBe('blend');
+
+    const somedayBoard = boards.find(b => b.name === 'Someday');
+    expect(somedayBoard).toBeDefined();
+    expect(somedayBoard?.placement).toBe('standby');
+    expect(somedayBoard?.sortMode).toBe('eta');
 
     const sectors = sectorsRepo.list(db);
     expect(sectors).toHaveLength(5);
@@ -40,7 +49,7 @@ describe('seed', () => {
     await seed(db, systemClock);
 
     const boards = boardsRepo.list(db);
-    expect(boards.length).toBeGreaterThanOrEqual(2);
+    expect(boards).toHaveLength(2);
   });
 
   it('loadDemo adds boards and tasks', async () => {

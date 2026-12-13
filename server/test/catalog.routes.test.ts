@@ -114,10 +114,18 @@ describe('catalog routes', () => {
   });
 
   it('board delete with moveTasksTo moves tasks', async () => {
-    // Get boards from seed
+    // Create an additional main board to delete (seed has 1 main + 1 standby)
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Work', placement: 'main', sortMode: 'eta', position: 2 },
+    });
+    expect(createResponse.statusCode).toBe(200);
+    const sourceBoard = JSON.parse(createResponse.payload);
+
+    // Get target board from seed
     const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
-    const sourceBoard = boards[0];
-    const targetBoard = boards[1];
+    const targetBoard = boards.find((b: any) => b.name === 'Tasks');
 
     // Create a task on source board
     const taskResponse = await app.inject({
@@ -141,11 +149,16 @@ describe('catalog routes', () => {
   });
 
   it('board delete without moveTasksTo trashes tasks', async () => {
-    // Get boards from seed
-    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
-    const sourceBoard = boards[0];
+    // Create an additional main board to delete (seed has 1 main + 1 standby)
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Work', placement: 'main', sortMode: 'eta', position: 2 },
+    });
+    expect(createResponse.statusCode).toBe(200);
+    const sourceBoard = JSON.parse(createResponse.payload);
 
-    // Create a task
+    // Create a task on source board
     const taskResponse = await app.inject({
       method: 'POST',
       url: '/api/tasks',
@@ -156,7 +169,7 @@ describe('catalog routes', () => {
     // Delete board without moveTasksTo
     await app.inject({ method: 'DELETE', url: `/api/boards/${sourceBoard.id}` });
 
-    // Check task is trashed
+    // Check task is trashed and moved to remaining board
     const taskAfter = JSON.parse(
       (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).payload
     );
@@ -164,9 +177,18 @@ describe('catalog routes', () => {
   });
 
   it('last main board → 400', async () => {
-    // Get boards from seed
+    // Create an additional main board (seed only creates 1 main board)
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Work', placement: 'main', sortMode: 'eta', position: 2 },
+    });
+    expect(createResponse.statusCode).toBe(200);
+
+    // Get all boards
     const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
     const mainBoards = boards.filter((b: any) => b.placement === 'main');
+    expect(mainBoards.length).toBeGreaterThanOrEqual(2);
 
     // Delete all but one main board
     for (let i = 0; i < mainBoards.length - 1; i++) {
