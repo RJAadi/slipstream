@@ -22,11 +22,11 @@ import * as secretsRepo from './repo/secrets.ts';
 import { hashPasscode } from './security/passcode.ts';
 
 /**
- * Real ids of the built-in fields a board shows on its strips, by key. 'link' is
- * the task's own Link field, which has no field definition, so it keeps a fixed id.
- * `extra` maps further keys to the ids of fields created alongside.
+ * Real ids of the built-in fields a board lists, by key. 'link' is the task's own
+ * Link field, which has no field definition, so it keeps a fixed id. `extra` maps
+ * further keys to the ids of fields created alongside.
  */
-function faceFieldIds(db: DatabaseSync, keys: string[], extra: Record<string, Id> = {}): string[] {
+function fieldIds(db: DatabaseSync, keys: string[], extra: Record<string, Id> = {}): string[] {
   const fields = fieldsRepo.list(db);
   return keys.map((key) => {
     if (key in extra) return extra[key];
@@ -36,6 +36,13 @@ function faceFieldIds(db: DatabaseSync, keys: string[], extra: Record<string, Id
     return field.id;
   });
 }
+
+/**
+ * The fields of a board's expanded card, in the order of its tiles: Title, ETA,
+ * Priority, Checklist, State, Link, Alarms, Notes, Created, Progress, Time
+ * tracked. Title, ETA, State and Created are the task's own and always show.
+ */
+const CARD_FIELDS = ['priority', 'checklist', 'link', 'alarms', 'notes', 'progress', 'time_tracked'];
 
 /** Manual ranks in display order: each call returns a key after the previous one. */
 function rankSequence(): () => string {
@@ -86,8 +93,8 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
       position: 0,
       placement: 'main',
       sortMode: 'blend',
-      faceFields: faceFieldIds(db, ['checklist', 'progress', 'link']),
-      cardFields: [],
+      faceFields: fieldIds(db, ['checklist', 'progress', 'link']),
+      cardFields: fieldIds(db, CARD_FIELDS),
       landedLingerMs: null,
       dueSoonWindowMs: null,
       notifyAtEta: null,
@@ -104,8 +111,8 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
       position: 1,
       placement: 'standby',
       sortMode: 'eta',
-      faceFields: faceFieldIds(db, ['checklist', 'progress', 'link']),
-      cardFields: [],
+      faceFields: fieldIds(db, ['checklist', 'progress', 'link']),
+      cardFields: fieldIds(db, CARD_FIELDS),
       landedLingerMs: null,
       dueSoonWindowMs: null,
       notifyAtEta: null,
@@ -160,7 +167,10 @@ interface DemoAlarm {
   fired?: boolean;
 }
 
-/** A demo task. `select` is the label of its option in the demo Status field. */
+/**
+ * A demo task. `select` is the label of its option in the demo Status field,
+ * `tags` the labels of its Tags options, `changeRef` its Change ref text.
+ */
 interface DemoTask {
   title: string;
   sector: keyof typeof DEMO_SECTORS;
@@ -169,6 +179,8 @@ interface DemoTask {
   status?: 'in_progress' | 'landed';
   pinned?: boolean;
   select?: string;
+  tags?: Array<(typeof DEMO_TAGS)[number]>;
+  changeRef?: string;
   progress?: number;
   checklist?: Array<[text: string, done: 0 | 1]>;
   link?: string;
@@ -185,7 +197,7 @@ interface DemoBoard {
   code: string | null;
   placement: 'main' | 'standby';
   sortMode: SortMode;
-  /** Face field keys, as for faceFieldIds; 'status' is the demo Status field. */
+  /** Face field keys, as for fieldIds; 'status' is the demo Status field. */
   face: string[];
   /** In display order. */
   tasks: DemoTask[];
@@ -252,6 +264,12 @@ const DEMO_STATUS_OPTIONS: Array<[label: string, color: FluentColorKey]> = [
   ['Comparing', 'cyan'],
 ];
 
+/** The options of the demo Tags field; tags are neutral chips. */
+const DEMO_TAGS = ['vendor', 'certs', 'infra', 'incident', 'review'] as const;
+
+/** The demo's own fields on the card, after the built-ins. */
+const DEMO_CARD_FIELDS = [...CARD_FIELDS, 'tags', 'change_ref', 'status'];
+
 /** The demo boards and their tasks. */
 function demoBoards({ m, at, nextWeekday, todayOr }: DemoTime): DemoBoard[] {
   return [
@@ -269,6 +287,7 @@ function demoBoards({ m, at, nextWeekday, todayOr }: DemoTime): DemoBoard[] {
           pinned: true,
           eta: at(1, 10, 0),
           select: 'Booked',
+          tags: ['vendor'],
           checklist: [
             ['Draft questions on SLA credits', 1],
             [`Pull last quarter's incident list`, 0],
@@ -285,6 +304,8 @@ function demoBoards({ m, at, nextWeekday, todayOr }: DemoTime): DemoBoard[] {
           status: 'in_progress',
           eta: m(-12),
           select: 'Waiting',
+          tags: ['certs', 'infra'],
+          changeRef: 'CHG-4471',
           progress: 60,
           trackingSince: m(-72),
           checklist: [
@@ -306,6 +327,7 @@ function demoBoards({ m, at, nextWeekday, todayOr }: DemoTime): DemoBoard[] {
           status: 'in_progress',
           eta: m(190),
           select: 'Drafting',
+          tags: ['incident'],
           progress: 15,
           trackingSince: m(-35),
           checklist: [
@@ -326,6 +348,7 @@ function demoBoards({ m, at, nextWeekday, todayOr }: DemoTime): DemoBoard[] {
           priority: 1,
           eta: m(24),
           select: 'In review',
+          tags: ['review'],
           checklist: [
             ['Read the migration', 1],
             ['Run it against a copy', 1],
@@ -609,21 +632,38 @@ function ensureDemoSectors(db: DatabaseSync, now: string): Map<string, Id> {
   return ids;
 }
 
-/** The demo Status select field, added at the end of the field library. */
-function insertStatusField(db: DatabaseSync, now: string): FieldDef {
+/** A demo field, added at the end of the field library. */
+function insertDemoField(
+  db: DatabaseSync,
+  field: Pick<FieldDef, 'key' | 'label' | 'type' | 'config'>,
+  now: string
+): FieldDef {
   return fieldsRepo.insert(
     db,
-    {
-      key: 'status',
-      label: 'Status',
-      type: 'select',
-      config: { options: DEMO_STATUS_OPTIONS.map(([label, color]) => ({ id: ulid(), label, color })) },
-      builtin: false,
-      enabled: true,
-      position: nextPosition(fieldsRepo.list(db)),
-    },
+    { ...field, builtin: false, enabled: true, position: nextPosition(fieldsRepo.list(db)) },
     now
   );
+}
+
+/** The demo's Status select, Tags multi select and Change ref text fields. */
+function insertDemoFields(db: DatabaseSync, now: string): Record<'status' | 'tags' | 'changeRef', FieldDef> {
+  const options = (choices: Array<[label: string, color: FluentColorKey]>) => ({
+    options: choices.map(([label, color]) => ({ id: ulid(), label, color })),
+  });
+  const statusOptions = options(DEMO_STATUS_OPTIONS);
+  const tagOptions = options(DEMO_TAGS.map((tag) => [tag, 'platinum']));
+  return {
+    status: insertDemoField(db, { key: 'status', label: 'Status', type: 'select', config: statusOptions }, now),
+    tags: insertDemoField(db, { key: 'tags', label: 'Tags', type: 'multiselect', config: tagOptions }, now),
+    changeRef: insertDemoField(db, { key: 'change_ref', label: 'Change ref', type: 'text', config: {} }, now),
+  };
+}
+
+/** The id of the option with `label` in a demo select field. */
+function optionId(field: FieldDef, label: string): Id {
+  const option = field.config.options?.find((o) => o.label === label);
+  if (!option) throw new Error(`Demo ${field.label} option "${label}" is missing`);
+  return option.id;
 }
 
 /**
@@ -666,7 +706,7 @@ function insertDemoAlarm(
 /**
  * Load the demo content: boards with tasks in every state the board shows
  * (pinned, in progress, due soon, overdue, held, landed, a fired alarm, select
- * chips, progress, checklists, weekly repeats). Every time is relative to the
+ * chips, tags, progress, checklists, weekly repeats). Every time is relative to the
  * clock's now; wall-clock times follow the effective time zone.
  *
  * Additive: existing boards, sectors and tasks stay. It loads once: when
@@ -687,13 +727,8 @@ export async function loadDemo(
 
   tx(db, () => {
     const sectorIds = ensureDemoSectors(db, isoNow);
-    const statusField = insertStatusField(db, isoNow);
-    const optionIds = new Map(statusField.config.options!.map((o) => [o.label, o.id]));
-    const optionId = (label: string) => {
-      const id = optionIds.get(label);
-      if (!id) throw new Error(`Demo Status option "${label}" is missing`);
-      return id;
-    };
+    const fields = insertDemoFields(db, isoNow);
+    const demoFieldIds = { status: fields.status.id, tags: fields.tags.id, change_ref: fields.changeRef.id };
 
     let position = nextPosition(boardsRepo.list(db));
     for (const demo of demoBoards(demoTime(now, tz))) {
@@ -705,8 +740,8 @@ export async function loadDemo(
           position: position++,
           placement: demo.placement,
           sortMode: demo.sortMode,
-          faceFields: faceFieldIds(db, demo.face, { status: statusField.id }),
-          cardFields: [],
+          faceFields: fieldIds(db, demo.face, demoFieldIds),
+          cardFields: fieldIds(db, DEMO_CARD_FIELDS, demoFieldIds),
           landedLingerMs: null,
           dueSoonWindowMs: null,
           notifyAtEta: null,
@@ -717,7 +752,9 @@ export async function loadDemo(
       const rank = rankSequence();
       for (const spec of demo.tasks) {
         const values: Record<Id, unknown> = {};
-        if (spec.select) values[statusField.id] = optionId(spec.select);
+        if (spec.select) values[fields.status.id] = optionId(fields.status, spec.select);
+        if (spec.tags) values[fields.tags.id] = spec.tags.map((tag) => optionId(fields.tags, tag));
+        if (spec.changeRef) values[fields.changeRef.id] = spec.changeRef;
         if (spec.progress !== undefined) values['builtin:progress'] = spec.progress;
 
         const task = tasksRepo.insert(

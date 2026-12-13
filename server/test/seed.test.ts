@@ -144,6 +144,24 @@ describe('seed', () => {
     expect(keys('LRN')).toEqual(['progress', 'checklist', 'link']);
     expect(keys('Ideas')).toEqual(['status', 'checklist', 'link']);
   });
+
+  it('lists every seed and demo board\'s card fields in the order of the card\'s tiles', async () => {
+    await seed(db, systemClock);
+    const seedBoards = new Set(boardsRepo.list(db).map(b => b.id));
+    await loadDemo(db, systemClock);
+
+    const keyOf = new Map<string, string>(fieldsRepo.list(db).map(f => [f.id, f.key]));
+    keyOf.set('builtin:link', 'link');
+    const builtins = ['priority', 'checklist', 'link', 'alarms', 'notes', 'progress', 'time_tracked'];
+
+    for (const board of boardsRepo.list(db)) {
+      for (const id of board.cardFields) expect(keyOf.has(id), `${board.name}: ${id}`).toBe(true);
+      const expected = seedBoards.has(board.id) ? builtins : [...builtins, 'tags', 'change_ref', 'status'];
+      expect(board.cardFields.map(id => keyOf.get(id)), board.name).toEqual(expected);
+      // The strip shows some of the card's fields
+      for (const id of board.faceFields) expect(board.cardFields, board.name).toContain(id);
+    }
+  });
 });
 
 describe('demo over HTTP', () => {
@@ -252,6 +270,26 @@ describe('demo content', () => {
 
     const ops = boardsRepo.list(db).find(b => b.code === 'OPS')!;
     expect(ops.faceFields).toContain(field.id);
+  });
+
+  it('adds Tags and Change ref fields with the demo values', () => {
+    const fields = fieldsRepo.list(db).filter(f => !f.builtin);
+    expect(fields.map(f => [f.key, f.label, f.type])).toEqual([
+      ['status', 'Status', 'select'],
+      ['tags', 'Tags', 'multiselect'],
+      ['change_ref', 'Change ref', 'text'],
+    ]);
+    const [, tags, changeRef] = fields;
+    const tagsOf = (title: string) =>
+      ((task(title).values[tags.id] as string[] | undefined) ?? []).map(id => tags.config.options?.find(o => o.id === id)?.label);
+
+    expect(tagsOf('Vendor sync call')).toEqual(['vendor']);
+    expect(tagsOf('Renew infra certificates')).toEqual(['certs', 'infra']);
+    expect(tagsOf('Write up the DNS outage')).toEqual(['incident']);
+    expect(tagsOf('Review the orders migration')).toEqual(['review']);
+    expect(tagsOf('Standup notes')).toEqual([]);
+    expect(task('Renew infra certificates').values[changeRef.id]).toBe('CHG-4471');
+    expect(tasks().filter(t => t.values[changeRef.id] !== undefined)).toHaveLength(1);
   });
 
   it('holds two Operations tasks until one to two hours after load', () => {
