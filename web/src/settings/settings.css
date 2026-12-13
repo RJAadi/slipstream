@@ -178,8 +178,8 @@
 }
 
 .st-hint {
-  /* The same measure as Notes: a hint reads as one or two short lines */
-  max-width: 68ch;
+  /* About 75 characters a line (68ch runs to about 94 at this size): a hint reads as one or two short lines */
+  max-width: 38em;
   margin: 0;
   font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
   color: var(--md-sys-color-on-surface-3);
