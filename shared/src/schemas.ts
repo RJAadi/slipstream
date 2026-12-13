@@ -464,9 +464,10 @@ export type AlarmDraft = z.infer<typeof AlarmDraftSchema>;
 // config) are checked as the write path checks them, ranges and ISO times
 // included. A row's own time and number columns are checked for shape only (a
 // string, a number), so a backup taken before the API bounded them still
-// restores; fields only the server writes are checked for shape too. The
-// settings are checked as a PATCH checks them, so settings outside today's
-// ranges make the whole file invalid.
+// restores; the exceptions are a row's version, a whole number, and a
+// template's position, a whole number from 0. Fields only the server writes
+// are checked for shape too. The settings are checked as a PATCH checks them,
+// so settings outside today's ranges make the whole file invalid.
 
 const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
