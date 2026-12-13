@@ -71,6 +71,8 @@ export function createEventStreamRegistry({ db, clock }: { db: DatabaseSync; clo
     open.set(
       stream,
       clock.setTimeout(() => {
+        // A timer that fires after its stream left must not put the stream back.
+        if (!open.has(stream)) return;
         open.set(stream, null);
         check(stream);
       }, delay)

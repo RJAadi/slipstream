@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createEventStreamRegistry, type EventStream, type EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
-import { fakeClock } from '../src/scheduler/clock.ts';
+import { fakeClock, type Clock } from '../src/scheduler/clock.ts';
 import { issueSession } from '../src/security/session.ts';
 import { seed } from '../src/seed.ts';
 import * as secretsRepo from '../src/repo/secrets.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import { createTestDb } from './helpers.ts';
+
+const DAY = 86_400_000;
 
 describe('event stream registry', () => {
   let db: DatabaseSync;
@@ -48,5 +50,29 @@ describe('event stream registry', () => {
     expect(stream.end).toHaveBeenCalledTimes(1);
     expect(stream.end).toHaveBeenCalledWith();
     expect(registry.size).toBe(0);
+  });
+
+  it.each([
+    ['expired', 1],
+    ['still valid, sessionDays doubled since', 2],
+  ])('› an expiry timer that fires after its stream was removed does nothing (session %s)', (_which, factor) => {
+    // A clock whose clearTimeout doesn't stop the timer, as when its callback is already queued.
+    const leaky: Clock = {
+      now: () => clock.now(),
+      setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
+      clearTimeout: () => {},
+    };
+    const streams = createEventStreamRegistry({ db, clock: leaky });
+    const { sessionDays } = settingsRepo.get(db).security;
+    const stream = fakeStream(currentSession());
+    streams.add(stream);
+    streams.remove(stream);
+    const settings = settingsRepo.get(db);
+    settingsRepo.put(db, { ...settings, security: { ...settings.security, sessionDays: sessionDays * factor } });
+
+    clock.advance(sessionDays * DAY);
+
+    expect(stream.end).not.toHaveBeenCalled();
+    expect(streams.size).toBe(0);
   });
 });
