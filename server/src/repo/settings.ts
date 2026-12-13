@@ -9,9 +9,13 @@ const SETTINGS_KEY = 'settings';
 /** Stored settings: any subset of the keys, as older rows and backups may have. */
 export type StoredSettings = z.infer<typeof SettingsPatch>;
 
-/** `stored` deep-merged over the defaults, so every key is present. */
-export function mergeWithDefaults(stored: StoredSettings): Settings {
-  const d = DEFAULT_SETTINGS;
+/**
+ * `stored` deep-merged over `defaults` (DEFAULT_SETTINGS unless given), so
+ * every key is present: each section, and display.clock, key by key. A PATCH
+ * passes the current settings as `defaults`.
+ */
+export function mergeWithDefaults(stored: StoredSettings, defaults: Settings = DEFAULT_SETTINGS): Settings {
+  const d = defaults;
   return {
     theme: { ...d.theme, ...stored.theme },
     display: { ...d.display, ...stored.display, clock: { ...d.display.clock, ...stored.display?.clock } },
