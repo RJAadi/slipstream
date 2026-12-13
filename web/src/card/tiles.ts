@@ -62,9 +62,9 @@ export function collapsesSelect(field: FieldDef): boolean {
 /** A longer checklist shows this many items and a line for the rest, as the reference card does. */
 export const CHECKLIST_SHOWN = 5;
 
-/** How many checklist items the card lists: all of them up to one past CHECKLIST_SHOWN, or once opened up. */
+/** How many checklist items the card lists: up to CHECKLIST_SHOWN (then "+N more", as the reference card), or all once opened up. */
 export function checklistShown(count: number, expanded: boolean): number {
-  return expanded || count <= CHECKLIST_SHOWN + 1 ? count : CHECKLIST_SHOWN;
+  return expanded || count <= CHECKLIST_SHOWN ? count : CHECKLIST_SHOWN;
 }
 
 /** A stored value that should make its field show. `false` and `0` count: they were set. */

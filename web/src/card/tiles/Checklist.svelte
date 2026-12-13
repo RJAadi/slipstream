@@ -1,7 +1,7 @@
 <!--
   Checklist: a progress bar and the items. Tick the box to toggle, edit the text
   in place, drag the handle (or Alt+↑/↓) to reorder, and remove with ×. A long
-  list shows its first items and a "N more" row that lists the rest.
+  list shows its first five items and a "+N more" row that lists the rest.
 -->
 <script lang="ts">
   import type { Task } from '@slipstream/shared';
@@ -23,7 +23,7 @@
   const items = $derived(card.task.checklist);
   const done = $derived(items.filter((i) => i.done).length);
 
-  // A long list shows its first items until "N more" opens it up
+  // A long list shows its first items until "+N more" opens it up
   let expanded = $state(false);
   const shown = $derived(items.slice(0, checklistShown(items.length, expanded)));
   const hidden = $derived(items.length - shown.length);
@@ -212,7 +212,12 @@
       {/each}
       {#if hidden}
         <li class="chk-more-row">
-          <button type="button" class="chk-more sl" onclick={showAll}>{hidden} more</button>
+          <button
+            type="button"
+            class="chk-more sl"
+            aria-label="Show {hidden} more checklist {hidden === 1 ? 'item' : 'items'}"
+            onclick={showAll}>+{hidden} more</button
+          >
         </li>
       {/if}
     </ul>
@@ -291,7 +296,7 @@
     margin-left: 0;
   }
 
-  /* "N more": lines up with the item text, in the tile's ink */
+  /* "+N more": lines up with the item text, in the tile's ink */
   .chk-more {
     height: 28px;
     margin-left: 22px;

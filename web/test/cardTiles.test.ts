@@ -126,7 +126,8 @@ describe('cardTiles', () => {
 
   it('shows a long checklist\'s first five items and a line for the rest, until it is opened up', () => {
     expect(checklistShown(5, false)).toBe(5);
-    expect(checklistShown(6, false)).toBe(6);
+    // More than five: capped, as the reference card does ("+1 more")
+    expect(checklistShown(6, false)).toBe(5);
     expect(checklistShown(7, false)).toBe(5);
     expect(checklistShown(12, false)).toBe(5);
     expect(checklistShown(12, true)).toBe(12);
