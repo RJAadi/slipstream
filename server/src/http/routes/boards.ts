@@ -9,7 +9,7 @@ import * as boardsRepo from '../../repo/boards.ts';
 import * as catalogService from '../../services/catalog.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock } = deps;
+  const { db, bus, clock, scheduler } = deps;
 
   app.get('/api/boards', async () => {
     return boardsRepo.list(db);
@@ -49,9 +49,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       const { id } = request.params;
       const { moveTasksTo } = request.query;
 
-      catalogService.deleteBoard(db, id, moveTasksTo || null, clock);
-
-      bus.emit({ type: 'delete', entity: 'board', id });
+      catalogService.deleteBoard({ db, bus, clock, scheduler }, id, moveTasksTo || null);
 
       return { ok: true };
     }

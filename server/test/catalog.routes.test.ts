@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openDb, migrate } from '../src/db/db.ts';
 import { buildApp } from '../src/http/app.ts';
 import { EventBus } from '../src/events.ts';
@@ -8,6 +8,10 @@ import { seed } from '../src/seed.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { FastifyInstance } from 'fastify';
 import type { ServerEvent } from '../../shared/src/types.ts';
+import * as boardsRepo from '../src/repo/boards.ts';
+import * as fieldsRepo from '../src/repo/fields.ts';
+import * as sectorsRepo from '../src/repo/sectors.ts';
+import * as tasksRepo from '../src/repo/tasks.ts';
 
 describe('catalog routes', () => {
   let db: DatabaseSync;
@@ -286,5 +290,133 @@ describe('catalog routes', () => {
     const data = JSON.parse(staleResponse.payload);
     expect(data.error).toBe('version_conflict');
     expect(data.current).toBe(sector.version + 1);
+  });
+
+  describe('deletes that write several tables run in one transaction', () => {
+    const del = (url: string) => app.inject({ method: 'DELETE', url, headers: { 'content-type': 'application/json' } });
+    const now = () => new Date().toISOString();
+    const rows = () => ({
+      boards: boardsRepo.list(db),
+      sectors: sectorsRepo.list(db),
+      fields: fieldsRepo.list(db),
+      tasks: tasksRepo.list(db, { scope: 'all' }),
+    });
+    const upsert = (entity: string, data: unknown) => ({ type: 'upsert', entity, data });
+    /** The upserts in any order (tasks come in no set order), then the delete. */
+    const expectEmitted = (upserts: object[], deleted: object) => {
+      expect(events.at(-1)).toEqual(deleted);
+      expect(events.slice(0, -1)).toHaveLength(upserts.length);
+      expect(events.slice(0, -1)).toEqual(expect.arrayContaining(upserts));
+    };
+
+    /** Runs `fn` while a trigger aborts every `statement` (e.g. 'DELETE ON board'). */
+    async function failing<T>(statement: string, fn: () => Promise<T>): Promise<T> {
+      db.exec(`CREATE TRIGGER forced_failure BEFORE ${statement} BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        return await fn();
+      } finally {
+        errors.mockRestore();
+        db.exec('DROP TRIGGER forced_failure');
+      }
+    }
+
+    /** A second main board with an open, an archived and a trashed task. */
+    function boardWithTasks() {
+      const board = boardsRepo.insert(db, { name: 'Work', placement: 'main', position: 2 }, now());
+      const tasks = [
+        tasksRepo.insert(db, { boardId: board.id, title: 'Open' }, now()),
+        tasksRepo.insert(db, { boardId: board.id, title: 'Archived', archivedAt: now() }, now()),
+        tasksRepo.insert(db, { boardId: board.id, title: 'Trashed', trashedAt: '2026-12-01T00:00:00.000Z' }, now()),
+      ];
+      const target = boardsRepo.list(db).find((b) => b.name === 'Tasks')!;
+      return { board, tasks, target };
+    }
+
+    it('a board delete that fails at the end leaves its tasks as they were and emits nothing', async () => {
+      const { board, target } = boardWithTasks();
+      const before = rows();
+      events.length = 0;
+
+      for (const url of [`/api/boards/${board.id}?moveTasksTo=${target.id}`, `/api/boards/${board.id}`]) {
+        const res = await failing('DELETE ON board', () => del(url));
+        expect(res.statusCode, url).toBe(500);
+        expect(rows(), url).toEqual(before);
+      }
+      expect(events).toEqual([]);
+    });
+
+    it('a field delete that fails at the end leaves task values and board lists as they were and emits nothing', async () => {
+      const field = fieldsRepo.insert(db, { key: 'ref', label: 'Ref', type: 'text', position: 50 }, now());
+      const { board, tasks } = boardWithTasks();
+      boardsRepo.update(db, board.id, { faceFields: [field.id], cardFields: [field.id] }, board.version, now());
+      tasksRepo.update(db, tasks[0].id, { values: { [field.id]: 'CHG-1' } }, tasks[0].version, now());
+      const before = rows();
+      events.length = 0;
+
+      const res = await failing('DELETE ON field', () => del(`/api/fields/${field.id}`));
+      expect(res.statusCode).toBe(500);
+      expect(rows()).toEqual(before);
+      expect(events).toEqual([]);
+    });
+
+    it('a sector delete that fails at the end leaves its tasks as they were and emits nothing', async () => {
+      const sector = sectorsRepo.list(db)[0];
+      const { tasks } = boardWithTasks();
+      tasksRepo.update(db, tasks[0].id, { sectorId: sector.id }, tasks[0].version, now());
+      const before = rows();
+      events.length = 0;
+
+      const res = await failing('DELETE ON sector', () => del(`/api/sectors/${sector.id}`));
+      expect(res.statusCode).toBe(500);
+      expect(rows()).toEqual(before);
+      expect(events).toEqual([]);
+    });
+
+    it('after commit, a board delete emits every task it moved or trashed, then the delete', async () => {
+      const moving = boardWithTasks();
+      events.length = 0;
+      expect((await del(`/api/boards/${moving.board.id}?moveTasksTo=${moving.target.id}`)).statusCode).toBe(200);
+      const moved = moving.tasks.map((t) => tasksRepo.get(db, t.id));
+      expect(moved.every((t) => t.boardId === moving.target.id)).toBe(true);
+      expectEmitted(moved.map((t) => upsert('task', t)), { type: 'delete', entity: 'board', id: moving.board.id });
+
+      // Without a target its tasks go to the trash, those already there with their own trash time.
+      const trashing = boardWithTasks();
+      events.length = 0;
+      expect((await del(`/api/boards/${trashing.board.id}`)).statusCode).toBe(200);
+      const trashed = trashing.tasks.map((t) => tasksRepo.get(db, t.id));
+      expect(trashed.map((t) => t.trashedAt !== null)).toEqual([true, true, true]);
+      expect(trashed[2].trashedAt).toBe('2026-12-01T00:00:00.000Z');
+      expectEmitted(trashed.map((t) => upsert('task', t)), { type: 'delete', entity: 'board', id: trashing.board.id });
+    });
+
+    it('after commit, a field delete emits the tasks and boards it changed, then the delete', async () => {
+      const field = fieldsRepo.insert(db, { key: 'ref', label: 'Ref', type: 'text', position: 50 }, now());
+      const { board, tasks } = boardWithTasks();
+      boardsRepo.update(db, board.id, { cardFields: [field.id] }, board.version, now());
+      tasksRepo.update(db, tasks[0].id, { values: { [field.id]: 'CHG-1', other: 1 } }, tasks[0].version, now());
+      events.length = 0;
+
+      expect((await del(`/api/fields/${field.id}`)).statusCode).toBe(200);
+      expect(tasksRepo.get(db, tasks[0].id).values).toEqual({ other: 1 });
+      expect(events).toEqual([
+        upsert('task', tasksRepo.get(db, tasks[0].id)),
+        upsert('board', boardsRepo.get(db, board.id)),
+        { type: 'delete', entity: 'field', id: field.id },
+      ]);
+    });
+
+    it('after commit, a sector delete emits the tasks it cleared, then the delete', async () => {
+      const sector = sectorsRepo.list(db)[0];
+      const { tasks } = boardWithTasks();
+      tasksRepo.update(db, tasks[0].id, { sectorId: sector.id }, tasks[0].version, now());
+      events.length = 0;
+
+      expect((await del(`/api/sectors/${sector.id}`)).statusCode).toBe(200);
+      const cleared = tasksRepo.get(db, tasks[0].id);
+      expect(cleared.sectorId).toBeNull();
+      expect(events).toEqual([upsert('task', cleared), { type: 'delete', entity: 'sector', id: sector.id }]);
+    });
   });
 });

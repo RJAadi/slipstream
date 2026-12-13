@@ -10,7 +10,7 @@ import * as catalogService from '../../services/catalog.ts';
 import { assertValuesAreLinks } from '../../services/fieldValues.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock } = deps;
+  const { db, bus, clock, scheduler } = deps;
 
   app.get('/api/fields', async () => {
     return fieldsRepo.list(db);
@@ -55,9 +55,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       throw error;
     }
 
-    catalogService.deleteField(db, id, clock);
-
-    bus.emit({ type: 'delete', entity: 'field', id });
+    catalogService.deleteField({ db, bus, clock, scheduler }, id);
 
     return { ok: true };
   });
