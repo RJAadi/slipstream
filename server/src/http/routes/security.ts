@@ -22,6 +22,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const { current, next } = PasscodeBody.parse(request.body);
 
     const existingHash = secretsRepo.get(db, 'passcode_hash');
+    const hadPasscode = !!existingHash;
 
     // If a passcode exists, current is required
     if (existingHash && !current) {
@@ -44,7 +45,14 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       // Bump epoch to invalidate all sessions
       const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
       const currentEpoch = parseInt(currentEpochStr, 10);
+      const oldEpoch = currentEpoch;
       secretsRepo.put(db, 'session_epoch', (currentEpoch + 1).toString());
+
+      // End streams from old epoch
+      const endStreams = (app as any).endStreamsForEpochs;
+      if (endStreams) {
+        endStreams(new Set([oldEpoch]));
+      }
 
       // Clear the requester's cookie
       reply.clearCookie(SESSION_COOKIE_NAME, {
@@ -60,8 +68,20 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       // Bump epoch to invalidate all old sessions
       const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
       const currentEpoch = parseInt(currentEpochStr, 10);
+      const oldEpoch = currentEpoch;
       const newEpoch = currentEpoch + 1;
       secretsRepo.put(db, 'session_epoch', newEpoch.toString());
+
+      // End streams: if setting first passcode, end all no-session streams;
+      // otherwise end streams from old epoch
+      const endStreams = (app as any).endStreamsForEpochs;
+      if (endStreams) {
+        if (!hadPasscode) {
+          endStreams('all-without-session');
+        } else {
+          endStreams(new Set([oldEpoch]));
+        }
+      }
 
       // Issue a new session for the requester
       const secret = secretsRepo.get(db, 'server_secret');
@@ -84,8 +104,15 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     // Bump session epoch to invalidate all existing sessions
     const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
     const currentEpoch = parseInt(currentEpochStr, 10);
+    const oldEpoch = currentEpoch;
     const newEpoch = currentEpoch + 1;
     secretsRepo.put(db, 'session_epoch', newEpoch.toString());
+
+    // End all streams from old epoch
+    const endStreams = (app as any).endStreamsForEpochs;
+    if (endStreams) {
+      endStreams(new Set([oldEpoch]));
+    }
 
     return { ok: true };
   });
