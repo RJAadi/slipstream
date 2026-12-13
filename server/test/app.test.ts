@@ -5,7 +5,6 @@ import { EventBus } from '../src/events.ts';
 import { systemClock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
-import { EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { FastifyInstance } from 'fastify';
 import type { Bootstrap } from '../../shared/src/types.ts';
@@ -24,14 +23,13 @@ describe('app', () => {
 
     const bus = new EventBus();
     const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    const eventStreamRegistry = new EventStreamRegistry(db, systemClock);
 
     // Create temp dir for static files
     tempDir = mkdtempSync(join(tmpdir(), 'slipstream-test-'));
     writeFileSync(join(tempDir, 'index.html'), '<html><body>Test</body></html>');
 
     await seed(db, systemClock);
-    app = buildApp({ db, bus, config, clock: systemClock, webRoot: tempDir, eventStreamRegistry });
+    app = buildApp({ db, bus, config, clock: systemClock, webRoot: tempDir });
     await app.ready();
   });
 
@@ -188,8 +186,7 @@ describe('app', () => {
     migrate(dbNoProxy);
     await seed(dbNoProxy, systemClock);
     const configNoProxy = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    const registryNoProxy = new EventStreamRegistry(dbNoProxy, systemClock);
-    const appNoProxy = buildApp({ db: dbNoProxy, bus: new EventBus(), config: configNoProxy, clock: systemClock, eventStreamRegistry: registryNoProxy });
+    const appNoProxy = buildApp({ db: dbNoProxy, bus: new EventBus(), config: configNoProxy, clock: systemClock });
 
     let capturedIp: string | undefined;
     appNoProxy.get('/test-ip', (request, reply) => {
@@ -217,8 +214,7 @@ describe('app', () => {
     migrate(dbWithProxy);
     await seed(dbWithProxy, systemClock);
     const configWithProxy = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data', TRUST_PROXY: '1' });
-    const registryWithProxy = new EventStreamRegistry(dbWithProxy, systemClock);
-    const appWithProxy = buildApp({ db: dbWithProxy, bus: new EventBus(), config: configWithProxy, clock: systemClock, eventStreamRegistry: registryWithProxy });
+    const appWithProxy = buildApp({ db: dbWithProxy, bus: new EventBus(), config: configWithProxy, clock: systemClock });
 
     appWithProxy.get('/test-ip-proxy', (request, reply) => {
       capturedIp = request.ip;

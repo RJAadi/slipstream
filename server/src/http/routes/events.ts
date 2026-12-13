@@ -1,28 +1,37 @@
 /**
  * SSE events route
+ *
+ * Every stream is in the app's event stream registry while it is open. Closing
+ * the app ends them all with a `shutdown` frame; a change to the secrets ends
+ * the ones whose session no longer passes (see eventStreamRegistry.ts).
  */
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import type { RouteDeps } from '../app.ts';
+import type { EventStream } from '../eventStreamRegistry.ts';
 import type { ServerEvent } from '../../../../shared/src/types.ts';
-import type { AppDeps } from '../app.ts';
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { bus, eventStreamRegistry } = deps;
+const PING_MS = 25_000;
 
-  // Add preClose hook to end all streams on shutdown
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { bus, eventStreams } = deps;
+
   app.addHook('preClose', async () => {
-    eventStreamRegistry.endAllOnShutdown();
+    eventStreams.endAll();
   });
 
   app.get('/api/events', async (request: FastifyRequest, reply: FastifyReply) => {
-    // Get validated session from request (set by auth hook)
-    const validatedSession = request.validatedSession ?? null;
+    // The secrets may have changed since the onRequest hook checked the session:
+    // check again here, where nothing can run between the check and add().
+    const session = request.session;
+    if (!eventStreams.allows(session)) {
+      return reply.status(401).send({ error: 'unauthorized' });
+    }
 
     // Hijack the reply to send SSE manually
     reply.hijack();
     const raw = reply.raw;
 
-    // Write SSE headers
     raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -32,23 +41,26 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     // Send initial comment to establish connection
     raw.write(': connected\n\n');
 
-    // Subscribe to bus
     const unsubscribe = bus.subscribe((event: ServerEvent) => {
       raw.write(`data: ${JSON.stringify(event)}\n\n`);
     });
+    const ping = setInterval(() => raw.write(': ping\n\n'), PING_MS);
 
-    // Ping every 25 seconds
-    const pingInterval = setInterval(() => {
-      raw.write(': ping\n\n');
-    }, 25000);
+    const stream: EventStream = {
+      session,
+      end(finalFrame) {
+        clearInterval(ping);
+        unsubscribe();
+        if (finalFrame) raw.write(finalFrame);
+        raw.end();
+      },
+    };
+    eventStreams.add(stream);
 
-    // Register stream with validated session
-    eventStreamRegistry.add(raw, unsubscribe, pingInterval, validatedSession);
-
-    // Clean up on close
     raw.on('close', () => {
-      clearInterval(pingInterval);
+      clearInterval(ping);
       unsubscribe();
+      eventStreams.remove(stream);
     });
   });
 }

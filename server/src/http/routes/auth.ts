@@ -53,47 +53,6 @@ export function validateSession(
   return readSession(cookie, secret, epoch, now, sessionDays);
 }
 
-/**
- * Extract and validate session, returning session details or null
- */
-export function extractAndValidateSession(
-  db: DatabaseSync,
-  cookie: string | undefined,
-  now: number,
-  sessionDays: number
-): { epoch: number; iat: number } | null {
-  if (!cookie) return null;
-
-  const secret = secretsRepo.get(db, 'server_secret');
-  if (!secret) return null;
-
-  const epochStr = secretsRepo.get(db, 'session_epoch') || '0';
-  const currentEpoch = parseInt(epochStr, 10);
-
-  // Parse the cookie to extract iat and epoch
-  const parts = cookie.split('.');
-  if (parts.length !== 2) return null;
-
-  const [payloadB64] = parts;
-
-  try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
-    const { iat, epoch } = payload;
-
-    if (typeof iat !== 'number' || typeof epoch !== 'number') {
-      return null;
-    }
-
-    // Validate the session
-    const isValid = readSession(cookie, secret, currentEpoch, now, sessionDays);
-    if (!isValid) return null;
-
-    return { iat, epoch };
-  } catch {
-    return null;
-  }
-}
-
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, clock } = deps;
 

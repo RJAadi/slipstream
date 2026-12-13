@@ -17,8 +17,9 @@ import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
 import { BackupError } from '../backup/backup.ts';
 import * as secretsRepo from '../repo/secrets.ts';
 import * as settingsRepo from '../repo/settings.ts';
-import { validateSession, extractAndValidateSession } from './routes/auth.ts';
-import { EventStreamRegistry, type ValidatedSession } from './eventStreamRegistry.ts';
+import { validateSession } from './routes/auth.ts';
+import { createEventStreamRegistry, type EventStreamRegistry } from './eventStreamRegistry.ts';
+import { SESSION_COOKIE_NAME } from '../security/session.ts';
 
 // Route modules
 import * as bootstrapRoute from './routes/bootstrap.ts';
@@ -46,13 +47,21 @@ export interface AppDeps {
   scheduler?: { poke(): void };
   dispatcher?: unknown;
   webRoot?: string;
-  eventStreamRegistry: EventStreamRegistry;
 }
 
-// Module augmentation for Fastify request
+/** What route modules get: the app's deps plus what buildApp creates for them. */
+export interface RouteDeps extends AppDeps {
+  /** The app's open event streams (created here, one per app). */
+  eventStreams: EventStreamRegistry;
+}
+
 declare module 'fastify' {
   interface FastifyRequest {
-    validatedSession?: ValidatedSession | null;
+    /**
+     * The session cookie the session check verified for this request. Null
+     * when no passcode is set or the route doesn't require a session.
+     */
+    session: string | null;
   }
 }
 
@@ -63,10 +72,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     trustProxy: (deps.config.trustProxy ?? false) as any,
   });
 
-  // Ensure event stream registry is provided
-  if (!deps.eventStreamRegistry) {
-    throw new Error('eventStreamRegistry is required in AppDeps');
-  }
+  const routeDeps: RouteDeps = { ...deps, eventStreams: createEventStreamRegistry(deps) };
+
+  app.decorateRequest('session', null);
 
   // Cookie support
   app.register(fastifyCookie);
@@ -91,14 +99,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // Read passcode hash once
       const passcodeHash = secretsRepo.get(db, 'passcode_hash');
 
-      // Extract and store validated session for use by event streams
-      const cookie = request.cookies.slipstream_session;
-      const settings = settingsRepo.get(db);
-      const validatedSession = extractAndValidateSession(db, cookie, clock.now(), settings.security.sessionDays);
-
-      // Store on request for use by routes (null if no passcode or invalid session)
-      request.validatedSession = passcodeHash ? validatedSession : null;
-
       // If no passcode, skip auth
       if (!passcodeHash) return;
 
@@ -122,10 +122,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // Require session for all other /api* routes
       if (!routeUrl.startsWith('/api')) return;
 
-      // Check if session is valid
-      if (!validatedSession) {
+      // Validate session
+      const cookie = request.cookies[SESSION_COOKIE_NAME];
+      const settings = settingsRepo.get(db);
+      const isValid = cookie !== undefined && validateSession(db, cookie, clock.now(), settings.security.sessionDays);
+
+      if (!isValid) {
         return reply.status(401).send({ error: 'unauthorized' });
       }
+
+      // Routes that outlive the request (event streams) check it again later
+      request.session = cookie;
     });
 
     // CSRF guard: mutations require application/json content-type (always, per ruling R16)
@@ -190,22 +197,22 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   // Register route modules
-  authRoute.register(app, deps);
-  securityRoute.register(app, deps);
-  bootstrapRoute.register(app, deps);
-  eventsRoute.register(app, deps);
-  boardsRoute.register(app, deps);
-  sectorsRoute.register(app, deps);
-  fieldsRoute.register(app, deps);
-  templatesRoute.register(app, deps);
-  tasksRoute.register(app, deps);
-  alarmsRoute.register(app, deps);
-  notificationsRoute.register(app, deps);
-  channelsRoute.register(app, deps);
-  settingsRoute.register(app, deps);
-  demoRoute.register(app, deps);
-  backupsRoute.register(app, deps);
-  cleanupRoute.register(app, deps);
+  authRoute.register(app, routeDeps);
+  securityRoute.register(app, routeDeps);
+  bootstrapRoute.register(app, routeDeps);
+  eventsRoute.register(app, routeDeps);
+  boardsRoute.register(app, routeDeps);
+  sectorsRoute.register(app, routeDeps);
+  fieldsRoute.register(app, routeDeps);
+  templatesRoute.register(app, routeDeps);
+  tasksRoute.register(app, routeDeps);
+  alarmsRoute.register(app, routeDeps);
+  notificationsRoute.register(app, routeDeps);
+  channelsRoute.register(app, routeDeps);
+  settingsRoute.register(app, routeDeps);
+  demoRoute.register(app, routeDeps);
+  backupsRoute.register(app, routeDeps);
+  cleanupRoute.register(app, routeDeps);
 
   // Static file serving
   const webRoot = deps.webRoot || getDefaultWebRoot();

@@ -1,128 +1,71 @@
 /**
- * Event stream registry for tracking and invalidating SSE connections
+ * The open `GET /api/events` streams, and the session check they must keep passing.
+ *
+ * buildApp creates one registry per app. The events route adds every stream it
+ * opens; whatever changes the secrets (passcode set, change or remove,
+ * signout-all, a backup restore) calls `revalidate()` afterwards, which ends
+ * every stream the current secrets no longer allow.
  */
 
-import type { ServerResponse } from 'node:http';
-import { createHmac } from 'node:crypto';
 import type { DatabaseSync } from '../db/db.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import * as secretsRepo from '../repo/secrets.ts';
 import * as settingsRepo from '../repo/settings.ts';
-import { readSession } from '../security/session.ts';
+import { validateSession } from './routes/auth.ts';
 
-export interface ValidatedSession {
-  epoch: number;
-  iat: number;
+export interface EventStream {
+  /** The session cookie the stream was opened with, as the session check verified it; null without a passcode. */
+  readonly session: string | null;
+  /** Stops the ping and the bus subscription, writes `finalFrame` if given, then ends the response. */
+  end(finalFrame?: string): void;
 }
 
-interface StreamState {
-  raw: ServerResponse;
-  unsubscribe: () => void;
-  pingInterval: NodeJS.Timeout;
-  session: ValidatedSession | null; // null if no session when connected
+export interface EventStreamRegistry {
+  /**
+   * Whether a stream opened with `session` may be open under the current
+   * secrets: the session still passes the session check, or, for a stream
+   * without one, no passcode is set.
+   */
+  allows(session: string | null): boolean;
+  add(stream: EventStream): void;
+  remove(stream: EventStream): void;
+  /** Ends every stream that `allows` now refuses, writing nothing to it first. */
+  revalidate(): void;
+  /** Ends every stream with a final `shutdown` frame (the app is closing). */
+  endAll(): void;
+  /** The number of open streams. */
+  readonly size: number;
 }
 
-export class EventStreamRegistry {
-  private readonly openStreams = new Set<StreamState>();
+export const SHUTDOWN_FRAME = 'event: shutdown\ndata: {}\n\n';
 
-  constructor(
-    private readonly db: DatabaseSync,
-    private readonly clock: Clock
-  ) {}
+export function createEventStreamRegistry({ db, clock }: { db: DatabaseSync; clock: Clock }): EventStreamRegistry {
+  const open = new Set<EventStream>();
 
-  /**
-   * Register a new stream
-   */
-  add(
-    raw: ServerResponse,
-    unsubscribe: () => void,
-    pingInterval: NodeJS.Timeout,
-    session: ValidatedSession | null
-  ): void {
-    const streamState: StreamState = { raw, unsubscribe, pingInterval, session };
-    this.openStreams.add(streamState);
-
-    // Remove from registry when client disconnects
-    raw.on('close', () => {
-      this.openStreams.delete(streamState);
-    });
+  function allows(session: string | null): boolean {
+    if (session === null) return secretsRepo.get(db, 'passcode_hash') === null;
+    return validateSession(db, session, clock.now(), settingsRepo.get(db).security.sessionDays);
   }
 
-  /**
-   * End all streams on app shutdown
-   */
-  endAllOnShutdown(): void {
-    for (const stream of this.openStreams) {
-      // Write shutdown event
-      stream.raw.write('event: shutdown\ndata: {}\n\n');
-
-      // Clean up
-      clearInterval(stream.pingInterval);
-      stream.unsubscribe();
-
-      // End the stream
-      stream.raw.end();
-    }
-    this.openStreams.clear();
-  }
-
-  /**
-   * Revalidate all open streams against current secrets.
-   * End any stream whose session is no longer valid.
-   */
-  revalidateStreams(): void {
-    const passcodeHash = secretsRepo.get(this.db, 'passcode_hash');
-    const hasPasscode = !!passcodeHash;
-
-    if (!hasPasscode) {
-      // No passcode: all streams are valid
-      return;
-    }
-
-    // Get current secrets and settings
-    const secret = secretsRepo.get(this.db, 'server_secret');
-    if (!secret) return;
-
-    const epochStr = secretsRepo.get(this.db, 'session_epoch') || '0';
-    const currentEpoch = parseInt(epochStr, 10);
-    const settings = settingsRepo.get(this.db);
-    const sessionDays = settings.security.sessionDays;
-    const now = this.clock.now();
-
-    for (const stream of this.openStreams) {
-      let shouldEnd = false;
-
-      if (stream.session === null) {
-        // Stream was opened without a session, but now a passcode is set
-        shouldEnd = true;
-      } else {
-        // Reconstruct the cookie format and validate it
-        const { iat, epoch } = stream.session;
-        const payload = JSON.stringify({ iat, epoch });
-        const payloadB64 = Buffer.from(payload).toString('base64url');
-
-        const hmac = createHmac('sha256', secret).update(payloadB64).digest('base64url');
-        const cookieValue = `${payloadB64}.${hmac}`;
-
-        // Revalidate against current state
-        const isValid = readSession(cookieValue, secret, currentEpoch, now, sessionDays);
-        shouldEnd = !isValid;
+  return {
+    allows,
+    add: (stream) => void open.add(stream),
+    remove: (stream) => void open.delete(stream),
+    revalidate() {
+      for (const stream of [...open]) {
+        if (allows(stream.session)) continue;
+        open.delete(stream);
+        stream.end();
       }
-
-      if (shouldEnd) {
-        // Clean up without writing any data (nothing leaks after sign-out)
-        clearInterval(stream.pingInterval);
-        stream.unsubscribe();
-        stream.raw.end();
-        this.openStreams.delete(stream);
+    },
+    endAll() {
+      for (const stream of [...open]) {
+        open.delete(stream);
+        stream.end(SHUTDOWN_FRAME);
       }
-    }
-  }
-
-  /**
-   * Get count of open streams (for testing)
-   */
-  get size(): number {
-    return this.openStreams.size;
-  }
+    },
+    get size() {
+      return open.size;
+    },
+  };
 }

@@ -14,7 +14,6 @@ import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
 import { backupDirFor } from './backup/backup.ts';
 import { createShutdownHandler } from './shutdown.ts';
-import { EventStreamRegistry } from './http/eventStreamRegistry.ts';
 
 async function main() {
   // Load configuration
@@ -46,11 +45,8 @@ async function main() {
     backupDir: backupDirFor(config.dataDir),
   });
 
-  // Event stream registry
-  const eventStreamRegistry = new EventStreamRegistry(db, systemClock);
-
   // Build app
-  const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher, eventStreamRegistry });
+  const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher });
 
   // Catch up on anything missed while the server was down, then keep running.
   void scheduler.start();

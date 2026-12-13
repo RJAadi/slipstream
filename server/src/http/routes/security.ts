@@ -4,26 +4,35 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { AppDeps } from '../app.ts';
+import type { RouteDeps } from '../app.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import { hashPasscode, verifyPasscode } from '../../security/passcode.ts';
 import { issueSession, getSessionCookieOptions, SESSION_COOKIE_NAME } from '../../security/session.ts';
-import { bumpSessionEpoch } from '../../security/sessionEpochHelper.ts';
 
 const PasscodeBody = z.object({
   current: z.string().optional(),
   next: z.string().min(4).max(128).nullable(),
 });
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, clock, eventStreamRegistry } = deps;
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { db, clock, eventStreams } = deps;
+
+  /**
+   * Signs out every session: bumps session_epoch, then ends every event stream
+   * the new secrets no longer allow. Returns the new epoch.
+   */
+  function bumpSessionEpoch(): number {
+    const epoch = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10) + 1;
+    secretsRepo.put(db, 'session_epoch', epoch.toString());
+    eventStreams.revalidate();
+    return epoch;
+  }
 
   app.post('/api/security/passcode', async (request, reply) => {
     const { current, next } = PasscodeBody.parse(request.body);
 
     const existingHash = secretsRepo.get(db, 'passcode_hash');
-    const hadPasscode = !!existingHash;
 
     // If a passcode exists, current is required
     if (existingHash && !current) {
@@ -42,9 +51,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     if (next === null) {
       // Remove passcode
       secretsRepo.remove(db, 'passcode_hash');
-
-      // Bump epoch and revalidate streams
-      bumpSessionEpoch(db, eventStreamRegistry);
+      bumpSessionEpoch();
 
       // Clear the requester's cookie
       reply.clearCookie(SESSION_COOKIE_NAME, {
@@ -56,9 +63,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       // Set new passcode
       const newHash = await hashPasscode(next);
       secretsRepo.put(db, 'passcode_hash', newHash);
-
-      // Bump epoch and revalidate streams
-      const newEpoch = bumpSessionEpoch(db, eventStreamRegistry);
+      const newEpoch = bumpSessionEpoch();
 
       // Issue a new session for the requester
       const secret = secretsRepo.get(db, 'server_secret');
@@ -78,9 +83,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   });
 
   app.post('/api/security/signout-all', async () => {
-    // Bump epoch and revalidate streams
-    bumpSessionEpoch(db, eventStreamRegistry);
-
+    bumpSessionEpoch();
     return { ok: true };
   });
 }

@@ -112,31 +112,4 @@ export function getSessionCookieOptions(days: number) {
   };
 }
 
-/**
- * Extract session epoch from cookie without full validation
- * @param cookie - Cookie value
- * @returns epoch number or null if invalid format
- */
-export function extractEpoch(cookie: string | undefined): number | null {
-  if (!cookie) return null;
-
-  const parts = cookie.split('.');
-  if (parts.length !== 2) return null;
-
-  const [payloadB64] = parts;
-
-  try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString());
-    const { epoch } = payload;
-
-    if (typeof epoch !== 'number') {
-      return null;
-    }
-
-    return epoch;
-  } catch {
-    return null;
-  }
-}
-
 export { SESSION_COOKIE_NAME };

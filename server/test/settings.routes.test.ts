@@ -3,7 +3,6 @@ import type { FastifyInstance } from 'fastify';
 import { createTestDb } from './helpers.ts';
 import { seed } from '../src/seed.ts';
 import { buildApp } from '../src/http/app.ts';
-import { EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
 import { EventBus } from '../src/events.ts';
 import { fakeClock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';

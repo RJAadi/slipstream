@@ -3,13 +3,15 @@
  *
  * Names in URLs and in `{ name }` bodies must match BACKUP_NAME and resolve
  * inside $DATA_DIR/backups; anything else is 400 invalid_name. A restore
- * replaces all data, then emits `reset` so every client re-bootstraps.
+ * replaces all data, secrets and settings included, ends every event stream
+ * that no longer passes the session check, then emits `reset` so every
+ * remaining client re-bootstraps.
  */
 
 import { createReadStream } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { AppDeps } from '../app.ts';
+import type { RouteDeps } from '../app.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import {
   BackupError,
@@ -39,8 +41,8 @@ function unparsableAsInvalid(error: unknown): never {
   throw error;
 }
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock, config } = deps;
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { db, bus, clock, config, eventStreams } = deps;
   const dir = backupDirFor(config.dataDir);
 
   app.get('/api/backups', async () => listBackups(dir));
@@ -75,6 +77,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
 
     const { safetyBackup } = restoreAll(db, input, { dir, now: clock.now() });
 
+    // Before `reset`, so a stream the restored secrets sign out receives nothing more.
+    eventStreams.revalidate();
     bus.emit({ type: 'reset' });
     deps.scheduler?.poke();
     return { ok: true, safetyBackup };
