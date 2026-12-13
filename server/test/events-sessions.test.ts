@@ -10,6 +10,7 @@ import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import { exportAll } from '../src/backup/backup.ts';
 import * as secretsRepo from '../src/repo/secrets.ts';
+import { issueSession } from '../src/security/session.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import { createTestDb, openStream, type LiveStream } from './helpers.ts';
 
@@ -25,10 +26,11 @@ describe('event streams and sessions', () => {
   let bus: EventBus;
   let app: FastifyInstance;
   let port: number;
+  let clock: ReturnType<typeof fakeClock>;
   const streams: LiveStream[] = [];
-  const clock = fakeClock(Date.UTC(2026, 11, 13, 9, 0));
 
   beforeEach(async () => {
+    clock = fakeClock(Date.UTC(2026, 11, 13, 9, 0));
     dataDir = mkdtempSync(join(tmpdir(), 'slipstream-events-'));
     db = createTestDb();
     await seed(db, clock);
@@ -69,6 +71,18 @@ describe('event streams and sessions', () => {
     return first?.split(';')[0];
   }
 
+  /** POST /api/auth/login; returns the session cookie. */
+  async function login(passcodeValue: string) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: JSON_HEADERS,
+      payload: { passcode: passcodeValue },
+    });
+    expect(res.statusCode).toBe(200);
+    return (res.headers['set-cookie'] as string).split(';')[0];
+  }
+
   async function restore(file: unknown, cookie?: string) {
     const res = await app.inject({
       method: 'POST',
@@ -77,10 +91,15 @@ describe('event streams and sessions', () => {
       payload: file as object,
     });
     expect(res.statusCode).toBe(200);
+    return res.json() as { ok: boolean; safetyBackup: string; reauth: boolean };
   }
 
   const eventsWith = (cookie?: string) =>
     app.inject({ method: 'GET', url: '/api/events', headers: cookie ? { cookie } : {} });
+
+  /** The status a plain protected route gives this cookie (never hangs, unlike a stream). */
+  const statusWith = async (cookie?: string) =>
+    (await app.inject({ method: 'GET', url: '/api/settings', headers: cookie ? { cookie } : {} })).statusCode;
 
   /** The stream ended cleanly (no ECONNRESET) and got nothing after `: connected`. */
   async function expectEndedSilently(s: LiveStream) {
@@ -168,7 +187,7 @@ describe('event streams and sessions', () => {
     const s = await stream(cookie);
     expect(bus.subscriberCount).toBe(1);
 
-    await restore(file, cookie);
+    expect((await restore(file, cookie)).reauth).toBe(true);
 
     await expectEndedSilently(s);
     expect(bus.subscriberCount).toBe(0);
@@ -182,7 +201,7 @@ describe('event streams and sessions', () => {
     const s = await stream();
     expect(bus.subscriberCount).toBe(1);
 
-    await restore(file);
+    expect((await restore(file)).reauth).toBe(true);
 
     await expectEndedSilently(s);
     expect(bus.subscriberCount).toBe(0);
@@ -193,13 +212,58 @@ describe('event streams and sessions', () => {
     await start();
     const cookie = await passcode({ next: 'first-pass' });
     const file = exportAll(db, { includeSecrets: false, now: clock.now() });
+    const epoch = secretsRepo.get(db, 'session_epoch');
     const s = await stream(cookie);
 
-    await restore(file, cookie);
+    expect((await restore(file, cookie)).reauth).toBe(false);
 
     await s.receive(RESET_FRAME);
     expect(s.closed).toBe(false);
     expect(bus.subscriberCount).toBe(1);
+    // The secrets and the epoch are as they were, so the cookie still signs in.
+    expect(secretsRepo.get(db, 'session_epoch')).toBe(epoch);
+    expect(await statusWith(cookie)).toBe(200);
+  });
+
+  it.each([
+    ['higher', (before: number) => before + 5],
+    ['lower', () => 0],
+  ])(
+    '› a restore with secrets signs out every earlier cookie, the backup’s epoch %s than the current one',
+    async (_which, backupEpoch) => {
+      await start();
+      const cookie = await passcode({ next: 'first-pass' });
+      const before = Number(secretsRepo.get(db, 'session_epoch'));
+      const file = structuredClone(exportAll(db, { includeSecrets: true, now: clock.now() }));
+      const epoch = backupEpoch(before);
+      file.data.secrets = { ...file.data.secrets, session_epoch: String(epoch) };
+      // A cookie from the backup's timeline: its server_secret, its epoch.
+      const backupCookie = `slipstream_session=${issueSession(file.data.secrets.server_secret!, epoch, 30, clock.now())}`;
+      const s = await stream(cookie);
+
+      expect((await restore(file, cookie)).reauth).toBe(true);
+
+      expect(secretsRepo.get(db, 'session_epoch')).toBe(String(Math.max(before, epoch) + 1));
+      await expectEndedSilently(s);
+      expect(await statusWith(cookie)).toBe(401);
+      expect(await statusWith(backupCookie)).toBe(401);
+      // Signing in again works.
+      expect(await statusWith(await login('first-pass'))).toBe(200);
+    }
+  );
+
+  it('› a restore that writes secrets but leaves no passcode needs no sign-in', async () => {
+    await start();
+    const file = structuredClone(exportAll(db, { includeSecrets: true, now: clock.now() }));
+    file.data.secrets = { ...file.data.secrets, server_secret: 'another-server-secret-0123456789' };
+    const before = Number(secretsRepo.get(db, 'session_epoch'));
+    const s = await stream();
+
+    expect((await restore(file)).reauth).toBe(false);
+
+    expect(secretsRepo.get(db, 'session_epoch')).toBe(String(before + 1));
+    await s.receive(RESET_FRAME);
+    expect(s.closed).toBe(false);
   });
 
   it('› a stream whose session stops passing after the session check gets 401, not a stream', async () => {

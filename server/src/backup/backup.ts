@@ -341,12 +341,16 @@ const isConstraintError = (error: unknown) =>
  * channel tokens the file leaves out keep their current values. Nothing
  * changes unless all of it succeeds; a failed restore removes its safety
  * backup again. The caller emits `reset`.
+ *
+ * A file that writes any secret also moves `session_epoch` past both the
+ * current epoch and the file's, so no session from before the restore, issued
+ * here or on the backup's timeline, stays valid. `secretsWritten` says so.
  */
 export function restoreAll(
   db: DatabaseSync,
   input: unknown,
   { dir, now = Date.now() }: RestoreOptions
-): { safetyBackup: string } {
+): { safetyBackup: string; secretsWritten: boolean } {
   const file = parseBackup(input);
 
   let safetyBackup: string;
@@ -359,8 +363,9 @@ export function restoreAll(
     });
   }
 
+  let secretsWritten: boolean;
   try {
-    tx(db, () => replaceAll(db, file.data));
+    secretsWritten = tx(db, () => replaceAll(db, file.data));
   } catch (error) {
     // The data is as it was, so the safety backup would only count against retention.
     rmSync(join(dir, safetyBackup), { force: true });
@@ -371,11 +376,11 @@ export function restoreAll(
     }
     throw error;
   }
-  return { safetyBackup };
+  return { safetyBackup, secretsWritten };
 }
 
-/** Runs inside one transaction: no step may open its own. */
-function replaceAll(db: DatabaseSync, data: Data): void {
+/** Runs inside one transaction: no step may open its own. Returns whether it wrote secrets. */
+function replaceAll(db: DatabaseSync, data: Data): boolean {
   const keepToken = currentTokens(db);
 
   for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
@@ -398,10 +403,17 @@ function replaceAll(db: DatabaseSync, data: Data): void {
   );
 
   settingsRepo.put(db, settingsRepo.mergeWithDefaults(data.settings));
+
+  const secrets = data.secrets ?? {};
+  if (!SECRET_KEYS.some((key) => secrets[key] !== undefined)) return false;
+  const epochBefore = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10);
   for (const key of SECRET_KEYS) {
-    const value = data.secrets?.[key];
+    const value = secrets[key];
     if (value !== undefined) secretsRepo.put(db, key, value);
   }
+  const epochInFile = secrets.session_epoch === undefined ? epochBefore : parseInt(secrets.session_epoch, 10);
+  secretsRepo.put(db, 'session_epoch', String(Math.max(epochBefore, epochInFile) + 1));
+  return true;
 }
 
 /**

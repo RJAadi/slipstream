@@ -5,7 +5,9 @@
  * inside $DATA_DIR/backups; anything else is 400 invalid_name. A restore
  * replaces all data, secrets and settings included, ends every event stream
  * that no longer passes the session check, then emits `reset` so every
- * remaining client re-bootstraps.
+ * remaining client re-bootstraps. A restore that writes secrets signs out
+ * every session; `reauth: true` in its response means a passcode is set, so
+ * the requester has to sign in again.
  */
 
 import { createReadStream } from 'node:fs';
@@ -13,6 +15,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { RouteDeps } from '../app.ts';
 import * as settingsRepo from '../../repo/settings.ts';
+import * as secretsRepo from '../../repo/secrets.ts';
 import {
   BackupError,
   backupDirFor,
@@ -75,12 +78,13 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
     const byName = RestoreByName.safeParse(request.body);
     const input = byName.success ? readBackup(dir, byName.data.name) : request.body;
 
-    const { safetyBackup } = restoreAll(db, input, { dir, now: clock.now() });
+    const { safetyBackup, secretsWritten } = restoreAll(db, input, { dir, now: clock.now() });
 
     // Before `reset`, so a stream the restored secrets sign out receives nothing more.
     eventStreams.revalidate();
     bus.emit({ type: 'reset' });
     deps.scheduler?.poke();
-    return { ok: true, safetyBackup };
+    const reauth = secretsWritten && secretsRepo.get(db, 'passcode_hash') !== null;
+    return { ok: true, safetyBackup, reauth };
   });
 }
