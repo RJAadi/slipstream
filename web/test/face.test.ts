@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { FieldDef, Task } from '@slipstream/shared';
 import { BUILTIN_FIELDS, FLUENT_COLOR_KEYS } from '@slipstream/shared';
-import { faceChips, repeatLabel, LINK_FACE_ID } from '../src/board/face.ts';
+import { chipSegment, faceChips, repeatLabel, LINK_FACE_ID } from '../src/board/face.ts';
 import { FLUENT_PRIMARY } from '../src/theme/fluent.ts';
 
 const meta = { owner: 'local', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1 };
@@ -150,5 +150,13 @@ describe('repeatLabel', () => {
 describe('FLUENT_PRIMARY', () => {
   it('has a colour for every Fluent shared colour key', () => {
     for (const key of FLUENT_COLOR_KEYS) expect(FLUENT_PRIMARY[key]).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('chipSegment', () => {
+  it('names the card tile each chip travels to', () => {
+    const chips = faceChips(rich, ['f-status', 'builtin:progress', LINK_FACE_ID], fields);
+    expect(chips.map(chipSegment)).toEqual(['state', 'field:f-status', 'progress', 'link']);
+    expect(faceChips(rich, ['builtin:checklist'], fields).map(chipSegment)).toEqual(['state', 'checklist']);
   });
 });

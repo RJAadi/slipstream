@@ -1,22 +1,38 @@
 /**
- * API client with typed wrappers for existing routes (Ruling R3)
+ * API client with typed wrappers for the server routes (Ruling R3).
+ *
+ * Every mutation sends `Content-Type: application/json` and a JSON body, `{}`
+ * when the route takes none: the server refuses anything else.
  */
 
 import type {
+  Alarm,
   Bootstrap,
   Board,
   Sector,
   FieldDef,
   Task,
+  TaskDraft,
   Template,
   Settings,
 } from '@slipstream/shared';
 
+/**
+ * A new alarm for a task. (The shared `AlarmDraft` drops the per-kind fields,
+ * because `Omit` over a union keeps only the common keys.)
+ */
+export type AlarmInput =
+  | { kind: 'before_eta'; offsetMs: number; repeatEveryMs?: number | null }
+  | { kind: 'at'; at: string; repeatEveryMs?: number | null };
+
 export class ApiError extends Error {
   constructor(
     public status: number,
+    /** The stable code in the error body, such as `version_conflict` or `hold_in_past`. */
     public code: string,
-    public current?: number
+    public current?: number,
+    /** The server's explanation, when it sends one. */
+    public detail?: string
   ) {
     super(`API Error ${status}: ${code}`);
   }
@@ -27,15 +43,21 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: 'unknown' }));
-    throw new ApiError(
-      response.status,
-      body.error || 'unknown',
-      body.current
-    );
+    throw new ApiError(response.status, body.error || 'unknown', body.current, body.message);
   }
 
   return response.json();
 }
+
+function send<T>(method: 'POST' | 'PATCH' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
+  return fetchJson<T>(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+const enc = encodeURIComponent;
 
 export const api = {
   bootstrap: {
@@ -44,129 +66,73 @@ export const api = {
 
   boards: {
     list: (): Promise<Board[]> => fetchJson('/api/boards'),
-    get: (id: string): Promise<Board> => fetchJson(`/api/boards/${id}`),
-    create: (data: unknown): Promise<Board> =>
-      fetchJson('/api/boards', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      }),
-    patch: (id: string, patch: unknown): Promise<Board> =>
-      fetchJson(`/api/boards/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
+    get: (id: string): Promise<Board> => fetchJson(`/api/boards/${enc(id)}`),
+    create: (data: unknown): Promise<Board> => send('POST', '/api/boards', data),
+    patch: (id: string, patch: unknown): Promise<Board> => send('PATCH', `/api/boards/${enc(id)}`, patch),
     delete: (id: string, moveTasksTo?: string): Promise<{ ok: boolean }> =>
-      fetchJson(`/api/boards/${id}${moveTasksTo ? `?moveTasksTo=${moveTasksTo}` : ''}`, {
-        method: 'DELETE',
-      }),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> =>
-      fetchJson('/api/boards/reorder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }),
+      send('DELETE', `/api/boards/${enc(id)}${moveTasksTo ? `?moveTasksTo=${enc(moveTasksTo)}` : ''}`),
+    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/boards/reorder', { ids }),
   },
 
   sectors: {
     list: (): Promise<Sector[]> => fetchJson('/api/sectors'),
-    get: (id: string): Promise<Sector> => fetchJson(`/api/sectors/${id}`),
-    create: (data: unknown): Promise<Sector> =>
-      fetchJson('/api/sectors', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      }),
-    patch: (id: string, patch: unknown): Promise<Sector> =>
-      fetchJson(`/api/sectors/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
-    delete: (id: string): Promise<{ ok: boolean }> =>
-      fetchJson(`/api/sectors/${id}`, { method: 'DELETE' }),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> =>
-      fetchJson('/api/sectors/reorder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }),
+    get: (id: string): Promise<Sector> => fetchJson(`/api/sectors/${enc(id)}`),
+    create: (data: unknown): Promise<Sector> => send('POST', '/api/sectors', data),
+    patch: (id: string, patch: unknown): Promise<Sector> => send('PATCH', `/api/sectors/${enc(id)}`, patch),
+    delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/sectors/${enc(id)}`),
+    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/sectors/reorder', { ids }),
   },
 
   fields: {
     list: (): Promise<FieldDef[]> => fetchJson('/api/fields'),
-    get: (id: string): Promise<FieldDef> => fetchJson(`/api/fields/${id}`),
-    create: (data: unknown): Promise<FieldDef> =>
-      fetchJson('/api/fields', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      }),
-    patch: (id: string, patch: unknown): Promise<FieldDef> =>
-      fetchJson(`/api/fields/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
-    delete: (id: string): Promise<{ ok: boolean }> =>
-      fetchJson(`/api/fields/${id}`, { method: 'DELETE' }),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> =>
-      fetchJson('/api/fields/reorder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }),
+    get: (id: string): Promise<FieldDef> => fetchJson(`/api/fields/${enc(id)}`),
+    create: (data: unknown): Promise<FieldDef> => send('POST', '/api/fields', data),
+    patch: (id: string, patch: unknown): Promise<FieldDef> => send('PATCH', `/api/fields/${enc(id)}`, patch),
+    delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/fields/${enc(id)}`),
+    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/fields/reorder', { ids }),
   },
 
   tasks: {
-    // Only GET and PATCH for optimistic updates (Ruling R3)
-    get: (id: string): Promise<Task> => fetchJson(`/api/tasks/${id}`),
-    patch: (id: string, patch: unknown): Promise<Task> =>
-      fetchJson(`/api/tasks/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
+    get: (id: string): Promise<Task> => fetchJson(`/api/tasks/${enc(id)}`),
+    create: (draft: TaskDraft): Promise<Task> => send('POST', '/api/tasks', draft),
+    patch: (id: string, patch: unknown): Promise<Task> => send('PATCH', `/api/tasks/${enc(id)}`, patch),
+    land: (id: string): Promise<{ task: Task; next: Task | null }> => send('POST', `/api/tasks/${enc(id)}/land`),
+    unland: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/unland`),
+    start: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/start`),
+    hold: (id: string, until: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/hold`, { until }),
+    unhold: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/unhold`),
+    move: (id: string, to: { boardId: string; beforeId?: string; afterId?: string }): Promise<Task> =>
+      send('POST', `/api/tasks/${enc(id)}/move`, to),
+    pin: (id: string, pinned: boolean): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/pin`, { pinned }),
+    ack: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/ack`),
+    duplicate: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/duplicate`),
+    trash: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/trash`),
+    restore: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/restore`),
+    timerStart: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/timer-start`),
+    timerStop: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/timer-stop`),
+    addAlarm: (id: string, draft: AlarmInput): Promise<Alarm> => send('POST', `/api/tasks/${enc(id)}/alarms`, draft),
+  },
+
+  alarms: {
+    patch: (id: string, patch: unknown): Promise<Alarm> => send('PATCH', `/api/alarms/${enc(id)}`, patch),
+    delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/alarms/${enc(id)}`),
   },
 
   templates: {
     list: (): Promise<Template[]> => fetchJson('/api/templates'),
-    get: (id: string): Promise<Template> => fetchJson(`/api/templates/${id}`),
-    create: (data: unknown): Promise<Template> =>
-      fetchJson('/api/templates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      }),
-    patch: (id: string, patch: unknown): Promise<Template> =>
-      fetchJson(`/api/templates/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
-    delete: (id: string): Promise<{ ok: boolean }> =>
-      fetchJson(`/api/templates/${id}`, { method: 'DELETE' }),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> =>
-      fetchJson('/api/templates/reorder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }),
+    get: (id: string): Promise<Template> => fetchJson(`/api/templates/${enc(id)}`),
+    create: (data: unknown): Promise<Template> => send('POST', '/api/templates', data),
+    patch: (id: string, patch: unknown): Promise<Template> => send('PATCH', `/api/templates/${enc(id)}`, patch),
+    delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/templates/${enc(id)}`),
+    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/templates/reorder', { ids }),
   },
 
   settings: {
     get: (): Promise<Settings> => fetchJson('/api/settings'),
-    patch: (patch: unknown): Promise<Settings> =>
-      fetchJson('/api/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }),
+    patch: (patch: unknown): Promise<Settings> => send('PATCH', '/api/settings', patch),
   },
 
   demo: {
-    load: (): Promise<{ ok: boolean }> =>
-      fetchJson('/api/demo', { method: 'POST' }),
+    load: (): Promise<{ ok: boolean }> => send('POST', '/api/demo'),
   },
 };

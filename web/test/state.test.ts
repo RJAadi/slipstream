@@ -161,6 +161,65 @@ describe('state.test.ts', () => {
     expect(state.snackbarMessage).toBe('Updated elsewhere — refreshed');
   });
 
+  it('optimistic sends a task’s edits one at a time, each with the version the last one returned', async () => {
+    state.tasks.push(plainTask({ version: 1 }));
+    const sent: { title?: string; version: number }[] = [];
+    vi.mocked(api.tasks.patch).mockImplementation(async (_id, body) => {
+      const b = body as { title: string; version: number };
+      sent.push(b);
+      return plainTask({ title: b.title, version: b.version + 1 });
+    });
+    const patch = (title: string) =>
+      state.optimistic(
+        'task1',
+        (t) => (t.title = title),
+        () => api.tasks.patch('task1', { title, version: state.tasksById.get('task1')!.version })
+      );
+
+    const first = patch('One');
+    const second = patch('Two');
+    // Both edits show at once
+    expect(state.tasksById.get('task1')?.title).toBe('Two');
+    await Promise.all([first, second]);
+
+    expect(sent).toEqual([
+      { title: 'One', version: 1 },
+      { title: 'Two', version: 2 },
+    ]);
+    expect(state.tasksById.get('task1')).toMatchObject({ title: 'Two', version: 3 });
+  });
+
+  it('a pushed update for a task with an edit still on its way keeps the edit and takes the version', async () => {
+    state.tasks.push(plainTask({ version: 1 }));
+    const settles: ((t: Task) => void)[] = [];
+    vi.mocked(api.tasks.patch).mockImplementation(() => new Promise((r) => settles.push(r)));
+    const patch = (progress: number) =>
+      state.optimistic(
+        'task1',
+        (t) => (t.values = { pct: progress }),
+        () => api.tasks.patch('task1', { values: { pct: progress }, version: state.tasksById.get('task1')!.version })
+      );
+
+    const first = patch(5);
+    const second = patch(10);
+    // The first edit's result comes back over the event stream before the second is answered
+    state.apply({ type: 'upsert', entity: 'task', data: plainTask({ values: { pct: 5 }, version: 2 }) });
+    expect(state.tasksById.get('task1')).toMatchObject({ values: { pct: 10 }, version: 2 });
+
+    await vi.waitFor(() => expect(settles).toHaveLength(1));
+    settles[0](plainTask({ values: { pct: 5 }, version: 2 }));
+    await first;
+    await vi.waitFor(() => expect(settles).toHaveLength(2));
+    expect(vi.mocked(api.tasks.patch).mock.calls[1][1]).toEqual({ values: { pct: 10 }, version: 2 });
+    settles[1](plainTask({ values: { pct: 10 }, version: 3 }));
+    await second;
+    expect(state.tasksById.get('task1')).toMatchObject({ values: { pct: 10 }, version: 3 });
+
+    // An older copy arriving late changes nothing
+    state.apply({ type: 'upsert', entity: 'task', data: plainTask({ values: { pct: 5 }, version: 2 }) });
+    expect(state.tasksById.get('task1')).toMatchObject({ values: { pct: 10 }, version: 3 });
+  });
+
   it('reload replaces the data and clears the re-bootstrap flag', () => {
     state.apply({ type: 'reset' });
     expect(state.needsBootstrap).toBe(true);
@@ -196,6 +255,17 @@ describe('state.test.ts', () => {
     expect(state.snackbarMessage).toBe('Couldn’t save that change');
   });
 });
+
+function plainTask(over: Partial<Task> = {}): Task {
+  return {
+    id: 'task1', boardId: 'board1', title: 'Original', sectorId: null, link: null, notes: null, eta: null,
+    etaMode: 'eta', timerDurationMs: null, dueSoonWindowMs: null, notifyAtEta: null, priority: 1, status: 'todo',
+    pinned: false, holdUntil: null, manualRank: 'a0', ackLevel: 0, ackAt: null, landedAt: null, archivedAt: null,
+    trashedAt: null, values: {}, checklist: [], repeat: null, repeatParentId: null,
+    timeTracked: { runningSince: null, accumulatedMs: 0 }, owner: 'test', createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z', version: 1, ...over,
+  };
+}
 
 function board(): Board {
   return {

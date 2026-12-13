@@ -7,6 +7,7 @@
   import { applyTheme } from '../theme/apply.ts';
   import TopBar from './TopBar.svelte';
   import BoardsArea from '../board/BoardsArea.svelte';
+  import CardHost from '../card/CardHost.svelte';
   import Snackbar from '../ui/Snackbar.svelte';
 
   interface AppContext {
@@ -61,6 +62,8 @@
   <TopBar state={ctx.appState} time={ctx.timeStore} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
+
+  <CardHost state={ctx.appState} time={ctx.timeStore} />
 
   {#if ctx.appState.snackbarMessage}
     <Snackbar message={ctx.appState.snackbarMessage} />

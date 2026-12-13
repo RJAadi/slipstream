@@ -4,14 +4,41 @@
   interface Props {
     icon: string;
     ariaLabel: string;
-    onclick?: () => void;
+    onclick?: (e: MouseEvent) => void;
+    /** 'sm' is the 40 px button used inside cards and rows. */
+    size?: 'md' | 'sm';
+    iconSize?: number;
+    ariaHaspopup?: 'menu' | 'dialog';
+    ariaExpanded?: boolean;
+    title?: string;
+    el?: HTMLButtonElement;
   }
 
-  let { icon, ariaLabel, onclick }: Props = $props();
+  let {
+    icon,
+    ariaLabel,
+    onclick,
+    size = 'md',
+    iconSize = 24,
+    ariaHaspopup,
+    ariaExpanded,
+    title,
+    el = $bindable(),
+  }: Props = $props();
 </script>
 
-<button class="icon-btn" aria-label={ariaLabel} onclick={onclick}>
-  <Icon name={icon} />
+<button
+  bind:this={el}
+  type="button"
+  class="icon-btn"
+  class:sm={size === 'sm'}
+  aria-label={ariaLabel}
+  aria-haspopup={ariaHaspopup}
+  aria-expanded={ariaExpanded}
+  {title}
+  {onclick}
+>
+  <Icon name={icon} size={iconSize} />
 </button>
 
 <style>
@@ -29,6 +56,11 @@
     flex: none;
   }
 
+  .icon-btn.sm {
+    width: 40px;
+    height: 40px;
+  }
+
   .icon-btn::before {
     content: '';
     position: absolute;
@@ -39,12 +71,21 @@
     transition: opacity var(--dur-short4) linear;
   }
 
+  .icon-btn.sm::before {
+    inset: 2px;
+  }
+
+  .icon-btn :global(.i) {
+    position: relative;
+  }
+
   .icon-btn:hover::before {
     opacity: 0.08;
   }
 
   .icon-btn:active::before,
-  .icon-btn:focus-visible::before {
+  .icon-btn:focus-visible::before,
+  .icon-btn[aria-expanded='true']::before {
     opacity: 0.1;
   }
 </style>

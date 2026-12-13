@@ -8,7 +8,8 @@
   import { FLUENT_DOT_DARK, FLUENT_PRIMARY } from '../theme/fluent.ts';
   import Icon from '../ui/Icon.svelte';
   import EtaPill from './EtaPill.svelte';
-  import { faceChips } from './face.ts';
+  import { cardRequests } from '../card/open.svelte.ts';
+  import { chipSegment, faceChips } from './face.ts';
   import { sectorLook } from './sector.ts';
   import { whenShort, type ClockOpts } from './when.ts';
 
@@ -29,6 +30,7 @@
   const PRIORITY = ['Low', 'Normal', 'High', 'Urgent'] as const;
   const ATTENTION = ['', 'due soon', 'alert', 'overdue'] as const;
 
+  let stripEl = $state<HTMLElement>();
   const look = $derived(sectorLook(sector));
   const chips = $derived(faceChips(task, faceFields, fields));
   const fieldsId = $derived(`strip-${task.id}-fields`);
@@ -43,6 +45,11 @@
     if (task.pinned) parts.push('pinned');
     return parts.join(', ');
   });
+
+  /** Click or Enter: the strip explodes into its card. */
+  function open() {
+    if (stripEl) cardRequests.openFromStrip(task.id, stripEl);
+  }
 
   /** Move focus between strips of the same board with the arrow keys. */
   function onkeydown(e: KeyboardEvent) {
@@ -61,6 +68,7 @@
 </script>
 
 <div
+  bind:this={stripEl}
   class="task sl"
   class:is-landed={variant === 'landed'}
   class:is-holding={variant === 'holding'}
@@ -70,19 +78,26 @@
   data-level={level > 0 ? level : null}
   data-pulsing={level > 0 && pulsing ? '' : null}
 >
-  <button type="button" class="t-hit" aria-label={label} aria-describedby={chips.length ? fieldsId : null} {onkeydown}
+  <button
+    type="button"
+    class="t-hit"
+    aria-label={label}
+    aria-describedby={chips.length ? fieldsId : null}
+    aria-haspopup="dialog"
+    onclick={open}
+    {onkeydown}
   ></button>
 
-  <span class="t-av" aria-hidden="true"><Icon name={look.icon} size={20} /></span>
+  <span class="t-av" data-k="band" aria-hidden="true"><Icon name={look.icon} size={20} /></span>
 
-  <div class="t-main">
+  <div class="t-main" data-k="title">
     <span class="t-title">{task.title}</span>
     {#if task.pinned}<span class="t-pin" aria-hidden="true"><Icon name="keep-fill" size={16} /></span>{/if}
     {#if level === 2}<span class="bell" aria-hidden="true"><Icon name="notifications_active-fill" size={16} /></span>{/if}
   </div>
 
   {#if task.priority !== 1}
-    <span class="t-pri" data-p={task.priority} aria-hidden="true">
+    <span class="t-pri" data-k="priority" data-p={task.priority} aria-hidden="true">
       {#if task.priority === 2}<Icon name="keyboard_double_arrow_up" size={14} />{/if}
       {#if task.priority === 3}<Icon name="priority_high" size={14} />{/if}
       {PRIORITY[task.priority]}
@@ -93,20 +108,22 @@
     <div class="t-fields" id={fieldsId}>
       {#each chips as chip (chip.key)}
         {#if chip.kind === 'state' || chip.kind === 'repeat'}
-          <span class="fc fc-state"><Icon name={chip.icon} size={16} />{chip.label}</span>
+          <span class="fc fc-state" data-k={chipSegment(chip)}><Icon name={chip.icon} size={16} />{chip.label}</span>
         {:else if chip.kind === 'checklist'}
-          <span class="fc"><Icon name="checklist" size={16} />{chip.label}</span>
+          <span class="fc" data-k="checklist"><Icon name="checklist" size={16} />{chip.label}</span>
         {:else if chip.kind === 'progress'}
-          <span class="fc fc-prog"><span class="bar"><b style:width="{chip.value}%"></b></span>{chip.label}</span>
+          <span class="fc fc-prog" data-k="progress"><span class="bar"><b style:width="{chip.value}%"></b></span>{chip.label}</span>
         {:else if chip.kind === 'select'}
           <span
             class="fc fc-sel"
+            data-k={chipSegment(chip)}
             style:--dot-l={FLUENT_PRIMARY[chip.color]}
             style:--dot-d={FLUENT_DOT_DARK[chip.color] ?? FLUENT_PRIMARY[chip.color]}>{chip.label}</span
           >
         {:else if chip.kind === 'link'}
           <a
             class="fc fc-link"
+            data-k="link"
             href={chip.href}
             target="_blank"
             rel="noopener noreferrer"
@@ -146,6 +163,7 @@
     touch-action: pan-y;
     --sl-c: var(--md-sys-color-on-surface);
     transition:
+      transform var(--dur-medium2) var(--ease-emphasized),
       box-shadow var(--dur-short4) var(--ease-standard),
       background-color var(--dur-medium2) linear;
   }

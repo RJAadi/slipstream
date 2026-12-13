@@ -20,7 +20,7 @@ export type FaceChip =
   | { key: string; kind: 'repeat'; label: string; icon: 'repeat' }
   | { key: string; kind: 'checklist'; label: string; done: number; total: number }
   | { key: string; kind: 'progress'; label: string; value: number }
-  | { key: string; kind: 'select'; label: string; color: FluentColorKey }
+  | { key: string; kind: 'select'; label: string; color: FluentColorKey; field: Id }
   | { key: string; kind: 'link'; label: 'Link'; href: string; host: string };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -98,12 +98,22 @@ function chipFor(task: Task, id: Id, fields: ReadonlyMap<Id, FieldDef>): FaceChi
       const options = field.config.options ?? [];
       return chosen.flatMap((value) => {
         const option = options.find((o) => o.id === value);
-        return option ? [{ key: `${id}:${option.id}`, kind: 'select' as const, label: option.label, color: option.color }] : [];
+        return option
+          ? [{ key: `${id}:${option.id}`, kind: 'select' as const, label: option.label, color: option.color, field: field.id }]
+          : [];
       });
     }
     default:
       return [];
   }
+}
+
+/**
+ * The card tile a chip stands for: when the strip opens into its card, the chip
+ * travels to that tile (see card/explode.ts).
+ */
+export function chipSegment(chip: FaceChip): string {
+  return chip.kind === 'select' ? `field:${chip.field}` : chip.kind;
 }
 
 /**

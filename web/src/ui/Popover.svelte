@@ -1,0 +1,130 @@
+<!--
+  A small floating panel anchored to a control, for editors that need more room
+  than their spot (dates, durations, repeat rules). It renders into the nearest
+  overlay (the open task card) or the body, keeps Tab inside itself, and closes
+  on Escape or a press outside, returning focus to its anchor.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { onMount, tick } from 'svelte';
+
+  interface Props {
+    anchor: HTMLElement;
+    label: string;
+    width?: number;
+    onclose: () => void;
+    children: Snippet;
+  }
+
+  let { anchor, label, width = 320, onclose, children }: Props = $props();
+
+  let panel: HTMLDivElement;
+  let pos = $state({ left: 0, top: 0 });
+
+  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex="0"]';
+
+  function portal(node: HTMLElement) {
+    (anchor.closest('.xo') ?? document.body).appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+
+  function place() {
+    const r = anchor.getBoundingClientRect();
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    const below = r.bottom + 6;
+    const top = below + h > innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(below, innerHeight - h - 8);
+    pos = { left, top: Math.max(8, top) };
+  }
+
+  function close() {
+    onclose();
+    anchor.focus({ preventScroll: true });
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      const list = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent);
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) {
+        e.preventDefault();
+        list[list.length - 1].focus();
+      } else if (!e.shiftKey && i === list.length - 1) {
+        e.preventDefault();
+        list[0].focus();
+      }
+      e.stopPropagation();
+    }
+  }
+
+  onMount(() => {
+    place();
+    tick().then(() => panel.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true }));
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!panel.contains(target) && !anchor.contains(target)) onclose();
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(panel);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('resize', place);
+    };
+  });
+</script>
+
+<div
+  bind:this={panel}
+  use:portal
+  class="pop"
+  role="dialog"
+  aria-label={label}
+  tabindex="-1"
+  style:left="{pos.left}px"
+  style:top="{pos.top}px"
+  style:width="{width}px"
+  {onkeydown}
+>
+  {@render children()}
+</div>
+
+<style>
+  .pop {
+    position: fixed;
+    z-index: 75;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: calc(100vw - 16px);
+    padding: 14px;
+    border-radius: var(--shape-lg);
+    background: var(--menu-bg);
+    color: var(--md-sys-color-on-surface);
+    box-shadow: var(--elev-3);
+    outline: 0;
+    transform-origin: top left;
+    animation: pop-in var(--dur-short4) var(--ease-emphasized-decel);
+  }
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scaleY(0.85);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pop {
+      animation-duration: 1ms;
+    }
+  }
+</style>

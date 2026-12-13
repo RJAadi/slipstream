@@ -1,0 +1,264 @@
+/**
+ * How a task card saves. An existing task saves every edit through
+ * `AppState.optimistic` (applied at once, sent in order, refreshed on a 409);
+ * a new task's form edits a local draft until Save.
+ */
+
+import type { Alarm, Id, Level, Task, TaskDraft } from '@slipstream/shared';
+import { api, ApiError, type AlarmInput } from '../lib/api.ts';
+import type { AppState } from '../lib/state.svelte.ts';
+import type { CardEdits, TaskFields, TaskOp } from './context.ts';
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** Plain words for the server's stable error codes. */
+const ERRORS: Record<string, string> = {
+  hold_in_past: 'Pick a hold time in the future',
+  invalid: 'That value isn’t valid',
+  not_found: 'This task no longer exists',
+  invalid_position: 'Couldn’t move the task there',
+};
+
+export function errorWords(error: unknown, fallback = 'Couldn’t save that change'): string {
+  if (error instanceof ApiError) {
+    return ERRORS[error.code] ?? (error.status === 400 && error.detail ? error.detail : fallback);
+  }
+  return fallback;
+}
+
+/** The change each operation makes, applied before the server answers. */
+function localChange(op: TaskOp, now: number, level: Level): (t: Task) => void {
+  switch (op) {
+    case 'land':
+      return (t) => {
+        t.status = 'landed';
+        t.landedAt = iso(now);
+        if (t.timeTracked.runningSince) {
+          t.timeTracked = {
+            runningSince: null,
+            accumulatedMs: t.timeTracked.accumulatedMs + Math.max(0, now - Date.parse(t.timeTracked.runningSince)),
+          };
+        }
+      };
+    case 'unland':
+      return (t) => {
+        t.status = 'todo';
+        t.landedAt = null;
+      };
+    case 'start':
+      return (t) => {
+        t.status = 'in_progress';
+      };
+    case 'unhold':
+      return (t) => {
+        t.holdUntil = null;
+      };
+    case 'ack':
+      return (t) => {
+        t.ackLevel = Math.max(t.ackLevel, level) as Level;
+        t.ackAt = iso(now);
+      };
+    case 'timer-start':
+      return (t) => {
+        if (!t.timeTracked.runningSince) t.timeTracked = { ...t.timeTracked, runningSince: iso(now) };
+      };
+    case 'timer-stop':
+      return (t) => {
+        const since = t.timeTracked.runningSince;
+        if (since) {
+          t.timeTracked = { runningSince: null, accumulatedMs: t.timeTracked.accumulatedMs + Math.max(0, now - Date.parse(since)) };
+        }
+      };
+  }
+}
+
+function call(op: TaskOp, id: Id): Promise<Task> {
+  switch (op) {
+    case 'land':
+      return api.tasks.land(id).then((r) => r.task);
+    case 'unland':
+      return api.tasks.unland(id);
+    case 'start':
+      return api.tasks.start(id);
+    case 'unhold':
+      return api.tasks.unhold(id);
+    case 'ack':
+      return api.tasks.ack(id);
+    case 'timer-start':
+      return api.tasks.timerStart(id);
+    case 'timer-stop':
+      return api.tasks.timerStop(id);
+  }
+}
+
+/** Edits for an existing task. `now` and `level` are read when an edit is made. */
+export function taskEdits(app: AppState, id: Id, live: { now: () => number; level: () => Level }): CardEdits {
+  const fail = (error: unknown) => app.toast(errorWords(error));
+  const version = () => app.tasksById.get(id)?.version ?? 0;
+
+  return {
+    creating: false,
+
+    async patch(fields: TaskFields) {
+      try {
+        await app.optimistic(
+          id,
+          (t) => Object.assign(t, fields),
+          () => api.tasks.patch(id, { ...fields, version: version() })
+        );
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async op(op: TaskOp) {
+      const now = live.now();
+      if (op === 'ack') {
+        // The server acknowledges the fired alarms too; show that at once
+        for (const a of app.alarms) if (a.taskId === id && a.firedAt && !a.acknowledgedAt) a.acknowledgedAt = iso(now);
+      }
+      try {
+        await app.optimistic(id, localChange(op, now, live.level()), () => call(op, id));
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async hold(untilMs: number) {
+      try {
+        await app.optimistic(
+          id,
+          (t) => (t.holdUntil = iso(untilMs)),
+          () => api.tasks.hold(id, iso(untilMs))
+        );
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async addAlarm(draft: AlarmInput) {
+      try {
+        const alarm = await api.tasks.addAlarm(id, draft);
+        app.apply({ type: 'upsert', entity: 'alarm', data: alarm });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    async removeAlarm(alarmId: Id) {
+      const before = app.alarms;
+      app.alarms = before.filter((a) => a.id !== alarmId);
+      try {
+        await api.alarms.delete(alarmId);
+      } catch (error) {
+        app.alarms = before;
+        fail(error);
+      }
+    },
+  };
+}
+
+/** A blank task for the new-task form. */
+export function draftTask(draft: Partial<TaskDraft> & { boardId: Id }, now: number): Task {
+  const at = iso(now);
+  return {
+    id: 'new',
+    owner: 'local',
+    createdAt: at,
+    updatedAt: at,
+    version: 0,
+    boardId: draft.boardId,
+    title: draft.title ?? '',
+    sectorId: draft.sectorId ?? null,
+    link: draft.link ?? null,
+    notes: draft.notes ?? null,
+    eta: draft.eta ?? null,
+    etaMode: draft.etaMode ?? 'eta',
+    timerDurationMs: draft.timerDurationMs ?? null,
+    dueSoonWindowMs: draft.dueSoonWindowMs ?? null,
+    notifyAtEta: draft.notifyAtEta ?? null,
+    priority: draft.priority ?? 1,
+    status: draft.status === 'in_progress' ? 'in_progress' : 'todo',
+    pinned: draft.pinned ?? false,
+    holdUntil: null,
+    manualRank: '',
+    ackLevel: 0,
+    ackAt: null,
+    landedAt: null,
+    archivedAt: null,
+    trashedAt: null,
+    values: { ...(draft.values ?? {}) },
+    checklist: (draft.checklist ?? []).map((c) => ({ ...c })),
+    repeat: draft.repeat ?? null,
+    repeatParentId: null,
+    timeTracked: { runningSince: null, accumulatedMs: 0 },
+  };
+}
+
+/** A draft alarm, shaped like a stored one so the Alarms tile can list it. */
+export function draftAlarm(draft: AlarmInput, n: number, now: number): Alarm {
+  const at = iso(now);
+  return {
+    id: `new-${n}`,
+    owner: 'local',
+    createdAt: at,
+    updatedAt: at,
+    version: 0,
+    taskId: 'new',
+    kind: draft.kind,
+    offsetMs: draft.kind === 'before_eta' ? draft.offsetMs : null,
+    at: draft.kind === 'at' ? draft.at : null,
+    firedAt: null,
+    acknowledgedAt: null,
+    repeatEveryMs: draft.repeatEveryMs ?? null,
+  };
+}
+
+/** What the server needs to create the drafted task. */
+export function createBody(t: Task): TaskDraft {
+  return {
+    boardId: t.boardId,
+    title: t.title.trim(),
+    sectorId: t.sectorId,
+    link: t.link,
+    notes: t.notes,
+    eta: t.eta,
+    etaMode: t.etaMode,
+    timerDurationMs: t.timerDurationMs,
+    notifyAtEta: t.notifyAtEta,
+    priority: t.priority,
+    status: t.status,
+    pinned: t.pinned,
+    values: t.values,
+    checklist: t.checklist,
+    repeat: t.repeat,
+  };
+}
+
+export function alarmBody(a: Alarm): AlarmInput {
+  return a.kind === 'at'
+    ? { kind: 'at', at: a.at!, repeatEveryMs: a.repeatEveryMs }
+    : { kind: 'before_eta', offsetMs: a.offsetMs ?? 0, repeatEveryMs: a.repeatEveryMs };
+}
+
+/** Edits for the new-task form: they change the draft and its draft alarms. */
+export function draftEdits(task: Task, alarms: { list: Alarm[] }, now: () => number): CardEdits {
+  let n = alarms.list.length;
+  return {
+    creating: true,
+    async patch(fields) {
+      Object.assign(task, fields);
+    },
+    async op(op) {
+      if (op === 'start') task.status = 'in_progress';
+      else if (op === 'unland') task.status = 'todo';
+    },
+    async hold() {},
+    async addAlarm(draft) {
+      alarms.list = [...alarms.list, draftAlarm(draft, ++n, now())];
+    },
+    async removeAlarm(id) {
+      alarms.list = alarms.list.filter((a) => a.id !== id);
+    },
+  };
+}

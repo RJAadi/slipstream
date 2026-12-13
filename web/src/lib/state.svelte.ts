@@ -20,6 +20,10 @@ import type {
 import { partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
 
+function isTask(value: unknown): value is Task {
+  return !!value && typeof value === 'object' && 'id' in value && 'version' in value && 'boardId' in value;
+}
+
 export class AppState {
   // Bootstrap data
   serverTime = $state<string>('');
@@ -143,7 +147,17 @@ export class AppState {
       const collection = this.getCollection(entity);
       const idx = collection.findIndex((item) => item.id === (data as any).id);
 
-      if (idx >= 0) {
+      if (idx >= 0 && entity === 'task') {
+        const current = collection[idx] as Task;
+        const incoming = data as Task;
+        // A late copy older than what is here changes nothing
+        if (incoming.version < current.version) return;
+        // With an edit still on its way, keep it on screen and take only the version;
+        // the last call's answer brings the whole task
+        collection[idx] = this.inFlight.has(incoming.id)
+          ? { ...current, version: incoming.version, updatedAt: incoming.updatedAt }
+          : incoming;
+      } else if (idx >= 0) {
         collection[idx] = data as any;
       } else {
         collection.push(data as any);
@@ -185,13 +199,19 @@ export class AppState {
     }
   }
 
+  /** The last request in flight per task; a task's edits go to the server one at a time. */
+  private inFlight = new Map<Id, Promise<unknown>>();
+
   /**
-   * Optimistic update: apply locally, call API, revert on 409
+   * Optimistic update: apply locally at once, then call the API. Calls for one
+   * task run in order, so `apiCall` should read the task's version when it runs:
+   * the previous call's result is in place by then. Reverts on failure; on a 409
+   * it refetches the task instead.
    */
   async optimistic(
     id: Id,
     patchFn: (task: Task) => void,
-    apiCall: () => Promise<Task>
+    apiCall: () => Promise<Task | unknown>
   ): Promise<void> {
     const task = this.tasksById.get(id);
     if (!task) return;
@@ -207,9 +227,23 @@ export class AppState {
       this.tasks = [...this.tasks];
     }
 
+    const previous = this.inFlight.get(id) ?? Promise.resolve();
+    const call = previous.catch(() => {}).then(() => apiCall());
+    this.inFlight.set(id, call);
+
     try {
-      // Call API (SSE will update with authoritative result)
-      await apiCall();
+      // SSE also delivers the authoritative result; taking it here keeps the version fresh for the next call
+      const result = await call;
+      if (isTask(result) && result.id === id) {
+        const i = this.tasks.findIndex((t) => t.id === id);
+        if (i >= 0 && this.tasks[i].version <= result.version) {
+          // A later call is still on its way: keep its optimistic change, take only the new version
+          this.tasks[i] =
+            this.inFlight.get(id) === call
+              ? result
+              : { ...this.tasks[i], version: result.version, updatedAt: result.updatedAt };
+        }
+      }
     } catch (error: any) {
       if (error?.status === 409 && error?.code === 'version_conflict') {
         // Version conflict: refetch and revert
@@ -239,6 +273,8 @@ export class AppState {
         }
         throw error;
       }
+    } finally {
+      if (this.inFlight.get(id) === call) this.inFlight.delete(id);
     }
   }
 

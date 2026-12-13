@@ -32,6 +32,7 @@
 
 <div
   class="tk-eta"
+  data-k="eta"
   class:is-landed={variant === 'landed'}
   class:is-holding={variant === 'holding'}
   data-level={variant === 'active' && level > 0 ? level : null}

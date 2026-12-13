@@ -1,0 +1,91 @@
+<!--
+  A link shown as host and path (it opens in a new tab), or an input to set it.
+  Only http, https and mailto links are accepted.
+-->
+<script lang="ts">
+  import Button from '../ui/Button.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import { cleanLink, linkParts } from './format.ts';
+
+  interface Props {
+    value: string | null;
+    label: string;
+    emptyText: string;
+    onsave: (value: string | null) => void;
+  }
+
+  let { value, label, emptyText, onsave }: Props = $props();
+
+  let editing = $state(false);
+  let text = $state('');
+  let error = $state('');
+  let input = $state<HTMLInputElement>();
+
+  const parts = $derived(value ? linkParts(value) : null);
+
+  export function edit() {
+    text = value ?? '';
+    error = '';
+    editing = true;
+    queueMicrotask(() => input?.focus());
+  }
+
+  function commit(): boolean {
+    const raw = text.trim();
+    if (!raw) {
+      editing = false;
+      if (value !== null) onsave(null);
+      return true;
+    }
+    const link = cleanLink(raw);
+    if (!link) {
+      error = 'Use an http://, https:// or mailto: link';
+      return false;
+    }
+    editing = false;
+    if (link !== value) onsave(link);
+    return true;
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      editing = false;
+      error = '';
+    }
+  }
+</script>
+
+{#if editing}
+  <input
+    bind:this={input}
+    bind:value={text}
+    class="x-input link-input"
+    type="url"
+    inputmode="url"
+    placeholder="https://…"
+    aria-label={label}
+    aria-invalid={!!error}
+    {onkeydown}
+    onblur={commit}
+  />
+  {#if error}<div class="x-error" role="alert">{error}</div>{/if}
+{:else if value && parts}
+  <a class="x-link" href={value} target="_blank" rel="noopener noreferrer" title="Opens {parts.host} in a new tab">
+    <span><b>{parts.host}</b>{#if parts.rest}<small>{parts.rest}</small>{/if}</span>
+    <Icon name="open_in_new" size={20} />
+  </a>
+{:else}
+  <div class="x-empty">{emptyText}</div>
+  <Button variant="text" small icon="add" onclick={edit}>Add link</Button>
+{/if}
+
+<style>
+  .link-input {
+    font: 500 14px/24px var(--font-ui);
+  }
+</style>

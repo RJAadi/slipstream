@@ -1,0 +1,489 @@
+/*
+ * The task card and its tiles. Shared by TaskCard and every tile component, so
+ * the rules are global but scoped under the card overlay (.xo).
+ */
+
+.xo {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.xo.is-pending {
+  visibility: hidden;
+}
+
+.xo-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--md-sys-color-scrim);
+}
+
+.xo-morph {
+  position: absolute;
+  inset: 0;
+  filter: var(--drop-28);
+  pointer-events: none;
+}
+
+.xo-surface {
+  position: absolute;
+  inset: 0;
+  background: var(--card-bg);
+}
+
+.xo-card {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 8px;
+  padding: 14px 20px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--shape-xl);
+  color: var(--md-sys-color-on-surface);
+  outline: 0;
+}
+
+.xo-ghosts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.xo .ghost {
+  position: fixed;
+  display: flex;
+  overflow: hidden;
+  margin: 0;
+}
+
+.xo .ghost > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* ---- Head ---- */
+
+.xo .x-av {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  align-self: center;
+  justify-self: start;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sc);
+  color: var(--sc-on);
+}
+
+.xo .x-head {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 56px;
+  padding-left: 60px;
+}
+
+.xo .x-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.xo .x-meta b {
+  font: 500 14px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface);
+}
+
+.xo .x-meta span {
+  overflow: hidden;
+  font: 400 13px/18px var(--font-ui);
+  color: var(--md-sys-color-on-surface-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- Tiles ---- */
+
+.xo .tile {
+  position: relative;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--shape-lgi);
+  background: var(--sc-c);
+  color: var(--md-sys-color-on-surface);
+}
+
+.xo .tile-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.xo .tile-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+  font: 500 12px/16px var(--font-ui);
+  color: var(--sc-ink);
+}
+
+.xo .tile-label .tl-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.xo .x-empty {
+  font: 400 13px/18px var(--font-ui);
+  color: var(--sc-ink);
+}
+
+.xo .x-error {
+  font: 500 12px/16px var(--font-ui);
+  color: var(--over-text);
+}
+
+/* Text buttons inside a tile take the tile's ink */
+.xo .tile .btn-text {
+  align-self: flex-start;
+  height: 32px;
+  margin-left: -10px;
+  color: var(--sc-ink);
+  --sl-c: var(--sc-ink);
+}
+
+/* Plain-looking inputs: the value reads as text until it is focused */
+.xo .x-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: var(--shape-sm);
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  transition: background-color var(--dur-short4) linear, box-shadow var(--dur-short4) linear;
+}
+
+.xo .x-input:hover {
+  background: color-mix(in srgb, var(--sc-ink) 6%, transparent);
+}
+
+.xo .x-input:focus {
+  background: var(--sc-cc);
+  box-shadow: inset 0 -2px 0 var(--md-sys-color-primary);
+}
+
+.xo .x-input::placeholder {
+  color: var(--sc-ink);
+  opacity: 0.8;
+  font-weight: 400;
+}
+
+/* Choice chips: an inset stroke; the chosen one is filled */
+.xo .x-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.xo .x-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: var(--shape-sm);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc-ink) 28%, transparent);
+  font: 500 13px/18px var(--font-ui);
+  color: var(--sc-ink);
+  --sl-c: var(--sc-ink);
+}
+
+.xo .x-opt {
+  --dot: var(--dot-l);
+}
+
+:root[data-mode='dark'] .xo .x-opt {
+  --dot: var(--dot-d, var(--dot-l));
+}
+
+.xo .x-opt::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, transparent);
+}
+
+.xo .x-opt.no-dot::before {
+  display: none;
+}
+
+.xo .x-opt.no-dot {
+  padding-left: 12px;
+}
+
+.xo .x-opt[aria-pressed='true'],
+.xo .x-opt[aria-checked='true'] {
+  box-shadow: none;
+  background-color: var(--sc-cc);
+  color: var(--md-sys-color-on-surface);
+  font-weight: 600;
+}
+
+.xo .x-kv {
+  font: 400 14px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.xo .x-kv b {
+  font: 600 16px/22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.xo .x-kv small {
+  display: block;
+  font: 400 13px/18px var(--font-ui);
+  color: var(--sc-ink);
+}
+
+.xo .x-big {
+  font: 600 24px/30px var(--font-ui);
+  font-variation-settings: var(--rond);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The bar Checklist and Progress share */
+.xo .chk-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sc-ink) 16%, transparent);
+}
+
+.xo .chk-bar b {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--sc);
+  transition: width var(--dur-medium2) var(--ease-emphasized);
+}
+
+/* Links in a tile */
+.xo .x-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+  border-radius: var(--shape-sm);
+}
+
+.xo .x-link span {
+  min-width: 0;
+}
+
+.xo .x-link b {
+  display: block;
+  overflow: hidden;
+  font: 500 14px/20px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.xo .x-link small {
+  display: block;
+  overflow: hidden;
+  font: 400 12px/16px var(--font-ui);
+  color: var(--sc-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.xo .x-link .i {
+  margin-left: auto;
+  color: var(--sc-ink);
+}
+
+/* A row of small icon actions at the edge of a tile */
+.xo .x-mini {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: transparent;
+  color: var(--sc-ink);
+  --sl-c: var(--sc-ink);
+}
+
+/* ---- Footer ---- */
+
+/* The actions stay in reach when a long card scrolls */
+.xo .x-foot {
+  position: sticky;
+  bottom: -18px;
+  z-index: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -20px -18px;
+  padding: 6px 20px 18px;
+  background: var(--card-bg);
+  transition: box-shadow var(--dur-short4) linear;
+}
+
+.xo .x-foot.has-more {
+  box-shadow: 0 -1px 0 var(--md-sys-color-outline-variant);
+}
+
+.xo .x-hint {
+  margin-right: auto;
+  font: 400 12px/16px var(--font-ui);
+  color: var(--md-sys-color-on-surface-3);
+}
+
+.xo kbd {
+  padding: 1px 6px;
+  border-radius: var(--shape-xs);
+  background: var(--md-sys-color-surface-container);
+  font: 500 11px/16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.xo .x-foot .btn-danger {
+  margin-right: 8px;
+}
+
+/* ---- Popover editors ---- */
+
+.pop .pop-title {
+  font: 500 14px/20px var(--font-ui);
+}
+
+.pop .pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.pop .pop-actions .spacer {
+  margin-right: auto;
+}
+
+.pop .pop-seg {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--shape-full);
+}
+
+.pop .pop-seg button {
+  flex: 1;
+  height: 36px;
+  border: 0;
+  background-color: transparent;
+  font: 500 13px/18px var(--font-ui);
+  color: var(--md-sys-color-on-surface);
+}
+
+.pop .pop-seg button + button {
+  border-left: 1px solid var(--md-sys-color-outline);
+}
+
+.pop .pop-seg button[aria-pressed='true'] {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.pop .pop-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 14px/20px var(--font-ui);
+}
+
+.pop .pop-field input:not([type='checkbox']),
+.pop .pop-field select {
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--shape-sm);
+  outline: 0;
+  background: var(--md-sys-color-surface-container);
+  box-shadow: inset 0 -1px 0 var(--md-sys-color-outline-strong);
+  font: 500 14px/20px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.pop .pop-field input:not([type='checkbox']):focus,
+.pop .pop-field select:focus {
+  box-shadow: inset 0 -2px 0 var(--md-sys-color-primary);
+}
+
+.pop .pop-note {
+  font: 400 12px/16px var(--font-ui);
+  color: var(--md-sys-color-on-surface-3);
+}
+
+/* ---- The strip while its card is open ---- */
+
+.task.sl.is-lifting {
+  z-index: 2;
+  transform: translateY(-2px);
+  box-shadow: var(--elev-4);
+}
+
+.task.sl.is-lifted,
+.task.sl.is-lifted[data-level] {
+  background: var(--md-sys-color-surface-container);
+  box-shadow: none;
+}
+
+.task.sl.is-lifted > *,
+.task.sl.is-lifted::after {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task.sl.is-lifting {
+    transition-duration: 1ms;
+  }
+}
