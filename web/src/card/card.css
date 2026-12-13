@@ -46,8 +46,10 @@
   outline: 0;
 }
 
-/* While the tiles travel (explode and collapse) the card clips them as it
-   always does, but offers no scrollbar for the moment they overflow it */
+/* While the tiles travel (explode and collapse), a card that fits at rest
+   clips them as it always does but offers no scrollbar for the moment they
+   overflow it. A card that scrolls at rest never gets this (explode.ts):
+   it keeps its scrollbar, so the tiles fly to the layout they settle in */
 .xo-card.is-flying {
   overflow: hidden;
 }

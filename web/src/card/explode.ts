@@ -388,6 +388,16 @@ function buildMoves(
 }
 
 /**
+ * Before a flight, measured at rest: a card that fits gets `is-flying`
+ * (overflow: hidden), so tiles flying in from a strip below it don't bring up
+ * a scrollbar for the frames they overflow it. A card that scrolls at rest
+ * keeps its scrollbar, so its tiles fly to the layout they settle in.
+ */
+function holdScrollbar(card: HTMLElement): void {
+  card.classList.toggle('is-flying', card.scrollHeight - card.clientHeight <= 1);
+}
+
+/**
  * Open the card. `strip` is the task's strip (already lifted for 110 ms by the
  * caller), or null to grow from `opts.origin` or simply fade in. The card must
  * already be laid out in its final place.
@@ -413,8 +423,7 @@ export function openCard(strip: HTMLElement | null, card: HTMLElement, parts: Ca
       : null;
 
   strip?.classList.add('is-lifted');
-  // Tiles flying in from a strip below the card overflow it: no scrollbar while they fly
-  card.classList.add('is-flying');
+  holdScrollbar(card);
 
   const ex: Explosion = {
     card,
@@ -494,7 +503,8 @@ export function closeCard(
     }
   };
 
-  ex.card.classList.add('is-flying');
+  // Mid-open the card keeps what the open chose; settled, it is measured as it is now
+  if (ex.settled) holdScrollbar(ex.card);
   const strip = to instanceof HTMLElement ? to : null;
   const toStrip = stripOnScreen(strip) && !opts.fade && !ex.opts.reduced ? strip : null;
   const toOrigin = !strip && to && !opts.fade && !ex.opts.reduced ? (to as Origin) : null;
