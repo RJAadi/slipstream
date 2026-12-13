@@ -15,6 +15,20 @@ import * as settingsRepo from './repo/settings.ts';
 import * as secretsRepo from './repo/secrets.ts';
 
 /**
+ * Real ids of the built-in fields a board shows on its strips, by key. 'link' is
+ * the task's own Link field, which has no field definition, so it keeps a fixed id.
+ */
+function faceFieldIds(db: DatabaseSync, keys: string[]): string[] {
+  const fields = fieldsRepo.list(db);
+  return keys.map((key) => {
+    if (key === 'link') return 'builtin:link';
+    const field = fields.find((f) => f.builtin && f.key === key);
+    if (!field) throw new Error(`Built-in field "${key}" is missing`);
+    return field.id;
+  });
+}
+
+/**
  * First-run seed: creates initial boards, sectors, fields, and secrets if database is empty
  */
 export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
@@ -53,7 +67,7 @@ export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
       position: 0,
       placement: 'main',
       sortMode: 'blend',
-      faceFields: [],
+      faceFields: faceFieldIds(db, ['checklist', 'progress', 'link']),
       cardFields: [],
       overdueFirst: false,
       landedLingerMs: null,
@@ -72,7 +86,7 @@ export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
       position: 1,
       placement: 'standby',
       sortMode: 'eta',
-      faceFields: [],
+      faceFields: faceFieldIds(db, ['checklist', 'progress', 'link']),
       cardFields: [],
       overdueFirst: false,
       landedLingerMs: null,
@@ -168,42 +182,49 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
       name: 'Operations',
       sortMode: 'blend' as const,
       placement: 'main' as const,
+      face: ['checklist', 'link'],
     },
     {
       code: 'HOM',
       name: 'Home',
       sortMode: 'eta' as const,
       placement: 'main' as const,
+      face: ['checklist', 'link'],
     },
     {
       code: 'LRN',
       name: 'Learning',
       sortMode: 'priority' as const,
       placement: 'main' as const,
+      face: ['progress', 'checklist', 'link'],
     },
     {
       code: 'FIN',
       name: 'Finance',
       sortMode: 'eta' as const,
       placement: 'standby' as const,
+      face: ['checklist', 'link'],
     },
     {
       code: 'TRV',
       name: 'Travel',
       sortMode: 'eta' as const,
       placement: 'standby' as const,
+      face: ['checklist', 'link'],
     },
     {
       code: 'IDEAS',
       name: 'Ideas',
       sortMode: 'manual' as const,
       placement: 'standby' as const,
+      face: ['checklist', 'link'],
     },
     {
       code: 'HLT',
       name: 'Health',
       sortMode: 'eta' as const,
       placement: 'standby' as const,
+      face: ['checklist', 'link'],
     },
   ];
 
@@ -220,7 +241,7 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
         position: position++,
         placement: board.placement,
         sortMode: board.sortMode,
-        faceFields: [],
+        faceFields: faceFieldIds(db, board.face),
         cardFields: [],
         overdueFirst: false,
         landedLingerMs: null,
