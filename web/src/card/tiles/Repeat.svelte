@@ -221,7 +221,7 @@
     border-radius: var(--shape-sm);
     box-shadow: inset 0 0 0 1px var(--md-sys-color-outline);
     background-color: transparent;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

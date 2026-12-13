@@ -47,7 +47,7 @@
 
 <style>
   .x-urg {
-    font: 500 22px/28px var(--font-ui);
+    font: 500 calc(22px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
   }
 
   .pri-ramp {
@@ -83,7 +83,7 @@
     border-radius: var(--shape-sm);
     background: var(--sc-cc);
     color: var(--sc-ink);
-    font: 500 11px/16px var(--font-ui);
+    font: 500 calc(11px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 

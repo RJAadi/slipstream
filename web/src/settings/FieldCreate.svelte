@@ -94,7 +94,7 @@
 <style>
   h2 {
     margin: 0 0 20px;
-    font: 400 24px/32px var(--font-ui);
+    font: 400 calc(24px * var(--text-scale))/calc(32px * var(--text-scale)) var(--font-ui);
   }
 
   .fc-body {

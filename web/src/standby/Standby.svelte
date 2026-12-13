@@ -438,11 +438,11 @@
   }
 
   .sb-label .t {
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .sb-label .s {
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--md-sys-color-on-surface-3);
   }
@@ -513,7 +513,7 @@
   /* New standby board */
   h2 {
     margin: 0 0 16px;
-    font: 400 24px/32px var(--font-ui);
+    font: 400 calc(24px * var(--text-scale))/calc(32px * var(--text-scale)) var(--font-ui);
   }
 
   .field {
@@ -532,7 +532,7 @@
   }
 
   .field-label {
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-primary);
   }
 
@@ -541,7 +541,7 @@
     border: 0;
     outline: 0;
     background: transparent;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
   }
 
   .actions {

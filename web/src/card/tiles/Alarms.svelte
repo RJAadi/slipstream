@@ -224,12 +224,12 @@
   .alm-t {
     flex: 1;
     min-width: 0;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .alm-t small {
     display: block;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     line-height: 16px;
     color: var(--sc-ink);
   }
@@ -263,7 +263,7 @@
     border-radius: var(--shape-sm);
     box-shadow: inset 0 0 0 1px var(--md-sys-color-outline);
     background-color: transparent;
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

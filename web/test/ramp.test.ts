@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rampFromKey, contrast, hexToOklch } from '../src/theme/ramp.ts';
+import { rampFromKey, contrast, hexToOklch, mixHex } from '../src/theme/ramp.ts';
 
 describe('ramp.test.ts', () => {
   it('key colour lands at step 80', () => {
@@ -38,5 +38,22 @@ describe('ramp.test.ts', () => {
       const ratio = contrast(bg, fg);
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('dark primary (step 100) keeps AA on the dark card and under its own text, for dark and mid keys too', () => {
+    const keys = ['#0f6cbd', '#037679', '#b6480e', '#af33a1', '#E3008C', '#498205', '#002050', '#4f6bed', '#750b1c'];
+    for (const key of keys) {
+      const ramp = rampFromKey(key);
+      // --card-bg in dark: color-mix(in srgb, primary 8%, #262626)
+      const card = mixHex(ramp[100], 0.08, '#262626');
+      expect(contrast(ramp[100], card), `${key} on the dark card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ramp[10], ramp[100]), `${key} under on-primary`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('mixes like color-mix in srgb', () => {
+    expect(mixHex('#ffffff', 0.5, '#000000')).toBe('#808080');
+    expect(mixHex('#0f6cbd', 0, '#262626')).toBe('#262626');
+    expect(mixHex('#0f6cbd', 1, '#262626')).toBe('#0f6cbd');
   });
 });

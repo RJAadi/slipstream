@@ -89,7 +89,7 @@
   .x-remarks {
     max-width: 68ch;
     cursor: text;
-    font: 400 14px/22px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(22px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
     overflow-wrap: anywhere;
   }
@@ -112,7 +112,7 @@
     padding: 0 4px;
     border-radius: var(--shape-xs);
     background: var(--sc-cc);
-    font: 500 13px/20px ui-monospace, 'Cascadia Mono', 'SF Mono', monospace;
+    font: 500 calc(13px * var(--text-scale))/calc(20px * var(--text-scale)) ui-monospace, 'Cascadia Mono', 'SF Mono', monospace;
   }
 
   .x-remarks :global(strong) {
@@ -126,7 +126,7 @@
 
   .x-notes-edit {
     min-height: 88px;
-    font: 400 14px/22px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(22px * var(--text-scale)) var(--font-ui);
   }
 
   .notes-empty {

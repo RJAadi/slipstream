@@ -1,6 +1,8 @@
 /**
- * Map Fluent ramps to M3 color roles
- * Follows the mapping in mockup tokens.css
+ * Map Fluent ramps to M3 color roles, as the reference's tokens do. High
+ * contrast takes the primary further from the surface (a darker step in
+ * light, a lighter one in dark) and the secondary text and outlines up to the
+ * main text, so text reads at 7:1 or more and outlines at 3:1.
  */
 
 type ColorRoles = Record<string, string>;
@@ -11,6 +13,30 @@ export function rolesFor(
   mode: 'light' | 'dark',
   highContrast: boolean
 ): ColorRoles {
+  const roles = baseRoles(ramp, neutrals, mode);
+  if (!highContrast) return roles;
+  const on = (role: string, value: string) => (roles[`--md-sys-color-${role}`] = value);
+  if (mode === 'light') {
+    on('primary', ramp[40]);
+    on('on-primary-container', ramp[10]);
+    on('on-secondary-container', ramp[10]);
+    on('on-surface-variant', neutrals[14]);
+    on('on-surface-3', neutrals[26]);
+    on('outline', neutrals[38]);
+    on('outline-variant', neutrals[68]);
+    on('outline-strong', neutrals[14]);
+  } else {
+    on('primary', ramp[120]);
+    on('on-surface-variant', '#ffffff');
+    on('on-surface-3', neutrals[84]);
+    on('outline', neutrals[68]);
+    on('outline-variant', neutrals[40]);
+    on('outline-strong', '#ffffff');
+  }
+  return roles;
+}
+
+function baseRoles(ramp: Record<number, string>, neutrals: Record<number, string>, mode: 'light' | 'dark'): ColorRoles {
   if (mode === 'light') {
     return {
       '--md-sys-color-primary': ramp[80],

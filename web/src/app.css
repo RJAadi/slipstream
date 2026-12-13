@@ -10,6 +10,9 @@
 }
 
 :root {
+  /* Settings → Appearance → Text size: every font size and line height is a multiple of it (applyTheme sets it) */
+  --text-scale: 1;
+
   /* M3 shape scale */
   --shape-xs: 4px;
   --shape-sm: 8px;
@@ -56,7 +59,7 @@ body {
   margin: 0;
   background: var(--page, #ebf3fc);
   color: var(--md-sys-color-on-surface, #242424);
-  font: 400 14px/20px var(--font-ui);
+  font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   transition: background-color var(--dur-medium2) var(--ease-emphasized);

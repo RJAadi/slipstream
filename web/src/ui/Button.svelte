@@ -1,6 +1,7 @@
 <!--
   M3 button: pill-shaped, 40 px, its corners morph to 12 px on press.
   Variants: filled, tonal, outlined, text, and danger (a text button in over-text).
+  With `href` it is a link that looks the same (a download, say).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -18,6 +19,9 @@
     el?: HTMLButtonElement;
     /** The control a dialog focuses when it opens. */
     autofocus?: boolean;
+    /** A link instead of a button; `download` names the file it saves as. */
+    href?: string;
+    download?: string;
     children: Snippet;
   }
 
@@ -31,27 +35,37 @@
     onclick,
     el = $bindable(),
     autofocus = false,
+    href,
+    download,
     children,
   }: Props = $props();
 </script>
 
-<button
-  bind:this={el}
-  {type}
-  class="btn sl btn-{variant}"
-  class:small
-  class:has-icon={!!icon}
-  {disabled}
-  aria-label={ariaLabel}
-  data-autofocus={autofocus || undefined}
-  {onclick}
->
-  {#if icon}<Icon name={icon} size={18} />{/if}
-  {@render children()}
-</button>
+{#if href}
+  <a {href} {download} class="btn sl btn-{variant}" class:small class:has-icon={!!icon} aria-label={ariaLabel}>
+    {#if icon}<Icon name={icon} size={18} />{/if}
+    {@render children()}
+  </a>
+{:else}
+  <button
+    bind:this={el}
+    {type}
+    class="btn sl btn-{variant}"
+    class:small
+    class:has-icon={!!icon}
+    {disabled}
+    aria-label={ariaLabel}
+    data-autofocus={autofocus || undefined}
+    {onclick}
+  >
+    {#if icon}<Icon name={icon} size={18} />{/if}
+    {@render children()}
+  </button>
+{/if}
 
 <style>
   .btn {
+    text-decoration: none;
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -62,7 +76,7 @@
     border: 0;
     border-radius: var(--shape-full);
     background-color: transparent;
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     white-space: nowrap;
     transition: border-radius var(--dur-short4) var(--ease-standard);
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from '../src/lib/api.ts';
+import { api, ApiError, onSignedOut } from '../src/lib/api.ts';
 
 function stubFetch(status = 200, body: unknown = { ok: true }) {
   const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -7,7 +7,10 @@ function stubFetch(status = 200, body: unknown = { ok: true }) {
   return fetch;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  onSignedOut(null);
+});
 
 describe('api mutations', () => {
   it('send a JSON {} body even when the route takes none', async () => {
@@ -85,5 +88,72 @@ describe('api mutations', () => {
     const err = await api.tasks.hold('t1', '2000-01-01T00:00:00.000Z').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 400, code: 'hold_in_past', detail: 'Hold until must be in the future' });
+  });
+});
+
+describe('signed out', () => {
+  it('a 401 unauthorized from any call tells the signed-out handler, and still rejects', async () => {
+    const handler = vi.fn();
+    onSignedOut(handler);
+    stubFetch(401, { error: 'unauthorized' });
+    await expect(api.bootstrap.get()).rejects.toMatchObject({ status: 401, code: 'unauthorized' });
+    await expect(api.tasks.land('t1')).rejects.toMatchObject({ status: 401, code: 'unauthorized' });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('a wrong passcode is a 401 too, but not a sign-out', async () => {
+    const handler = vi.fn();
+    onSignedOut(handler);
+    stubFetch(401, { error: 'invalid_passcode' });
+    await expect(api.auth.login('nope')).rejects.toMatchObject({ code: 'invalid_passcode' });
+    stubFetch(401, { error: 'invalid_current' });
+    await expect(api.security.passcode({ current: 'x', next: 'yyyy' })).rejects.toMatchObject({ code: 'invalid_current' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('keeps the wait a 429 gives', async () => {
+    stubFetch(429, { error: 'rate_limited', retryAfterMs: 4000 });
+    await expect(api.auth.login('nope')).rejects.toMatchObject({ status: 429, code: 'rate_limited', retryAfterMs: 4000 });
+  });
+});
+
+describe('the Settings routes of Task 19', () => {
+  it('reach auth, security, backups, cleanup, channels, about and delete forever', async () => {
+    const fetch = stubFetch();
+    await api.auth.status();
+    await api.auth.login('1234');
+    await api.security.passcode({ next: null, current: 'old1' });
+    await api.security.signOutAll();
+    await api.backups.list();
+    await api.backups.create();
+    await api.backups.remove('slipstream-20261213-120000.json');
+    await api.backups.restore({ name: 'slipstream-20261213-120000.json' });
+    await api.backups.restoreFile('{"format":"slipstream-backup"}');
+    await api.cleanup.run(true);
+    await api.channels.ntfy.get();
+    await api.channels.ntfy.put({ enabled: false, version: 2, config: { server: 'https://ntfy.sh', topic: '', priorityMap: [2, 3, 4, 5] } });
+    await api.channels.ntfy.test();
+    await api.about.get();
+    await api.tasks.destroy('t 1');
+    const calls = fetch.mock.calls as unknown as [string, RequestInit | undefined][];
+    expect(calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}${init?.body !== undefined ? ` ${init.body}` : ''}`)).toEqual([
+      'GET /api/auth/status',
+      'POST /api/auth/login {"passcode":"1234"}',
+      'POST /api/security/passcode {"next":null,"current":"old1"}',
+      'POST /api/security/signout-all {}',
+      'GET /api/backups',
+      'POST /api/backups {}',
+      'DELETE /api/backups/slipstream-20261213-120000.json {}',
+      'POST /api/backups/restore {"name":"slipstream-20261213-120000.json"}',
+      'POST /api/backups/restore {"format":"slipstream-backup"}',
+      'POST /api/cleanup {"dryRun":true}',
+      'GET /api/channels/ntfy',
+      'PUT /api/channels/ntfy {"enabled":false,"version":2,"config":{"server":"https://ntfy.sh","topic":"","priorityMap":[2,3,4,5]}}',
+      'POST /api/channels/ntfy/test {}',
+      'GET /api/about',
+      'DELETE /api/tasks/t%201 {}',
+    ]);
+    for (const [, init] of calls) if (init?.method) expect(new Headers(init.headers).get('content-type')).toBe('application/json');
+    expect(api.backups.downloadUrl('slipstream-20261213-120000.json')).toBe('/api/backups/slipstream-20261213-120000.json');
   });
 });

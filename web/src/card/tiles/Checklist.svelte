@@ -238,7 +238,7 @@
     gap: 4px;
     min-height: 32px;
     border-radius: var(--shape-sm);
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     transition: transform var(--dur-short4) var(--ease-emphasized);
   }
 
@@ -310,6 +310,6 @@
     gap: 6px;
     min-height: 32px;
     color: var(--sc-ink);
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 </style>

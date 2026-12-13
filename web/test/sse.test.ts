@@ -52,4 +52,21 @@ describe('the event stream', () => {
     stop();
     expect(latest().closed).toBe(true);
   });
+
+  it('tells the app of every drop and refused try, so it can ask whether the session is over', () => {
+    const onDrop = vi.fn();
+    const stop = connectEvents(() => {}, () => {}, onDrop);
+    latest().onopen!();
+    expect(onDrop).not.toHaveBeenCalled();
+    latest().onerror!();
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    latest().onerror!();
+    expect(onDrop).toHaveBeenCalledTimes(2);
+    // Stopped (Login is up): no more tries
+    stop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSource.all).toHaveLength(2);
+  });
 });
+

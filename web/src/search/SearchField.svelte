@@ -134,7 +134,7 @@
     border: 0;
     outline: 0;
     background: transparent;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -152,7 +152,7 @@
     border-radius: var(--shape-sm);
     background: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface-3);
-    font: 500 11px/16px var(--font-ui);
+    font: 500 calc(11px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
   }
 
   @media (max-width: 1280px) {

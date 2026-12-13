@@ -18,7 +18,9 @@
     check?: (text: string) => string | null;
     /** Every keystroke, for a form that needs the text as it is typed (a dialog's Create button). */
     oninput?: (text: string) => void;
-    type?: 'text' | 'number' | 'url';
+    type?: 'text' | 'number' | 'url' | 'password';
+    /** For a password: `current-password` or `new-password`, so the browser offers the right thing. */
+    autocomplete?: 'current-password' | 'new-password' | 'off';
     placeholder?: string;
     maxlength?: number;
     /** A hint under the field. */
@@ -44,6 +46,7 @@
     error = null,
     step,
     inputmode,
+    autocomplete,
     autofocus = false,
     el = $bindable(),
   }: Props = $props();
@@ -92,9 +95,11 @@
     return { destroy: () => node.removeEventListener('keydown', onkeydown) };
   }
 
+  // The text as typed, always a string (a bound number input would hand over a number)
   function oninputText(e: Event) {
+    text = (e.currentTarget as HTMLInputElement).value;
     refusal = null;
-    oninput?.((e.currentTarget as HTMLInputElement).value);
+    oninput?.(text);
   }
 
   const shownError = $derived(refusal ?? error);
@@ -104,13 +109,14 @@
 <div class="tf" class:filled={text !== '' || !!placeholder} class:has-error={!!shownError}>
   <input
     bind:this={el}
-    bind:value={text}
+    value={text}
     id="tf-{uid}"
     {type}
     {placeholder}
     {maxlength}
     {step}
     {inputmode}
+    {autocomplete}
     aria-invalid={shownError ? 'true' : undefined}
     aria-describedby={note ? `tf-note-${uid}` : undefined}
     data-autofocus={autofocus || undefined}
@@ -144,7 +150,7 @@
     border: 1px solid var(--md-sys-color-outline-strong);
     border-radius: var(--shape-xs);
     background: transparent;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
     outline: 0;
   }
@@ -174,7 +180,7 @@
     padding: 0 4px;
     overflow: hidden;
     background: var(--tf-bg, var(--card-bg));
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -208,7 +214,7 @@
 
   .tf-note {
     padding: 4px 16px 0;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 

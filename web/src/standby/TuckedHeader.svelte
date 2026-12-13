@@ -141,7 +141,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 500 16px/20px var(--font-ui);
+    font: 500 calc(16px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .bh-code {
@@ -150,12 +150,12 @@
     border-radius: var(--shape-full);
     background: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
-    font: 600 11px/18px var(--font-ui);
+    font: 600 calc(11px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     letter-spacing: 0.06em;
   }
 
   .sb-tucked :global(.bh-sub) {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     line-height: 16px;
   }
 

@@ -110,7 +110,7 @@
   }
 
   .dtp-field span {
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -125,7 +125,7 @@
     border: 0;
     outline: 0;
     background: transparent;
-    font: 500 15px/24px var(--font-ui);
+    font: 500 calc(15px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--md-sys-color-on-surface);
     color-scheme: light dark;
@@ -144,7 +144,7 @@
     border-radius: var(--shape-sm);
     box-shadow: inset 0 0 0 1px var(--md-sys-color-outline);
     background-color: transparent;
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

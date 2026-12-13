@@ -5,80 +5,24 @@ import type { FluentColorKey } from '@slipstream/shared';
  * Brand ramps, neutral greys, shared colors, and status colors
  */
 
-// Brand ramps for each preset (Communication = brand blue)
-export const BRAND_RAMPS = {
-  communication: {
-    10: '#061724',
-    20: '#082338',
-    30: '#0a2e4a',
-    40: '#0c3b5e',
-    50: '#0e4775',
-    60: '#0f548c',
-    70: '#115ea3',
-    80: '#0f6cbd',
-    90: '#2886de',
-    100: '#479ef5',
-    110: '#62abf5',
-    120: '#77b7f7',
-    130: '#96c6fa',
-    140: '#b4d6fa',
-    150: '#cfe4fa',
-    160: '#ebf3fc',
-  },
-  teal: {
-    10: '#001d1f',
-    20: '#012728',
-    30: '#02494c',
-    40: '#037679',
-    50: '#038387',
-    60: '#14979b',
-    70: '#25abad',
-    80: '#39c0c3',
-    90: '#4cb4b7',
-    100: '#62cacc',
-    110: '#7ad5d7',
-    120: '#92e0e1',
-    130: '#abebe0',
-    140: '#c7ebec',
-    150: '#e1f5f5',
-    160: '#f0fafa',
-  },
-  sunset: {
-    10: '#291000',
-    20: '#3d1805',
-    30: '#712d09',
-    40: '#a6420c',
-    50: '#b6480e',
-    60: '#c95113',
-    70: '#db5a1a',
-    80: '#ed6d24',
-    90: '#df8e64',
-    100: '#e9a06e',
-    110: '#f1b683',
-    120: '#f7c799',
-    130: '#fbdbb0',
-    140: '#f7dfd2',
-    150: '#fdf0e7',
-    160: '#fdf6f1',
-  },
-  berry: {
-    10: '#1f0a1a',
-    20: '#3a1136',
-    30: '#6d2064',
-    40: '#9f2f91',
-    50: '#af33a1',
-    60: '#c239b3',
-    70: '#c74ec0',
-    80: '#d161cc',
-    90: '#da7ed0',
-    100: '#e594d8',
-    110: '#f1a8e3',
-    120: '#fabfec',
-    130: '#fad4f4',
-    140: '#f5daf2',
-    150: '#fdf0fb',
-    160: '#fdf5fc',
-  },
+// Fluent's brand ramp (Communication): 16 steps, 10 darkest. The roles read it in roles.ts.
+const COMMUNICATION_RAMP: Record<number, string> = {
+  10: '#061724',
+  20: '#082338',
+  30: '#0a2e4a',
+  40: '#0c3b5e',
+  50: '#0e4775',
+  60: '#0f548c',
+  70: '#115ea3',
+  80: '#0f6cbd',
+  90: '#2886de',
+  100: '#479ef5',
+  110: '#62abf5',
+  120: '#77b7f7',
+  130: '#96c6fa',
+  140: '#b4d6fa',
+  150: '#cfe4fa',
+  160: '#ebf3fc',
 };
 
 // Neutral grey ladder (Fluent colorNeutralBackground/Foreground tokens)
@@ -187,6 +131,36 @@ export const SHARED_RAMPS = Object.fromEntries(
     return [key, Object.fromEntries(SHARED_STEPS.map((step, i) => [step, hex[i]]))];
   })
 ) as Record<FluentColorKey, SharedRamp>;
+
+/**
+ * The other presets' ramps, built from a Fluent shared colour so the steps the
+ * roles read (roles.ts) hold the tokens the reference gives each theme: light
+ * primary shade10 on step 80, its container tint50 (150) with shade40 text
+ * (30); dark primary tint30 (100) with shade40 text (10), its container
+ * shade30 (40) with tint50 text; and the light page (160) between tint50 and
+ * tint60, as color-mix(tint50 62%, white). Steps between repeat a neighbour.
+ */
+function presetRamp(key: FluentColorKey): Record<number, string> {
+  const c = SHARED_RAMPS[key];
+  const page = mixPage(c.tint50);
+  return {
+    10: c.shade40, 20: c.shade40, 30: c.shade40, 40: c.shade30, 50: c.shade20, 60: c.shade20, 70: c.shade10, 80: c.shade10,
+    90: c.tint20, 100: c.tint30, 110: c.tint40, 120: c.tint40, 130: c.tint50, 140: c.tint50, 150: c.tint50, 160: page,
+  };
+}
+
+/** color-mix(in srgb, hex 62%, white), as a hex colour. */
+function mixPage(hex: string): string {
+  return `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.62 + 255 * 0.38).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Each preset's 16-step ramp (Communication = brand blue; Teal, Sunset = pumpkin, Berry from the shared colours). */
+export const BRAND_RAMPS = {
+  communication: COMMUNICATION_RAMP,
+  teal: presetRamp('teal'),
+  sunset: presetRamp('pumpkin'),
+  berry: presetRamp('berry'),
+};
 
 // Status colors (time-state family)
 export const STATUS_COLORS = {

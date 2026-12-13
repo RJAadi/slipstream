@@ -37,7 +37,7 @@
     border-radius: var(--shape-lg);
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
-    font: 500 16px/24px var(--font-ui);
+    font: 500 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     box-shadow: var(--elev-3);
     --sl-c: var(--md-sys-color-on-primary);
     /* Up by however much taller the standby row is than tucked */
@@ -62,7 +62,7 @@
     padding: 0 6px;
     border-radius: var(--shape-xs);
     background: color-mix(in srgb, var(--md-sys-color-on-primary) 18%, transparent);
-    font: 600 12px/20px var(--font-ui);
+    font: 600 calc(12px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   /* The splitter is being dragged, or the page has just loaded: no easing */

@@ -32,6 +32,19 @@ describe('TextField', () => {
     expect(onsave).toHaveBeenCalledTimes(1);
   });
 
+  it('a number field hands over its text as text, checked as text', async () => {
+    const check = vi.fn((text: string) => (text.trim() === '0' ? 'Not zero' : null));
+    const { input, onsave } = setup({ type: 'number', value: '14', check });
+    await type(input, '7');
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(check).toHaveBeenCalledWith('7');
+    expect(onsave).toHaveBeenCalledWith('7');
+    // Unchanged, it isn't sent again on leaving
+    await type(input, '14');
+    await fireEvent.blur(input);
+    expect(onsave).toHaveBeenCalledTimes(1);
+  });
+
   it('leaving the field saves a change', async () => {
     const { input, onsave } = setup();
     await type(input, 'Ops');

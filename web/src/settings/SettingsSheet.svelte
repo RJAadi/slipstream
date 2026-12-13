@@ -20,6 +20,14 @@
   import Sectors from './sections/Sectors.svelte';
   import Fields from './sections/Fields.svelte';
   import Templates from './sections/Templates.svelte';
+  import Notifications from './sections/Notifications.svelte';
+  import Appearance from './sections/Appearance.svelte';
+  import Behaviour from './sections/Behaviour.svelte';
+  import Cleanup from './sections/Cleanup.svelte';
+  import Backup from './sections/Backup.svelte';
+  import Security from './sections/Security.svelte';
+  import ArchiveTrash from './sections/ArchiveTrash.svelte';
+  import About from './sections/About.svelte';
   import './settings.css';
 
   interface Props {
@@ -140,13 +148,22 @@
           <Fields state={app} {reduced} />
         {:else if section.id === 'templates'}
           <Templates state={app} {reduced} />
-        {:else}
-          <section class="st-section" aria-labelledby="st-h-{section.id}">
-            <div class="st-head">
-              <h2 id="st-h-{section.id}">{section.label}</h2>
-              <p>Coming in a later step.</p>
-            </div>
-          </section>
+        {:else if section.id === 'notifications'}
+          <Notifications state={app} />
+        {:else if section.id === 'appearance'}
+          <Appearance state={app} />
+        {:else if section.id === 'behaviour'}
+          <Behaviour state={app} />
+        {:else if section.id === 'cleanup'}
+          <Cleanup state={app} />
+        {:else if section.id === 'backup'}
+          <Backup state={app} />
+        {:else if section.id === 'security'}
+          <Security state={app} />
+        {:else if section.id === 'archive'}
+          <ArchiveTrash state={app} {time} />
+        {:else if section.id === 'about'}
+          <About state={app} />
         {/if}
       </main>
     </div>
@@ -195,7 +212,7 @@
 
   h1 {
     margin: 0;
-    font: 500 22px/28px var(--font-ui);
+    font: 500 calc(22px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
   }
 
   .st-rail {
@@ -219,7 +236,7 @@
     height: 48px;
     padding: 0 16px;
     border-radius: var(--shape-full);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
     text-decoration: none;
     white-space: nowrap;

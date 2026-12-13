@@ -1,10 +1,13 @@
 /**
  * Browser (system) notifications, and which tab shows them.
  *
- * Browsers only allow notifications in a secure context (HTTPS, or localhost)
- * and once the user has said yes. Settings shows `NOTIFY_UNAVAILABLE` where
- * they can't work at all, and asks for permission and sends a test through
- * `requestNotifyPermission` and `showTestNotification`.
+ * Browsers only allow notifications in a secure context (HTTPS, or localhost),
+ * where the Notification API exists, and once the user has said yes. On top
+ * of that, each browser is turned on by itself (Settings → Notifications), in
+ * its own storage, so turning them on in one browser doesn't turn them on in
+ * others. `notifyStatus` says where things stand in plain words; Settings asks
+ * for permission and sends a test through `requestNotifyPermission` and
+ * `showTestNotification`.
  *
  * Every tab gets each notification over SSE, but only one tab per browser
  * puts it up: the tabs elect a leader over a BroadcastChannel. Each tab beats
@@ -17,24 +20,67 @@
  * shows it once.
  */
 
+import { getPrefs, setPrefs } from '../lib/prefs.ts';
+
 export const NOTIFY_UNAVAILABLE = 'Browser notifications need HTTPS or localhost — use ntfy for other devices';
+export const NOTIFY_NO_API = 'This browser can’t show notifications — use ntfy instead';
+export const NOTIFY_BLOCKED =
+  'Blocked for this site. To allow them, open the site settings beside the address bar, set Notifications to Allow, then reload.';
 
 export const HEARTBEAT_MS = 2000;
 export const FAILOVER_MS = 5000;
 
+/** Where browser notifications stand here, and what Settings says about it. */
+export interface NotifyStatus {
+  state: 'insecure' | 'unsupported' | 'denied' | 'default' | 'granted';
+  words: string;
+}
+
+function hasApi(): boolean {
+  return typeof Notification === 'function';
+}
+
 /** Whether this browser can show notifications here at all: a secure context with the Notification API. */
 function supported(): boolean {
-  return typeof window !== 'undefined' && window.isSecureContext && typeof Notification === 'function';
+  return typeof window !== 'undefined' && window.isSecureContext && hasApi();
+}
+
+export function notifyStatus(): NotifyStatus {
+  if (typeof window === 'undefined' || !window.isSecureContext) return { state: 'insecure', words: NOTIFY_UNAVAILABLE };
+  if (!hasApi()) return { state: 'unsupported', words: NOTIFY_NO_API };
+  switch (Notification.permission) {
+    case 'granted':
+      return { state: 'granted', words: 'Allowed in this browser' };
+    case 'denied':
+      return { state: 'denied', words: NOTIFY_BLOCKED };
+    default:
+      return { state: 'default', words: 'Not asked yet: turning them on asks the browser' };
+  }
 }
 
 /** Why browser notifications can't work here (for Settings), or null when they can once allowed. */
 export function notifyUnavailableReason(): string | null {
-  return supported() ? null : NOTIFY_UNAVAILABLE;
+  const status = notifyStatus();
+  return status.state === 'insecure' || status.state === 'unsupported' ? status.words : null;
 }
 
-/** Whether a notification may be shown now: a secure context, and permission granted. */
-export function canNotify(): boolean {
+/** Whether browser notifications are turned on in this browser (its own storage, not the server's settings). */
+export function browserNotifyOn(): boolean {
+  return getPrefs().browserNotifications;
+}
+
+export function setBrowserNotifyOn(on: boolean): void {
+  setPrefs({ browserNotifications: on });
+}
+
+/** Whether permission is granted here (secure context, the API, and the user said yes). */
+function allowed(): boolean {
   return supported() && Notification.permission === 'granted';
+}
+
+/** Whether a notification may be shown now: allowed, and turned on in this browser. */
+export function canNotify(): boolean {
+  return allowed() && browserNotifyOn();
 }
 
 /** Ask for permission (Settings, from a click). Outside a secure context the answer is always no. */
@@ -44,12 +90,7 @@ export async function requestNotifyPermission(): Promise<NotificationPermission>
   return Notification.requestPermission();
 }
 
-/**
- * Put up a system notification when allowed; a click on it focuses this tab
- * and runs `onclick`. Returns it, or null when it can't be shown.
- */
-export function systemNotify(title: string, options: { body: string; tag: string }, onclick?: () => void): Notification | null {
-  if (!canNotify()) return null;
+function show(title: string, options: { body: string; tag: string }, onclick?: () => void): Notification | null {
   try {
     const shown = new Notification(title, options);
     shown.onclick = () => {
@@ -64,9 +105,17 @@ export function systemNotify(title: string, options: { body: string; tag: string
   }
 }
 
-/** Settings' test button: whether the test notification went up. */
+/**
+ * Put up a system notification when allowed and turned on here; a click on it
+ * focuses this tab and runs `onclick`. Returns it, or null when it can't be shown.
+ */
+export function systemNotify(title: string, options: { body: string; tag: string }, onclick?: () => void): Notification | null {
+  return canNotify() ? show(title, options, onclick) : null;
+}
+
+/** Settings' test button: whether the test notification went up (it needs permission, not the switch). */
 export function showTestNotification(): boolean {
-  return systemNotify('Slipstream', { body: 'Browser notifications are on', tag: 'slipstream-test' }) !== null;
+  return allowed() && show('Slipstream', { body: 'Browser notifications work here', tag: 'slipstream-test' }) !== null;
 }
 
 // ---- Leader election ------------------------------------------------------

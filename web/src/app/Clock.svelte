@@ -1,7 +1,11 @@
+<!--
+  The header clock: local time, UTC, or both with a divider between them, as
+  Settings → Appearance → Clock says (clock.ts).
+-->
 <script lang="ts">
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
-  import { formatClock } from '@slipstream/shared';
+  import { clockParts } from './clock.ts';
 
   interface Props {
     state: AppState;
@@ -10,27 +14,18 @@
 
   let { state, time }: Props = $props();
 
-  let localTime = $derived(formatClock(time.now, { tz: state.settings.display.timeZone || 'UTC', hour12: state.settings.display.clock.hour12 }));
-  let utcTime = $derived(formatClock(time.now, { tz: 'UTC', hour12: state.settings.display.clock.hour12 }));
-  let show = $derived(state.settings.display.clock.show);
+  const parts = $derived(clockParts(time.now, state.settings));
 </script>
 
-<button class="clock" data-show={show}>
-  <div class="clk clk-local">
-    <span class="clk-t">{localTime}</span>
-  </div>
-
-  {#if show === 'both'}
-    <div class="clk-div"></div>
-  {/if}
-
-  {#if show === 'both' || show === 'utc'}
-    <div class="clk clk-z">
-      <span class="clk-t">{utcTime}</span>
-      <span class="clk-l">UTC</span>
-    </div>
-  {/if}
-</button>
+<div class="clock" role="group" aria-label="Clock: {parts.map((p) => `${p.time} ${p.label}`).join(', ')}">
+  {#each parts as part, i (part.zone)}
+    {#if i > 0}<span class="clk-div" aria-hidden="true"></span>{/if}
+    <span class="clk" class:clk-z={part.zone === 'utc'} aria-hidden="true">
+      <span class="clk-t">{part.time}</span>
+      <span class="clk-l">{part.label}</span>
+    </span>
+  {/each}
+</div>
 
 <style>
   .clock {
@@ -41,7 +36,6 @@
     margin-left: 4px;
     border-radius: var(--shape-full);
     background-color: var(--md-sys-color-surface-lowest);
-    border: 0;
     color: var(--md-sys-color-on-surface);
   }
 
@@ -58,13 +52,13 @@
   }
 
   .clk-t {
-    font: 600 17px/24px var(--font-ui);
+    font: 600 calc(17px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     font-variation-settings: var(--rond);
     font-variant-numeric: tabular-nums;
   }
 
   .clk-l {
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -72,13 +66,6 @@
     width: 1px;
     height: 18px;
     background: var(--md-sys-color-outline-variant);
-  }
-
-  .clock[data-show='local'] .clk-z,
-  .clock[data-show='local'] .clk-div,
-  .clock[data-show='utc'] .clk-local,
-  .clock[data-show='utc'] .clk-div {
-    display: none;
   }
 
   .clk-z .clk-t {

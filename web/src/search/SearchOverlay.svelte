@@ -208,7 +208,7 @@
   .sr-empty {
     margin: 0;
     padding: 12px;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -221,7 +221,7 @@
   /* The menus' caption */
   .sr-cap {
     padding: 8px 12px 4px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -260,14 +260,14 @@
 
   .sr-title {
     overflow: hidden;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .sr-meta {
     overflow: hidden;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -282,7 +282,7 @@
     border-radius: var(--shape-full);
     background-color: transparent;
     color: var(--md-sys-color-primary);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     cursor: pointer;
     --sl-c: var(--md-sys-color-primary);
   }

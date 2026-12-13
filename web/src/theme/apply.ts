@@ -1,5 +1,6 @@
 /**
- * Apply theme to the document root
+ * Apply the theme and the text scale to the document root. Density and
+ * motion are read where they apply (`data-density`, `data-motion`).
  */
 
 import type { Settings } from '@slipstream/shared';
@@ -7,11 +8,28 @@ import { NEUTRALS, STATUS_COLORS } from './fluent.ts';
 import { getPreset } from './presets.ts';
 import { rolesFor } from './roles.ts';
 
+/** What was applied last, for the OS switching light and dark under `auto`. */
+let last: { theme: Settings['theme']; display: Settings['display'] } | null = null;
+let osScheme: MediaQueryList | null = null;
+
+/** Under `auto`, follow the OS: one listener, which applies whatever was applied last. */
+function followOsScheme(): void {
+  if (osScheme) return;
+  osScheme = window.matchMedia('(prefers-color-scheme: dark)');
+  osScheme.addEventListener('change', () => {
+    if (last?.theme.mode === 'auto') applyTheme(last.theme, last.display);
+  });
+}
+
 /**
  * Apply theme based on settings
  */
 export function applyTheme(theme: Settings['theme'], display: Settings['display']): void {
   const root = document.documentElement;
+  last = { theme, display };
+
+  // Text scale: every font size and line height is a multiple of --text-scale (the layout around them stays put)
+  root.style.setProperty('--text-scale', String(display.textScale || 1));
 
   // Get the preset ramp
   const preset = getPreset(theme.preset, theme.customKey ?? undefined);
@@ -29,9 +47,10 @@ export function applyTheme(theme: Settings['theme'], display: Settings['display'
     root.style.setProperty(key, value);
   }
 
-  // Apply livery and mode data attributes for CSS selectors
+  // Apply livery, mode and contrast data attributes for CSS selectors
   root.dataset.livery = theme.preset;
   root.dataset.mode = mode;
+  root.dataset.contrast = theme.highContrast ? 'high' : 'normal';
 
   // Page background uses ramp[160] in light, color-mix in dark
   if (mode === 'light') {
@@ -95,11 +114,5 @@ export function applyTheme(theme: Settings['theme'], display: Settings['display'
   root.style.setProperty('--drop-4', `drop-shadow(0 0 2px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 8px 16px rgba(0,0,0,${shadowAlpha[1]}))`);
   root.style.setProperty('--drop-28', `drop-shadow(0 0 8px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 14px 28px rgba(0,0,0,${shadowAlpha[1]}))`);
 
-  // Listen to prefers-color-scheme changes if mode is auto
-  if (theme.mode === 'auto') {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    mediaQuery.addEventListener('change', () => {
-      applyTheme(theme, display);
-    });
-  }
+  if (theme.mode === 'auto') followOsScheme();
 }

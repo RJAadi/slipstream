@@ -74,7 +74,7 @@
     background: var(--md-sys-color-inverse-surface);
     color: var(--md-sys-color-inverse-on-surface);
     box-shadow: var(--elev-3);
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     opacity: 0;
     pointer-events: none;
     transform: translate(-50%, 12px);
@@ -110,7 +110,7 @@
     border-radius: var(--shape-full);
     background-color: transparent;
     color: var(--md-sys-color-inverse-primary);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     --sl-c: var(--md-sys-color-inverse-primary);
   }
 

@@ -36,7 +36,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 400 13px/18px var(--font-ui);
+    font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--md-sys-color-on-surface-3);
   }

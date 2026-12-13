@@ -149,7 +149,7 @@
     border: 1px solid var(--md-sys-color-outline-strong);
     border-radius: var(--shape-sm);
     background: transparent;
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
     cursor: pointer;
   }

@@ -67,7 +67,7 @@
     gap: 8px;
     padding: 0 6px 8px 8px;
     color: var(--md-sys-color-on-surface-3);
-    font: 400 13px/18px var(--font-ui);
+    font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -77,7 +77,7 @@
   }
 
   .ld-head b {
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

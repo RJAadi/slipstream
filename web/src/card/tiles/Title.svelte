@@ -98,17 +98,17 @@
   .x-title {
     display: block;
     overflow: hidden;
-    font: 500 28px/36px var(--font-ui);
+    font: 500 calc(28px * var(--text-scale))/calc(36px * var(--text-scale)) var(--font-ui);
     overflow-wrap: anywhere;
   }
 
   .x-title[data-size='m'] {
-    font-size: 22px;
+    font-size: calc(22px * var(--text-scale));
     line-height: 30px;
   }
 
   .x-title[data-size='s'] {
-    font-size: 18px;
+    font-size: calc(18px * var(--text-scale));
     line-height: 26px;
   }
 
@@ -117,7 +117,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--sc-ink);
   }
 </style>

@@ -80,7 +80,7 @@
   }
 
   .h-t {
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -93,13 +93,13 @@
     border-radius: var(--shape-full);
     background: var(--board-bg);
     color: var(--md-sys-color-on-surface-variant);
-    font: 600 12px/16px var(--font-ui);
+    font: 600 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
   .h-next {
     margin-left: auto;
-    font: 400 13px/18px var(--font-ui);
+    font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--md-sys-color-on-surface-3);
   }

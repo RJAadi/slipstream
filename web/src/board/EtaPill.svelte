@@ -59,7 +59,7 @@
   }
 
   .eta-main {
-    font: 650 16px/20px var(--font-ui);
+    font: 650 calc(16px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     font-variation-settings: var(--rond);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -67,7 +67,7 @@
 
   .eta-sub {
     margin-top: 1px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: var(--sc-ink, var(--md-sys-color-on-surface-3));
@@ -98,7 +98,7 @@
     border-radius: var(--shape-full);
     background: var(--ok-bg);
     color: var(--ok-fg);
-    font: 600 13px/18px var(--font-ui);
+    font: 600 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
   }
   .is-landed .eta-sub {
     margin-top: 3px;

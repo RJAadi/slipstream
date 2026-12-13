@@ -3,11 +3,20 @@
  *
  * Every mutation sends `Content-Type: application/json` and a JSON body, `{}`
  * when the route takes none: the server refuses anything else.
+ *
+ * A 401 `unauthorized` is the session check refusing: the session ended (sign
+ * out everywhere, a passcode change, a restore, expiry). Every call that gets
+ * one tells the signed-out handler (`onSignedOut`), which takes the app to
+ * Login, and still rejects. Other 401 codes (a wrong passcode) are answers.
  */
 
 import type {
+  About,
   Alarm,
+  BackupEntry,
   Bootstrap,
+  Channel,
+  CleanupCounts,
   Board,
   Sector,
   FieldDef,
@@ -41,10 +50,22 @@ export class ApiError extends Error {
     /** The server's explanation, when it sends one. */
     public detail?: string,
     /** With `invalid`: what was wrong, and where. */
-    public issues: ApiIssue[] = []
+    public issues: ApiIssue[] = [],
+    /** With `rate_limited`: how long until a try is checked again. */
+    public retryAfterMs?: number
   ) {
     super(`API Error ${status}: ${code}`);
   }
+}
+
+/** The session check's code: the session is over and the app has to sign in again. */
+export const UNAUTHORIZED = 'unauthorized';
+
+let signedOutHandler: (() => void) | null = null;
+
+/** Who hears of a 401 `unauthorized` (the app, which shows Login); null to stop. */
+export function onSignedOut(handler: (() => void) | null): void {
+  signedOutHandler = handler;
 }
 
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
@@ -53,18 +74,38 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: 'unknown' }));
     const issues = Array.isArray(body.issues) ? body.issues : [];
-    throw new ApiError(response.status, body.error || 'unknown', body.current, body.message, issues);
+    const code = body.error || 'unknown';
+    if (response.status === 401 && code === UNAUTHORIZED) signedOutHandler?.();
+    const wait = typeof body.retryAfterMs === 'number' ? body.retryAfterMs : undefined;
+    throw new ApiError(response.status, code, body.current, body.message, issues, wait);
   }
 
   return response.json();
 }
 
-function send<T>(method: 'POST' | 'PATCH' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
+function send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body: unknown = {}): Promise<T> {
   return fetchJson<T>(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: typeof body === 'string' ? body : JSON.stringify(body),
   });
+}
+
+/** The ntfy channel as the API shows it: the token is never sent back, only whether there is one. */
+export type NtfyChannel = Omit<Channel, 'config'> & { config: Channel['config'] & { hasToken: boolean } };
+
+/** What PUT /api/channels/ntfy takes: a token left out (or "••••") keeps the stored one, null or "" clears it. */
+export interface NtfyPut {
+  enabled: boolean;
+  version?: number;
+  config: { server: string; topic: string; token?: string | null; priorityMap: [number, number, number, number] };
+}
+
+/** How a restore went: the safety backup taken first, and whether this tab has to sign in again. */
+export interface RestoreResult {
+  ok: boolean;
+  safetyBackup: string;
+  reauth: boolean;
 }
 
 const enc = encodeURIComponent;
@@ -132,6 +173,8 @@ export const api = {
     duplicate: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/duplicate`),
     trash: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/trash`),
     restore: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/restore`),
+    /** Delete forever: only a task in the trash (else 400 `not_trashed`). */
+    destroy: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/tasks/${enc(id)}`),
     timerStart: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/timer-start`),
     timerStop: (id: string): Promise<Task> => send('POST', `/api/tasks/${enc(id)}/timer-stop`),
     addAlarm: (id: string, draft: AlarmInput): Promise<Alarm> => send('POST', `/api/tasks/${enc(id)}/alarms`, draft),
@@ -168,5 +211,55 @@ export const api = {
 
   demo: {
     load: (): Promise<{ ok: boolean }> => send('POST', '/api/demo'),
+  },
+
+  auth: {
+    /** Never refused: whether a passcode is set, and whether this browser is signed in. */
+    status: (): Promise<{ required: boolean; authenticated: boolean }> => fetchJson('/api/auth/status'),
+    /** 401 `invalid_passcode` when wrong; 429 `rate_limited` (with retryAfterMs) after too many. */
+    login: (passcode: string): Promise<{ ok: boolean }> => send('POST', '/api/auth/login', { passcode }),
+  },
+
+  security: {
+    /**
+     * Set (`current` left out when there is none), change, or remove (`next: null`) the passcode.
+     * 401 `current_required` or `invalid_current` when the current one is missing or wrong.
+     */
+    passcode: (body: { current?: string; next: string | null }): Promise<{ ok: boolean }> =>
+      send('POST', '/api/security/passcode', body),
+    /** Ends every session, this one too. */
+    signOutAll: (): Promise<{ ok: boolean }> => send('POST', '/api/security/signout-all'),
+  },
+
+  backups: {
+    /** Newest first. */
+    list: (): Promise<BackupEntry[]> => fetchJson('/api/backups'),
+    /** Back up now (with secrets when Settings says so). */
+    create: (): Promise<BackupEntry> => send('POST', '/api/backups'),
+    remove: (name: string): Promise<{ ok: boolean }> => send('DELETE', `/api/backups/${enc(name)}`),
+    /** Where the browser downloads it from. */
+    downloadUrl: (name: string): string => `/api/backups/${enc(name)}`,
+    /** Restore one in the list (replaces all data; a safety backup is taken first). */
+    restore: (by: { name: string }): Promise<RestoreResult> => send('POST', '/api/backups/restore', by),
+    /** Restore an uploaded file, sent as it is (it must be a backup's JSON). */
+    restoreFile: (text: string): Promise<RestoreResult> => send('POST', '/api/backups/restore', text),
+  },
+
+  cleanup: {
+    /** `dryRun`: only count what the rules would move and delete. */
+    run: (dryRun: boolean): Promise<CleanupCounts> => send('POST', '/api/cleanup', { dryRun }),
+  },
+
+  channels: {
+    ntfy: {
+      get: (): Promise<NtfyChannel> => fetchJson('/api/channels/ntfy'),
+      put: (body: NtfyPut): Promise<NtfyChannel> => send('PUT', '/api/channels/ntfy', body),
+      /** Sends a test through the saved config; ntfy's own refusal comes back as `{ ok: false, error }`. */
+      test: (): Promise<{ ok: true } | { ok: false; error: string }> => send('POST', '/api/channels/ntfy/test'),
+    },
+  },
+
+  about: {
+    get: (): Promise<About> => fetchJson('/api/about'),
   },
 };

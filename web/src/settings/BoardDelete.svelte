@@ -122,12 +122,12 @@
 <style>
   h2 {
     margin: 0 0 16px;
-    font: 400 24px/32px var(--font-ui);
+    font: 400 calc(24px * var(--text-scale))/calc(32px * var(--text-scale)) var(--font-ui);
   }
 
   p {
     margin: 0;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -143,7 +143,7 @@
     align-items: center;
     gap: 12px;
     min-height: 44px;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
     cursor: pointer;
   }

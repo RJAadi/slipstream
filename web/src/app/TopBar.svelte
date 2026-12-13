@@ -62,7 +62,7 @@
     </span>
     {#if waiting}<span class="badge" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>{/if}
   </IconButton>
-  <IconButton icon="palette" ariaLabel="Themes" />
+  <IconButton icon="palette" ariaLabel="Themes" onclick={() => router.navigate({ name: 'settings', section: 'appearance' })} />
   <IconButton
     bind:el={settingsEl}
     icon="settings"
@@ -100,7 +100,7 @@
   }
 
   .brand-name {
-    font: 500 22px/28px var(--font-ui);
+    font: 500 calc(22px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
     white-space: nowrap;
   }
 
@@ -134,7 +134,7 @@
     background: var(--over-bg);
     color: var(--over-fg);
     box-shadow: 0 0 0 2px var(--page);
-    font: 600 11px/18px var(--font-ui);
+    font: 600 calc(11px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     text-align: center;
   }

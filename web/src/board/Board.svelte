@@ -21,6 +21,7 @@
   import TaskStrip from './TaskStrip.svelte';
   import type { StripContext } from './context.ts';
   import { boardSummary, type ClockOpts } from './when.ts';
+  import { isOnlyMain } from '../settings/mainBoard.ts';
 
   interface Props {
     board: Board;
@@ -199,7 +200,7 @@
   data-board-id={board.id}
   aria-labelledby="bh-{board.id}"
 >
-  <BoardHeader {board} {summary} {now} {clock} {reduced} onsort={sort} onplacement={place} {ontuck} />
+  <BoardHeader {board} {summary} {now} {clock} {reduced} onlyMain={isOnlyMain(board, app.boards)} onsort={sort} onplacement={place} {ontuck} />
 
   <div class="board-scroll">
     <div
@@ -374,7 +375,7 @@
     gap: 8px;
     padding: 18px 12px;
     color: var(--md-sys-color-on-surface-3);
-    font: 400 13px/18px var(--font-ui);
+    font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     text-align: center;
   }
 
@@ -386,7 +387,7 @@
     padding: 1px 6px;
     border-radius: var(--shape-xs);
     background: var(--md-sys-color-surface-container);
-    font: 500 11px/16px var(--font-ui);
+    font: 500 calc(11px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
   }
 
   .empty-note b {
@@ -403,7 +404,7 @@
     border-radius: var(--shape-full);
     background: transparent;
     color: var(--md-sys-color-primary);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     transition: border-radius var(--dur-short4) var(--ease-standard);
   }
 
@@ -433,7 +434,7 @@
     border: 0;
     border-radius: var(--shape-full);
     box-shadow: var(--elev-3);
-    font: 600 12px/16px var(--font-ui);
+    font: 600 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     transform: translateX(-50%);

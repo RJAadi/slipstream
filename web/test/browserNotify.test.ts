@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  browserNotifyOn,
   canNotify,
+  NOTIFY_BLOCKED,
+  NOTIFY_NO_API,
   NOTIFY_UNAVAILABLE,
+  notifyStatus,
   notifyUnavailableReason,
   requestNotifyPermission,
+  setBrowserNotifyOn,
   showTestNotification,
   systemNotify,
 } from '../src/notify/browser.ts';
@@ -40,9 +45,14 @@ beforeEach(() => {
   FakeNotification.requestPermission.mockClear();
   vi.stubGlobal('Notification', FakeNotification);
   setSecure(true);
+  // Turned on in this browser (Settings → Notifications)
+  setBrowserNotifyOn(true);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
 
 describe('browser notifications', () => {
   it('can’t show outside a secure context, and Settings says why', async () => {
@@ -95,5 +105,40 @@ describe('browser notifications', () => {
       }
     );
     expect(systemNotify('Call the bank', { body: 'x', tag: 'n1' })).toBeNull();
+  });
+
+  it('is turned on per browser, in this browser’s storage, and off until it is', () => {
+    localStorage.clear();
+    expect(browserNotifyOn()).toBe(false);
+    expect(canNotify()).toBe(false);
+    expect(systemNotify('Call the bank', { body: 'x', tag: 'n1' })).toBeNull();
+    // The test still goes up: it is how you see notifications work before turning them on
+    expect(showTestNotification()).toBe(true);
+
+    setBrowserNotifyOn(true);
+    expect(JSON.parse(localStorage.getItem('slipstream:prefs')!).browserNotifications).toBe(true);
+    expect(canNotify()).toBe(true);
+    setBrowserNotifyOn(false);
+    expect(canNotify()).toBe(false);
+  });
+
+  it('says why it can’t work, in plain words: no secure context, or no Notification API; and how to re-allow a block', () => {
+    expect(notifyStatus()).toEqual({ state: 'granted', words: 'Allowed in this browser' });
+    FakeNotification.permission = 'default';
+    expect(notifyStatus()).toEqual({ state: 'default', words: 'Not asked yet: turning them on asks the browser' });
+    FakeNotification.permission = 'denied';
+    expect(notifyStatus()).toEqual({ state: 'denied', words: NOTIFY_BLOCKED });
+    expect(NOTIFY_BLOCKED).toBe('Blocked for this site. To allow them, open the site settings beside the address bar, set Notifications to Allow, then reload.');
+
+    setSecure(false);
+    expect(notifyStatus()).toEqual({ state: 'insecure', words: NOTIFY_UNAVAILABLE });
+
+    setSecure(true);
+    vi.stubGlobal('Notification', undefined);
+    expect(notifyStatus()).toEqual({ state: 'unsupported', words: NOTIFY_NO_API });
+    expect(NOTIFY_NO_API).toBe('This browser can’t show notifications — use ntfy instead');
+    expect(notifyUnavailableReason()).toBe(NOTIFY_NO_API);
+    expect(canNotify()).toBe(false);
+    expect(showTestNotification()).toBe(false);
   });
 });

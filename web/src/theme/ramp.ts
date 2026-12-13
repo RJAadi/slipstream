@@ -142,23 +142,59 @@ export function rampFromKey(keyHex: string): Record<number, string> {
   }
 
   // Steps above 80: interpolate from keyL to 0.98
+  const fractions = [0.15, 0.30, 0.45, 0.60, 0.75, 0.85, 0.93];
   for (let i = 0; i < highSteps.length; i++) {
-    const step = highSteps[i];
-    const fractions = [0.15, 0.30, 0.45, 0.60, 0.75, 0.85, 0.93];
-    lightnesses[step] = keyL + (0.98 - keyL) * fractions[i];
+    lightnesses[highSteps[i]] = keyL + (0.98 - keyL) * fractions[i];
+  }
+
+  // Chroma decreases slightly toward light end
+  const chroma = (step: number) => keyC * (step > 80 ? 1 - ((step - 80) / 160) * 0.3 : 1);
+
+  // Dark mode's primary is step 100: text on the dark card and under step 10's text. Where the key
+  // is too dark for that to read at AA, step 100 is lifted just enough, and 90 and 110–150 are spaced
+  // again around it, so the steps stay in order.
+  const floor = darkPrimaryFloor(lightnesses[100], chroma(100), keyH, oklchToHex(lightnesses[10], chroma(10), keyH));
+  if (floor > lightnesses[100]) {
+    lightnesses[100] = floor;
+    lightnesses[90] = (keyL + floor) / 2;
+    for (let i = 2; i < highSteps.length; i++) {
+      lightnesses[highSteps[i]] = floor + (0.98 - floor) * ((fractions[i] - fractions[1]) / (1 - fractions[1]));
+    }
   }
 
   const ramp: Record<number, string> = {};
   const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160];
 
   for (const step of steps) {
-    const L = lightnesses[step];
-    // Chroma decreases slightly toward light end
-    const chromaFactor = step > 80 ? 1 - (step - 80) / 160 * 0.3 : 1;
-    ramp[step] = oklchToHex(L, keyC * chromaFactor, keyH);
+    ramp[step] = oklchToHex(lightnesses[step], chroma(step), keyH);
   }
 
   return ramp;
+}
+
+/** A little over AA, so rounding to hex never takes a pair under 4.5:1. */
+const AA_WITH_MARGIN = 4.55;
+
+/**
+ * The lightness, at least `from`, at which a dark-mode primary of this chroma
+ * and hue reads at AA on the dark card (`--card-bg`: 8% of it over #262626)
+ * and under `onPrimary`: `from` itself when it already does, else the least
+ * lightness that does, found by halving.
+ */
+function darkPrimaryFloor(from: number, chroma: number, hue: number, onPrimary: string): number {
+  const reads = (L: number) => {
+    const hex = oklchToHex(L, chroma, hue);
+    return contrast(hex, mixHex(hex, 0.08, '#262626')) >= AA_WITH_MARGIN && contrast(onPrimary, hex) >= AA_WITH_MARGIN;
+  };
+  if (reads(from)) return from;
+  let lo = from;
+  let hi = 0.95;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (reads(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
 }
 
 /**
@@ -183,4 +219,12 @@ export function contrast(hexA: string, hexB: string): number {
   const darker = Math.min(l1, l2);
 
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** `color-mix(in srgb, a share, b)` as a hex colour (share 0–1 of `a`). */
+export function mixHex(a: string, share: number, b: string): string {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  const at = (x: number, y: number) => x * share + y * (1 - share);
+  return rgbToHex(at(ar, br), at(ag, bg), at(ab, bb));
 }

@@ -92,11 +92,11 @@
 
 <style>
   .bad {
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     overflow-wrap: anywhere;
   }
 
   .link-input {
-    font: 500 14px/24px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
   }
 </style>

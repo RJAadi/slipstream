@@ -9,6 +9,7 @@
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
   import BoardSub from './BoardSub.svelte';
   import { SORT_LABELS } from './sort.ts';
+  import { LAST_MAIN } from '../settings/mainBoard.ts';
   import type { BoardSummary, ClockOpts } from './when.ts';
 
   interface Props {
@@ -17,13 +18,15 @@
     now: number;
     clock: ClockOpts;
     reduced: boolean;
+    /** The only board on main: it can't go to standby (the menu says why). */
+    onlyMain: boolean;
     onsort: (mode: SortMode) => void;
     onplacement: (placement: Board['placement']) => void;
     /** An open standby board: tuck it away. */
     ontuck?: () => void;
   }
 
-  let { board, summary, now, clock, reduced, onsort, onplacement, ontuck }: Props = $props();
+  let { board, summary, now, clock, reduced, onlyMain, onsort, onplacement, ontuck }: Props = $props();
 
   const SORT_ORDER: SortMode[] = ['eta', 'priority', 'blend', 'manual'];
 
@@ -54,9 +57,18 @@
   ]);
 
   const boardEntries = $derived<MenuEntry[]>([
-    board.placement === 'main'
-      ? { kind: 'item', label: 'Move to standby', icon: 'keyboard_arrow_down', onselect: () => onplacement('standby') }
-      : { kind: 'item', label: 'Show on main', icon: 'keyboard_arrow_up', onselect: () => onplacement('main') },
+    ...(board.placement === 'main'
+      ? [
+          {
+            kind: 'item',
+            label: 'Move to standby',
+            icon: 'keyboard_arrow_down',
+            disabled: onlyMain,
+            onselect: () => onplacement('standby'),
+          } satisfies MenuEntry,
+          ...(onlyMain ? [{ kind: 'note', text: LAST_MAIN } satisfies MenuEntry] : []),
+        ]
+      : [{ kind: 'item', label: 'Show on main', icon: 'keyboard_arrow_up', onselect: () => onplacement('main') } satisfies MenuEntry]),
     ...(ontuck ? [{ kind: 'item', label: 'Tuck away', icon: 'keyboard_arrow_down', onselect: ontuck } satisfies MenuEntry] : []),
     { kind: 'separator' },
     {
@@ -168,12 +180,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 500 22px/28px var(--font-ui);
+    font: 500 calc(22px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
   }
 
   /* Open standby boards sit lower and smaller than the main ones */
   .board-head.is-standby .bh-name {
-    font-size: 20px;
+    font-size: calc(20px * var(--text-scale));
     line-height: 26px;
   }
 
@@ -187,7 +199,7 @@
     border-radius: var(--shape-full);
     background: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-primary-container);
-    font: 600 11px/18px var(--font-ui);
+    font: 600 calc(11px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     letter-spacing: 0.06em;
   }
 
@@ -203,7 +215,7 @@
     border-radius: var(--shape-sm);
     background-color: transparent;
     color: var(--md-sys-color-on-surface-variant);
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     white-space: nowrap;
   }
 

@@ -361,18 +361,18 @@
   }
 
   .val {
-    font: 600 16px/24px var(--font-ui);
+    font: 600 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
   .unit {
     flex: none;
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     color: var(--sc-ink);
   }
 
   .long {
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .check {
@@ -386,7 +386,7 @@
     border: 0;
     border-radius: var(--shape-sm);
     background-color: transparent;
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
     --sl-c: var(--sc-ink);
   }

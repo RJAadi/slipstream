@@ -172,14 +172,14 @@
   }
 
   .x-eta {
-    font: 600 36px/42px var(--font-ui);
+    font: 600 calc(36px * var(--text-scale))/calc(42px * var(--text-scale)) var(--font-ui);
     font-variation-settings: var(--rond);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
   .x-eta-sub {
-    font: 400 13px/18px var(--font-ui);
+    font: 400 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--sc-ink);
   }

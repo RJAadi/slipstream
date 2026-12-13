@@ -100,14 +100,14 @@
     border: 0;
     outline: 0;
     background: transparent;
-    font: 600 20px/28px var(--font-ui);
+    font: 600 calc(20px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     color: var(--md-sys-color-on-surface);
     text-align: right;
   }
 
   .dur-field span {
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -124,7 +124,7 @@
     border-radius: var(--shape-sm);
     box-shadow: inset 0 0 0 1px var(--md-sys-color-outline);
     background-color: transparent;
-    font: 500 13px/18px var(--font-ui);
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

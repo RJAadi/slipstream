@@ -27,6 +27,11 @@ const ERRORS: Record<string, string> = {
   invalid_move_target: 'Pick another board for its tasks',
   builtin_field: 'Built-in fields can’t be deleted. Turn it off to hide it.',
   invalid_order: 'Couldn’t save the new order',
+  invalid_backup: 'That isn’t a Slipstream backup, or it is damaged. Nothing was changed.',
+  newer_backup: 'That backup comes from a newer Slipstream. Update Slipstream to restore it.',
+  safety_backup_failed: 'Couldn’t take the safety backup, so nothing was restored',
+  invalid_name: 'That isn’t a backup’s name',
+  not_trashed: 'Only a task in the trash can be deleted forever',
 };
 
 const NOT_FOUND: Record<string, string> = {
@@ -35,6 +40,7 @@ const NOT_FOUND: Record<string, string> = {
   Template: 'That template no longer exists',
   Sector: 'That sector no longer exists',
   Field: 'That field no longer exists',
+  Backup: 'That backup no longer exists',
 };
 
 export function errorWords(error: unknown, fallback = 'Couldn’t save that change'): string {

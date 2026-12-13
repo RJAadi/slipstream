@@ -5,11 +5,14 @@
   import { TimeStore } from '../lib/time.svelte.ts';
   import { connectEvents } from '../lib/sse.ts';
   import { api } from '../lib/api.ts';
+  import { session } from '../lib/session.svelte.ts';
   import { taskActions } from '../lib/actions.ts';
   import { installShortcuts, keepFocus } from '../lib/keyboard.ts';
-  import { applyTheme } from '../theme/apply.ts';
+  import { followAppearance } from '../theme/live.svelte.ts';
   import { reducedMotion } from '../motion/tokens.ts';
   import TopBar from './TopBar.svelte';
+  import Login from './Login.svelte';
+  import ExposedBanner from './ExposedBanner.svelte';
   import ShortcutSheet from './ShortcutSheet.svelte';
   import BoardsArea from '../board/BoardsArea.svelte';
   import Standby from '../standby/Standby.svelte';
@@ -23,7 +26,8 @@
   import { taskKey } from '../menu/taskMenu.ts';
   import Snackbar from '../ui/Snackbar.svelte';
   import ConfirmHost from '../ui/ConfirmHost.svelte';
-  import { openTask } from '../card/open.svelte.ts';
+  import { confirms } from '../ui/confirm.svelte.ts';
+  import { cardRequests, openTask } from '../card/open.svelte.ts';
   import { createNotifier, type Notifier } from '../notify/notifier.ts';
   import { electLeader, systemNotify, type LeaderElection } from '../notify/browser.ts';
   import { armChime, playChime } from '../notify/chime.ts';
@@ -37,6 +41,8 @@
     timeStore: TimeStore;
     disconnectSSE: (() => void) | null;
     notifier: Notifier;
+    /** Stops the page following the appearance settings. */
+    stopAppearance: () => void;
   }
 
   let ctx = $state<AppContext | null>(null);
@@ -46,21 +52,38 @@
   let disarmChime: (() => void) | null = null;
 
   onMount(async () => {
-    election = electLeader('slipstream-notify');
     disarmChime = armChime();
 
-    // Bootstrap
-    const bootstrap = await api.bootstrap.get();
+    // With a passcode set and no session here, Login first (asked of the one route that never refuses)
+    const status = await api.auth.status().catch(() => null);
+    if (status?.required && !status.authenticated) session.end('');
+    else await boot();
+  });
+
+  /** Load everything and go live: the board, its events, the theme. */
+  async function boot() {
+    let bootstrap;
+    try {
+      bootstrap = await api.bootstrap.get();
+    } catch (error) {
+      // A 401 has already put up Login; anything else is a failure to load
+      if (session.signedOut) return;
+      throw error;
+    }
+    if (session.signedOut) return;
     const appState = new AppState(bootstrap);
     const timeStore = new TimeStore(appState.clockOffset);
+    session.unsaved = () => appState.hasUnsaved();
 
-    // Apply theme
-    applyTheme(appState.settings.theme, appState.settings.display);
+    // The theme and text scale, from here on as the settings change (in any tab)
+    const stopAppearance = followAppearance(appState);
 
+    // One election for the page's life, through sign-outs and back
+    const leader = (election ??= electLeader('slipstream-notify'));
     const notifier = createNotifier({
       app: appState,
       now: () => timeStore.now,
-      election,
+      election: leader,
       visible: () => document.visibilityState === 'visible',
       chime: playChime,
       systemNotify,
@@ -76,11 +99,38 @@
       () => {
         // Re-bootstrap on reconnect
         void rebootstrap(appState, notifier);
-      }
+      },
+      // The stream can't say why it was refused: ask whether this browser is still signed in
+      () => void session.check()
     );
 
-    ctx = { appState, timeStore, disconnectSSE, notifier };
+    ctx = { appState, timeStore, disconnectSSE, notifier, stopAppearance };
+  }
+
+  /** Leave the board for Login: stop its stream, timers and theme follow; drop what was open and unsaved. */
+  function teardown(old: AppContext) {
+    old.disconnectSSE?.();
+    old.timeStore.stop();
+    old.stopAppearance();
+    session.unsaved = () => false;
+    confirms.current?.answer(false);
+    quickAdd.closed();
+    cardRequests.create = null;
+    taskMenus.close();
+  }
+
+  $effect(() => {
+    if (session.signedOut && ctx) {
+      const old = ctx;
+      ctx = null;
+      teardown(old);
+    }
   });
+
+  function signedIn() {
+    session.begin();
+    void boot();
+  }
 
   // The tab's title and favicon carry the count of notifications waiting
   $effect(() => {
@@ -89,9 +139,15 @@
 
   /** A fresh bootstrap after a reconnect or a `reset` event; what went off meanwhile is said once. */
   async function rebootstrap(appState: AppState, notifier: Notifier) {
-    const bootstrap = await api.bootstrap.get();
+    let bootstrap;
+    try {
+      bootstrap = await api.bootstrap.get();
+    } catch {
+      // Signed out (Login is up) or unreachable (the stream tries again)
+      return;
+    }
+    if (session.signedOut) return;
     const missed = appState.reload(bootstrap);
-    applyTheme(appState.settings.theme, appState.settings.display);
     notifier.announceMissed(missed);
   }
 
@@ -162,17 +218,19 @@
   });
 
   onDestroy(() => {
-    if (ctx?.disconnectSSE) ctx.disconnectSSE();
-    if (ctx?.timeStore) ctx.timeStore.stop();
+    if (ctx) teardown(ctx);
     election?.close();
     disarmChime?.();
   });
 </script>
 
-{#if ctx}
+{#if session.signedOut}
+  <Login note={session.note || null} onsignedin={signedIn} />
+{:else if ctx}
   {@const app = ctx.appState}
   {@const time = ctx.timeStore}
   {@const actions = taskActions(app, { now: () => time.now })}
+  {#if app.auth.exposedWithoutPasscode}<ExposedBanner />{/if}
   <TopBar state={app} {time} notifier={ctx.notifier} {actions} onopen={(id) => void openTask(app, id)} {reduced} bind:settingsEl={settingsButton} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
@@ -220,7 +278,7 @@
     display: grid;
     place-items: center;
     height: 100%;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 </style>

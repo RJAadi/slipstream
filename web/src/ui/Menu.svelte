@@ -401,18 +401,18 @@
     display: flex;
     flex-direction: column;
     padding: 8px 12px;
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
   }
 
   .mh-sub {
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
   .mh.is-cap {
     padding: 8px 12px 4px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -428,7 +428,7 @@
     background-color: transparent;
     text-align: left;
     color: var(--md-sys-color-on-surface);
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .mi-i {
@@ -448,7 +448,7 @@
 
   .mi-k {
     min-width: 16px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
     text-align: right;
   }
@@ -482,7 +482,7 @@
   .menu-note {
     max-width: 300px;
     padding: 2px 12px 6px;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 

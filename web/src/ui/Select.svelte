@@ -53,7 +53,7 @@
     border: 1px solid var(--md-sys-color-outline-strong);
     border-radius: var(--shape-xs);
     background: transparent;
-    font: 400 16px/24px var(--font-ui);
+    font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
     outline: 0;
     appearance: none;
@@ -82,7 +82,7 @@
     padding: 0 4px;
     overflow: hidden;
     background: var(--tf-bg, var(--card-bg));
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -107,7 +107,7 @@
 
   .sel-note {
     padding: 4px 16px 0;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 

@@ -235,7 +235,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 500 15px/20px var(--font-ui);
+    font: 500 calc(15px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   .t-pin {
@@ -263,7 +263,7 @@
     height: 22px;
     padding: 0 9px 0 6px;
     border-radius: var(--shape-full);
-    font: 600 12px/16px var(--font-ui);
+    font: 600 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     white-space: nowrap;
   }
 
@@ -304,7 +304,7 @@
     border-radius: var(--shape-sm);
     background: var(--sc-cc, var(--md-sys-color-surface-lowest));
     color: var(--sc-ink, var(--md-sys-color-on-surface-variant));
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     text-decoration: none;

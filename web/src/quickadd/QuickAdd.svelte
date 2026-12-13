@@ -371,7 +371,7 @@
     border-radius: var(--shape-lg);
     background: var(--md-sys-color-surface-container);
     outline: 0;
-    font: 500 22px/28px var(--font-ui);
+    font: 500 calc(22px * var(--text-scale))/calc(28px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -387,7 +387,7 @@
     position: absolute;
     top: 8px;
     left: 16px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-primary);
     pointer-events: none;
   }
@@ -405,7 +405,7 @@
   kbd {
     padding: 0 5px;
     border-radius: var(--shape-xs);
-    font: 600 11px/16px var(--font-ui);
+    font: 600 calc(11px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 
@@ -439,7 +439,7 @@
     border-radius: var(--shape-sm);
     background: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -486,7 +486,7 @@
   .qa-keys {
     flex: none;
     margin-left: auto;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
     white-space: nowrap;
   }
@@ -508,7 +508,7 @@
   .qa-cap {
     flex: none;
     margin-right: 4px;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
@@ -525,7 +525,7 @@
     box-shadow: inset 0 0 0 1px var(--md-sys-color-outline-variant);
     background-color: transparent;
     color: var(--md-sys-color-on-surface-variant);
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     white-space: nowrap;
   }
 

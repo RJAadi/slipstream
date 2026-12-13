@@ -15,7 +15,8 @@
   import { gridMove } from './grid.ts';
 
   interface Props {
-    value: FluentColorKey;
+    /** The colour picked, or null when none of the 49 is (a custom theme's typed key). */
+    value: FluentColorKey | null;
     onchange: (key: FluentColorKey) => void;
     /** What the colour is for, such as "Colour" or "Colour of Booked". */
     label?: string;
@@ -29,12 +30,13 @@
   let grid = $state<HTMLDivElement>();
   let open = $state(false);
   let focusIndex = $state(0);
-  const shown = $derived(FLUENT_COLOR_KEYS[focusIndex] ?? value);
+  const shown = $derived(FLUENT_COLOR_KEYS[focusIndex] ?? value ?? FLUENT_COLOR_KEYS[0]);
+  const name = $derived(value ? colourName(value) : 'None picked');
 
   const cells = () => Array.from(grid?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []);
 
   async function show() {
-    focusIndex = Math.max(0, FLUENT_COLOR_KEYS.indexOf(value));
+    focusIndex = value ? Math.max(0, FLUENT_COLOR_KEYS.indexOf(value)) : 0;
     open = true;
     await tick();
     cells()[focusIndex]?.focus({ preventScroll: true });
@@ -72,13 +74,13 @@
   class:compact
   aria-haspopup="dialog"
   aria-expanded={open}
-  aria-label="{label}: {colourName(value)}"
-  title={compact ? colourName(value) : undefined}
+  aria-label="{label}: {name}"
+  title={compact ? name : undefined}
   onclick={() => (open ? close() : void show())}
 >
-  <span class="sp-disc" data-sc={value}></span>
+  <span class="sp-disc" class:none={!value} data-sc={value ?? undefined}></span>
   {#if !compact}
-    <span class="sp-name">{colourName(value)}</span>
+    <span class="sp-name">{name}</span>
     <Icon name="keyboard_arrow_down" size={20} />
   {/if}
 </button>
@@ -120,7 +122,7 @@
     border: 1px solid var(--md-sys-color-outline-strong);
     border-radius: var(--shape-full);
     background-color: transparent;
-    font: 500 14px/20px var(--font-ui);
+    font: 500 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface);
   }
 
@@ -136,6 +138,11 @@
     height: 28px;
     border-radius: 50%;
     background: var(--sc);
+  }
+
+  .sp-disc.none {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px var(--md-sys-color-outline);
   }
 
   .sp-name {
@@ -176,7 +183,7 @@
     align-items: center;
     gap: 8px;
     margin: 0;
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
   }
 

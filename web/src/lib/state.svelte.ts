@@ -20,6 +20,7 @@ import type {
 import { displayAttention, effective, partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
 import { plainText, richParts, type Rich, type RichPart } from './rich.ts';
+import { mergeSettings, type SettingsChange } from './settings.ts';
 
 /** How long a snackbar stays up (not counting while it is pointed at or has focus). */
 export const SNACK_MS = 4200;
@@ -121,6 +122,8 @@ export class AppState {
   channels = $state<Channel[]>([]);
   notifications = $state<Notification[]>([]);
   settings = $state<Settings>({} as Settings);
+  /** Whether a passcode is set, and whether the server is reachable from other devices without one. */
+  auth = $state<Bootstrap['auth']>({ required: false, exposedWithoutPasscode: false });
 
   // Maps for fast lookup
   tasksById = $derived(new Map(this.tasks.map((t) => [t.id, t])));
@@ -422,6 +425,54 @@ export class AppState {
   }
 
 
+  /** The settings changes the server hasn't answered yet, sent one at a time, on its last copy. */
+  private settingsQueue: { change: SettingsChange; done: (ok: boolean) => void; fail: (error: unknown) => void }[] = [];
+  private settingsBase: Settings | null = null;
+
+  /** The server's last copy with the waiting changes on top, on screen. */
+  private showSettings(): void {
+    if (!this.settingsBase) return;
+    this.settings = this.settingsQueue.reduce((shown, { change }) => mergeSettings(shown, change), this.settingsBase);
+  }
+
+  /**
+   * A change to the settings (Settings saves as you go): shown at once, then
+   * sent as a PATCH, one at a time, so they land in the order made. A pushed
+   * copy meanwhile becomes the base and the waiting changes stay on top.
+   * Resolves true once saved; a refusal takes the change back off and rejects.
+   */
+  patchSettings(change: SettingsChange): Promise<boolean> {
+    if (!this.settingsQueue.length) this.settingsBase = $state.snapshot(this.settings) as Settings;
+    const done = new Promise<boolean>((resolve, reject) => {
+      this.settingsQueue.push({ change, done: resolve, fail: reject });
+    });
+    this.showSettings();
+    if (this.settingsQueue.length === 1) void this.sendSettings();
+    return done;
+  }
+
+  private async sendSettings(): Promise<void> {
+    while (this.settingsQueue.length) {
+      const { change, done, fail } = this.settingsQueue[0];
+      let failure: unknown = null;
+      try {
+        this.settingsBase = await api.settings.patch(change);
+      } catch (error) {
+        failure = error ?? new Error('Request failed');
+      }
+      this.settingsQueue.shift();
+      this.showSettings();
+      if (failure) fail(failure);
+      else done(true);
+    }
+    this.settingsBase = null;
+  }
+
+  /** Whether any change is still on its way to the server (a task, a Settings row or the settings). */
+  hasUnsaved(): boolean {
+    return this.pending.size > 0 || this.catalogPending.size > 0 || this.settingsQueue.length > 0;
+  }
+
   /** Take in a bootstrap; returns its unacknowledged notifications this tab never had. */
   private loadBootstrap(data: Bootstrap): Notification[] {
     const unknown = data.notifications.filter((n) => !n.acknowledgedAt && !this.knownNotifications.has(n.id));
@@ -439,7 +490,13 @@ export class AppState {
     this.templates = data.templates;
     this.channels = data.channels;
     this.notifications = data.notifications;
-    this.settings = data.settings;
+    if (this.settingsQueue.length) {
+      this.settingsBase = data.settings;
+      this.showSettings();
+    } else {
+      this.settings = data.settings;
+    }
+    this.auth = data.auth;
 
     this.needsBootstrap = false;
     return unknown;
@@ -455,7 +512,13 @@ export class AppState {
     }
 
     if (event.type === 'settings') {
-      this.settings = event.data;
+      if (this.settingsQueue.length) {
+        // Changes are on their way: the pushed copy becomes their base, they stay on top
+        this.settingsBase = event.data;
+        this.showSettings();
+      } else {
+        this.settings = event.data;
+      }
       return;
     }
 

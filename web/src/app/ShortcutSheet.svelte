@@ -55,7 +55,7 @@
 <style>
   h2 {
     margin: 0 0 16px;
-    font: 400 24px/32px var(--font-ui);
+    font: 400 calc(24px * var(--text-scale))/calc(32px * var(--text-scale)) var(--font-ui);
   }
 
   dl {
@@ -80,7 +80,7 @@
 
   dd {
     margin: 0;
-    font: 400 14px/20px var(--font-ui);
+    font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   }
 
   kbd {
@@ -92,18 +92,18 @@
     border-radius: var(--shape-sm);
     background: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface-variant);
-    font: 500 12px/16px var(--font-ui);
+    font: 500 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     font-variant-numeric: tabular-nums;
   }
 
   .join {
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
   .note {
     margin: 16px 0 0;
-    font: 400 12px/16px var(--font-ui);
+    font: 400 calc(12px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
   }
 
