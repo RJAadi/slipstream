@@ -16,6 +16,7 @@ import * as notificationsRepo from '../../repo/notifications.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import { redactChannel } from '../../notify/ntfy.ts';
+import { isLoopbackBind } from '../hostCheck.ts';
 
 export function register(app: FastifyInstance, deps: RouteDeps): void {
   app.get('/api/bootstrap', async () => {
@@ -40,9 +41,8 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
     const passcodeHash = secretsRepo.get(db, 'passcode_hash');
     const required = passcodeHash !== null;
 
-    // Check if exposed without passcode (host is not loopback and no passcode)
-    const isLoopback = config.host === '127.0.0.1' || config.host === '::1' || config.host === 'localhost';
-    const exposedWithoutPasscode = !isLoopback && !required;
+    // Exposed without passcode: listening beyond this machine with no passcode
+    const exposedWithoutPasscode = !isLoopbackBind(config.host) && !required;
 
     const bootstrap: Bootstrap = {
       serverTime: new Date(clock.now()).toISOString(),

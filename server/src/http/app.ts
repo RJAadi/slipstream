@@ -20,6 +20,7 @@ import * as settingsRepo from '../repo/settings.ts';
 import { validateSession } from './routes/auth.ts';
 import { createEventStreamRegistry, type EventStreamRegistry } from './eventStreamRegistry.ts';
 import { SESSION_COOKIE_NAME } from '../security/session.ts';
+import { hostCheck } from './hostCheck.ts';
 
 // Route modules
 import * as bootstrapRoute from './routes/bootstrap.ts';
@@ -121,6 +122,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       defaultParser(request, body as string, done);
     }
   });
+
+  // Host check (DNS rebinding), before anything else runs: every route, the page and the 404s
+  const allowHost = hostCheck(deps.config);
+  if (allowHost) {
+    app.addHook('onRequest', async (request, reply) => {
+      if (!allowHost(request.headers.host)) {
+        return reply.status(403).send({ error: 'invalid_host', message: 'This server does not answer to that host name' });
+      }
+    });
+  }
 
   // Add hooks after cookie plugin is ready
   app.after(() => {

@@ -452,9 +452,10 @@ describe('auth', () => {
   it('› absolute-form URL → 401', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
+    // The host is one the Host check answers, so the session check is what refuses it
     const response = await app.inject({
       method: 'GET',
-      url: 'http://x/api/bootstrap',
+      url: 'http://localhost/api/bootstrap',
     });
     expect(response.statusCode).toBe(401);
   });

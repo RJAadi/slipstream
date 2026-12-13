@@ -5,6 +5,7 @@ The server reads a few environment variables at start. Everything else is set in
 - [Environment variables](#environment-variables)
 - [Time zone](#time-zone)
 - [Reaching Slipstream from other devices](#reaching-slipstream-from-other-devices)
+- [Host names](#host-names)
 - [HTTPS](#https)
 - [Browser notifications](#browser-notifications)
 - [ntfy](#ntfy)
@@ -20,7 +21,7 @@ The server reads a few environment variables at start. Everything else is set in
 | `HOST` | `127.0.0.1` | `0.0.0.0` | Address to listen on. Anything other than `127.0.0.1`, `::1` or `localhost` counts as reachable from other devices (see [below](#reaching-slipstream-from-other-devices)). |
 | `DATA_DIR` | `./data` | `/data` | Directory for the database and `backups/`, created if missing. A relative path is relative to the working directory. |
 | `SLIPSTREAM_PASSCODE` | unset | unset | Passcode to set at start when none is stored yet, 4 to 128 characters. A value outside that range stops the server at start. See [Passcode and sessions](#passcode-and-sessions). |
-| `PUBLIC_URL` | unset | unset | The address the instance is reached at, such as `https://slipstream.example.com`. Used for the click-through link and the Acknowledge button in ntfy notifications. Trailing slashes are removed. |
+| `PUBLIC_URL` | unset | unset | The address the instance is reached at, such as `https://slipstream.example.com`. Used for the click-through link and the Acknowledge button in ntfy notifications, and for the [host names](#host-names) the server answers to. Trailing slashes are removed. |
 | `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning, and the server uses UTC. See [Time zone](#time-zone). |
 | `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` and `X-Forwarded-Proto` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
 
@@ -57,11 +58,22 @@ When the browser and the server are in different zones, choose a time zone in Se
 
 While `HOST` is not a loopback address and no passcode is set, a banner across the top of the app reads "Slipstream is reachable from other devices and has no passcode", with **Set a passcode** (opens Settings → Security). Dismissing it hides it in this tab, reloads included, since the dismissal is kept in the tab's session storage; a new tab shows it again. It goes away once a passcode is set. The check looks at `HOST` only: in a container `HOST` is `0.0.0.0`, so the banner shows even when the published port is bound to `127.0.0.1`.
 
+## Host names
+
+The server checks the `Host` header of every request before any route runs, the page and `/api/ack/<token>` included. A request with a host name it doesn't answer to gets status 403 and `{"error":"invalid_host"}`. This keeps a web page on another site from reaching the API through DNS rebinding, where the page's own name is made to resolve to the Slipstream address. Without a passcode, such a page could otherwise read and change every task.
+
+- With `HOST` set to `127.0.0.1`, `::1` or `localhost` (the `npm start` default), the server answers `localhost`, `127.0.0.1` and `[::1]` on any port, and the host of `PUBLIC_URL` when it is set.
+- With any other `HOST`, the server answers every host name, since names on a LAN or behind a proxy vary, unless `PUBLIC_URL` is set. With `PUBLIC_URL` set, it answers the host of `PUBLIC_URL`, `localhost`, `127.0.0.1`, `[::1]` and IP addresses, so health checks and Kubernetes probes that use an address still get through.
+
+In a container `HOST` is `0.0.0.0`, so there is no check until `PUBLIC_URL` is set. When the published port is bound to `127.0.0.1`, set `PUBLIC_URL=http://localhost:4780` to turn the check on.
+
+A reverse proxy in front of Slipstream must pass the original `Host` header. Caddy, Traefik and the Kubernetes ingress-nginx controller do. With plain nginx, add `proxy_set_header Host $host;`.
+
 ## HTTPS
 
 Slipstream serves plain HTTP. For HTTPS, put it behind a reverse proxy that terminates TLS (Caddy, nginx, Traefik, a Kubernetes ingress) and forward all paths to port 4780. Then:
 
-- set `PUBLIC_URL` to the HTTPS address;
+- set `PUBLIC_URL` to the HTTPS address; the server then answers that [host name](#host-names), so the proxy must pass the original `Host` header;
 - set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client and the session cookie is marked `Secure`.
 
 The proxy must not buffer `/api/events`, the server-sent event stream that keeps tabs up to date. The stream sends `X-Accel-Buffering: no`, which nginx honours by default, so nginx needs no setting for it. It also sends a keep-alive comment every 25 s.
