@@ -95,6 +95,15 @@
     --sl: 0%;
   }
 
+  /* M3 disabled containers: a faint on-surface fill with a 38 % label, not a pale primary */
+  .btn-filled:disabled,
+  .btn-tonal:disabled {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    box-shadow: none;
+  }
+
   .btn-filled {
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
