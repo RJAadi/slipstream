@@ -9,7 +9,6 @@ import { TZDate } from '@date-fns/tz';
 import { tx, type DatabaseSync } from './db/db.ts';
 import { effectiveTimeZone, serverTimeZone, type Clock } from './scheduler/clock.ts';
 import { BUILTIN_FIELDS } from '../../shared/src/defaults.ts';
-import { formatClock } from '../../shared/src/time.ts';
 import type { FieldDef, FluentColorKey, Id, Priority, SortMode, Task } from '../../shared/src/types.ts';
 import * as boardsRepo from './repo/boards.ts';
 import * as sectorsRepo from './repo/sectors.ts';
@@ -20,6 +19,7 @@ import * as notificationsRepo from './repo/notifications.ts';
 import * as settingsRepo from './repo/settings.ts';
 import * as secretsRepo from './repo/secrets.ts';
 import { hashPasscode } from './security/passcode.ts';
+import { alarmMessage, type ClockFormat } from './notify/messages.ts';
 
 /**
  * Real ids of the built-in fields a board lists, by key. 'link' is the task's own
@@ -675,7 +675,7 @@ function insertDemoAlarm(
   db: DatabaseSync,
   task: Task,
   spec: DemoAlarm,
-  ctx: { now: string; tz: string; hour12: boolean }
+  ctx: { now: string; clock: ClockFormat }
 ): void {
   if (!task.eta) throw new Error(`Demo alarm on "${task.title}" needs an ETA`);
   const etaMs = Date.parse(task.eta);
@@ -695,7 +695,7 @@ function insertDemoAlarm(
       taskId: task.id,
       alarmId: alarm.id,
       level: 2,
-      message: `${task.title} — ETA ${formatClock(etaMs, { tz: ctx.tz, hour12: ctx.hour12 })}`,
+      message: alarmMessage(task, ctx.clock),
       late: false,
       dedupeKey: `alarm:${alarm.id}:${fireAt}`,
     },
@@ -723,7 +723,7 @@ export async function loadDemo(
   const now = clock.now();
   const isoNow = iso(now);
   const tz = effectiveTimeZone(settings, serverZone);
-  const alarmCtx = { now: isoNow, tz, hour12: settings.display.clock.hour12 };
+  const alarmCtx = { now: isoNow, clock: { tz, hour12: settings.display.clock.hour12 } };
 
   tx(db, () => {
     const sectorIds = ensureDemoSectors(db, isoNow);

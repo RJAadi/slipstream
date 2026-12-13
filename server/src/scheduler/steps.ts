@@ -15,7 +15,7 @@ import type { EventBus } from '../events.ts';
 import type { Alarm, Board, Id, Notification, RunReport, Settings, Task } from '../../../shared/src/types.ts';
 import { tx } from '../db/db.ts';
 import { effective, alarmFireAt } from '../../../shared/src/attention.ts';
-import { formatClock } from '../../../shared/src/time.ts';
+import { alarmMessage, etaMessage, type ClockFormat } from '../notify/messages.ts';
 import * as tasksRepo from '../repo/tasks.ts';
 import * as alarmsRepo from '../repo/alarms.ts';
 import * as boardsRepo from '../repo/boards.ts';
@@ -97,14 +97,7 @@ function activeTasks(db: DatabaseSync): Map<Id, Task> {
   return new Map(tasksRepo.list(db, { scope: 'board' }).map((t) => [t.id, t]));
 }
 
-const hhmm = (ctx: RunContext, ms: number) =>
-  formatClock(ms, { tz: ctx.tz, hour12: ctx.settings.display.clock.hour12 });
-
-const alarmMessage = (ctx: RunContext, task: Task) =>
-  task.eta ? `${task.title} — ETA ${hhmm(ctx, Date.parse(task.eta))}` : `${task.title} — alarm`;
-
-const etaMessage = (ctx: RunContext, task: Task) =>
-  `${task.title} is overdue (ETA ${hhmm(ctx, Date.parse(task.eta!))})`;
+const clockOf = (ctx: RunContext): ClockFormat => ({ tz: ctx.tz, hour12: ctx.settings.display.clock.hour12 });
 
 const withLate = (message: string, late: boolean) => (late ? LATE_PREFIX + message : message);
 
@@ -140,7 +133,7 @@ export const fireAlarms: Step = ({ db, bus }, ctx) => {
             taskId: task.id,
             alarmId: alarm.id,
             level: ALARM_LEVEL,
-            message: withLate(alarmMessage(ctx, task), late),
+            message: withLate(alarmMessage(task, clockOf(ctx)), late),
             late,
             dedupeKey: `alarm:${alarm.id}:${fireAt}`,
           },
@@ -182,7 +175,7 @@ export const fireEtaNotifications: Step = ({ db }, ctx) => {
           {
             taskId: task.id,
             level: ETA_LEVEL,
-            message: withLate(etaMessage(ctx, task), late),
+            message: withLate(etaMessage(task, clockOf(ctx)), late),
             late,
             dedupeKey,
           },
@@ -228,7 +221,7 @@ export const reNotifyAlarms: Step = ({ db }, ctx) => {
             taskId: task.id,
             alarmId: alarm.id,
             level: ALARM_LEVEL,
-            message: alarmMessage(ctx, task),
+            message: alarmMessage(task, clockOf(ctx)),
             late: false,
             dedupeKey,
           },
