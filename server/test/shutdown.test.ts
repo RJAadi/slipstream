@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createShutdownHandler } from '../src/shutdown.ts';
+import { createShutdownHandler, type ShutdownDeps } from '../src/shutdown.ts';
 
 describe('shutdown', () => {
   beforeEach(() => {
@@ -11,106 +11,95 @@ describe('shutdown', () => {
     vi.useRealTimers();
   });
 
-  it('› close that never resolves → no exit at 4999ms, exit(1) at 5000ms', async () => {
-    const scheduler = { stop: vi.fn().mockResolvedValue(undefined) };
-    const app = { close: vi.fn().mockReturnValue(new Promise(() => {})) }; // Never resolves
-    const db = { close: vi.fn() };
-    const processExit = vi.fn();
-    const log = vi.fn();
+  /** Fakes for every dependency; `close` is the app's close. */
+  function setup(close: () => Promise<void>) {
+    const deps = {
+      scheduler: { stop: vi.fn(async () => {}) },
+      app: { close: vi.fn(close) },
+      db: { close: vi.fn() },
+      exit: vi.fn(),
+      log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    } satisfies ShutdownDeps;
+    return { ...deps, shutdown: createShutdownHandler(deps) };
+  }
 
-    const shutdown = createShutdownHandler({
-      scheduler,
-      app,
-      db,
-      exit: processExit,
-      log,
-      deadlineMs: 5000,
-    });
+  const never = () => new Promise<void>(() => {});
 
-    // Start shutdown (don't await, it will hang)
-    void shutdown();
+  it('› a close that resolves → scheduler, app, db in order, exit(0), no timer left', async () => {
+    const { shutdown, scheduler, app, db, exit, log } = setup(async () => {});
 
-    // Advance time to just before deadline
-    await vi.advanceTimersByTimeAsync(4999);
+    await shutdown();
 
-    // Should not have exited yet
-    expect(processExit).not.toHaveBeenCalled();
-
-    // Advance 1ms more to reach deadline
-    await vi.advanceTimersByTimeAsync(1);
-
-    // Should have called exit(1) exactly once
-    expect(processExit).toHaveBeenCalledWith(1);
-    expect(processExit).toHaveBeenCalledTimes(1);
-    expect(scheduler.stop).toHaveBeenCalled();
-    expect(app.close).toHaveBeenCalled();
-    // db.close not called because app.close never resolved
-    expect(db.close).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(0);
+    const order = [scheduler.stop, app.close, db.close].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
   });
 
-  it('› close that resolves → exit(0) and no pending timers', async () => {
-    const scheduler = { stop: vi.fn().mockResolvedValue(undefined) };
-    const app = { close: vi.fn().mockResolvedValue(undefined) };
-    const db = { close: vi.fn() };
-    const processExit = vi.fn();
-    const log = vi.fn();
+  it('› a close that never resolves → no exit at 4999 ms, exit(1) once at 5000 ms', async () => {
+    const { shutdown, db, exit, log } = setup(never);
 
-    const shutdown = createShutdownHandler({
-      scheduler,
-      app,
-      db,
-      exit: processExit,
-      log,
-    });
+    void shutdown();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(exit).not.toHaveBeenCalled();
 
-    // Start shutdown
-    const shutdownPromise = shutdown();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(db.close).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+  });
 
-    // Advance timers to let promises resolve
-    await vi.advanceTimersByTimeAsync(100);
+  it('› the deadline timer is unref’d, so it never keeps the process alive', async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const { shutdown } = setup(never);
 
-    // Wait for shutdown to complete
-    await shutdownPromise;
+    void shutdown();
 
-    // Should have called exit(0)
-    expect(processExit).toHaveBeenCalledWith(0);
-    expect(scheduler.stop).toHaveBeenCalled();
-    expect(app.close).toHaveBeenCalled();
-    expect(db.close).toHaveBeenCalled();
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+    expect((setTimeoutSpy.mock.results[0].value as NodeJS.Timeout).hasRef()).toBe(false);
+  });
 
-    // No pending timers
+  it('› a close that finishes after the deadline doesn’t exit a second time', async () => {
+    let finish!: () => void;
+    const { shutdown, exit } = setup(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    const done = shutdown();
+    await vi.advanceTimersByTimeAsync(5000);
+    finish();
+    await done;
+
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('› second signal during shutdown exits immediately', async () => {
-    const scheduler = { stop: vi.fn().mockResolvedValue(undefined) };
-    const app = { close: vi.fn().mockReturnValue(new Promise(() => {})) }; // Never resolves
-    const db = { close: vi.fn() };
-    const processExit = vi.fn();
-    const log = vi.fn();
-
-    const shutdown = createShutdownHandler({
-      scheduler,
-      app,
-      db,
-      exit: processExit,
-      log,
+  it('› a close that rejects → exit(1), the error logged, no timer left', async () => {
+    const { shutdown, exit, log } = setup(async () => {
+      throw new Error('close failed');
     });
 
-    // Start shutdown (but don't await it, it will hang)
-    void shutdown();
-
-    // Advance a bit to let first shutdown start
-    await vi.advanceTimersByTimeAsync(100);
-
-    // Verify first shutdown started but hasn't exited yet
-    expect(processExit).not.toHaveBeenCalled();
-
-    // Call shutdown again (second signal) and await it
     await shutdown();
 
-    // Second call should have exited immediately with code 1
-    expect(processExit).toHaveBeenCalledWith(1);
-    expect(processExit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('› a second signal during shutdown → exit(1) immediately', async () => {
+    const { shutdown, exit } = setup(never);
+
+    void shutdown();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(exit).not.toHaveBeenCalled();
+
+    void shutdown();
+
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

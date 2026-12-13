@@ -1,5 +1,5 @@
 /**
- * Graceful shutdown handler with hard deadline
+ * Graceful shutdown with a hard deadline (main.ts wires it to SIGTERM and SIGINT).
  */
 
 export interface ShutdownDeps {
@@ -7,53 +7,60 @@ export interface ShutdownDeps {
   app: { close(): Promise<void> };
   db: { close(): void };
   exit: (code: number) => void;
-  log?: (message: string) => void;
+  log?: Pick<Console, 'log' | 'warn' | 'error'>;
+  /** How long close may take before the process exits with 1. */
   deadlineMs?: number;
 }
 
 /**
- * Create a shutdown handler with hard deadline.
- * Returns a function that performs graceful shutdown with timeout.
- * Second call exits immediately.
+ * Returns the signal handler. The first call stops the scheduler, closes the
+ * app, closes the database and exits with 0 (1 if any step throws). If that
+ * hasn't finished within `deadlineMs`, it exits with 1. A call while shutdown
+ * is under way exits with 1 at once. `exit` is called at most once.
  */
-export function createShutdownHandler(deps: ShutdownDeps): () => Promise<void> {
-  const { scheduler, app, db, deadlineMs = 5000 } = deps;
-  const log = deps.log || console.log;
-  let shutdownInProgress = false;
+export function createShutdownHandler({
+  scheduler,
+  app,
+  db,
+  exit,
+  log = console,
+  deadlineMs = 5000,
+}: ShutdownDeps): () => Promise<void> {
+  let shuttingDown = false;
+  let exited = false;
+  const exitOnce = (code: number) => {
+    if (exited) return;
+    exited = true;
+    exit(code);
+  };
 
   return async function shutdown(): Promise<void> {
-    // Second signal during shutdown → exit immediately
-    if (shutdownInProgress) {
-      deps.exit(1);
+    if (shuttingDown) {
+      log.warn('Second signal during shutdown, exiting now');
+      exitOnce(1);
       return;
     }
-    shutdownInProgress = true;
+    shuttingDown = true;
+    log.log('Shutting down...');
 
-    log('Shutting down...');
-
-    let deadline: NodeJS.Timeout | null = null;
-
-    // Wrap exit to clear timer and resolve
-    const wrappedExit = (code: number) => {
-      if (deadline) clearTimeout(deadline);
-      deps.exit(code);
-    };
-
-    // Set up deadline
-    deadline = setTimeout(() => {
-      console.warn('Shutdown deadline exceeded, forcing exit');
-      wrappedExit(1);
+    const deadline = setTimeout(() => {
+      log.warn(`Shutdown did not finish within ${deadlineMs} ms, exiting`);
+      exitOnce(1);
     }, deadlineMs);
-    deadline.unref(); // Don't keep process alive if shutdown completes normally
+    // A clean shutdown exits on its own; the timer must not hold the process open.
+    deadline.unref();
 
+    let code = 0;
     try {
       await scheduler.stop();
       await app.close();
       db.close();
-      wrappedExit(0);
     } catch (error) {
-      console.error('Error during shutdown:', error);
-      wrappedExit(1);
+      log.error('Error during shutdown:', error);
+      code = 1;
+    } finally {
+      clearTimeout(deadline);
     }
+    exitOnce(code);
   };
 }
