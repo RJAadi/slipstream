@@ -27,7 +27,7 @@
   const second = $derived.by(() => {
     if (card.edit.creating) return 'Not saved yet';
     if (repeatLine) return card.task.repeat ? `Repeats ${repeatLabel(card.task.repeat).toLowerCase()}` : 'Does not repeat';
-    return updated > created + 60_000 ? `Changed ${dayAndTime(updated, card.now, card.clock)}` : 'Not changed since';
+    return updated > created + 60_000 ? `Changed ${dayAndTime(updated, card.now, card.clock)}` : 'No changes yet';
   });
 </script>
 

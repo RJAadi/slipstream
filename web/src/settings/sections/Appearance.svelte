@@ -271,7 +271,7 @@
 
     <div class="st-group" role="group" aria-labelledby="ap-ts-{uid}">
       <span class="st-cap" id="ap-ts-{uid}">Text size</span>
-      <p class="st-hint">Scales the whole app.</p>
+      <p class="st-hint">Scales the text.</p>
       <Segmented
         label="Text size"
         options={(SCALES.includes(display.textScale) ? SCALES : [...SCALES, display.textScale].sort()).map((s) => ({
