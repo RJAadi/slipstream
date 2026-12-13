@@ -65,7 +65,7 @@
       ? 'var(--sb-tucked)'
       : standby.ratio === null
         ? 'var(--sb-open)'
-        : `calc((100vh - var(--top-h)) * ${standby.ratio})`
+        : `calc((100vh - var(--top-h) - var(--banner-h)) * ${standby.ratio})`
   );
 
   /** False until the row first has its height: the page grid laid out with the tucked row before that. */
@@ -92,9 +92,12 @@
     };
   });
 
+  /** The window under the top bar (and the exposed banner, while it shows): what the split shares out. */
   function areaHeight(): number {
-    const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 64;
-    return window.innerHeight - topBar;
+    const style = getComputedStyle(section ?? document.documentElement);
+    const topBar = parseFloat(style.getPropertyValue('--top-h')) || 64;
+    const banner = parseFloat(style.getPropertyValue('--banner-h')) || 0;
+    return window.innerHeight - topBar - banner;
   }
 
   function onSplitDown(e: PointerEvent) {
@@ -127,7 +130,7 @@
     standby.resize(to);
   }
 
-  /** The default split (`--sb-open`) as a share of the window under the top bar. */
+  /** The default split (`--sb-open`) as a share of the window under the top bar and banner. */
   function defaultRatio(): number {
     return Math.min(480, Math.max(340, window.innerHeight * 0.46)) / areaHeight();
   }

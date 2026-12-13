@@ -36,7 +36,8 @@
   --font-ui: 'Google Sans Flex', system-ui, 'Segoe UI', sans-serif;
   --rond: 'ROND' 100;
 
-  /* Layout: the top bar, and the standby row tucked and open (until the splitter is dragged) */
+  /* Layout: the exposed banner (0 unless it shows), the top bar, and the standby row tucked and open (until the splitter is dragged) */
+  --banner-h: 0px;
   --top-h: 64px;
   --sb-tucked: 82px;
   --sb-open: clamp(340px, 46vh, 480px);
@@ -69,13 +70,20 @@ body {
   height: 100%;
   display: grid;
   /*
-   * Top bar, main boards, standby: the tucked row, or the split once a standby
-   * board is open (--sb-row, set by the standby row). The row eases between
-   * them; dragging the splitter moves it at once.
+   * The exposed banner while it shows (--banner-row), the top bar, main boards,
+   * standby: the tucked row, or the split once a standby board is open
+   * (--sb-row, set by the standby row). The row eases between them; dragging
+   * the splitter moves it at once.
    */
-  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--sb-row, var(--sb-tucked));
+  grid-template-rows: var(--banner-row,) var(--top-h) minmax(0, 1fr) var(--sb-row, var(--sb-tucked));
   overflow: hidden;
   transition: grid-template-rows var(--dur-long1) var(--ease-emphasized);
+}
+
+/* The banner gets the first row, and its height comes off the split (Standby) */
+#app:has(> .exposed) {
+  --banner-h: 48px;
+  --banner-row: var(--banner-h);
 }
 
 #app.sb-resizing {

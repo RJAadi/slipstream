@@ -42,16 +42,12 @@
 {/if}
 
 <style>
-  /* The page grid gains a row above the top bar while the banner shows */
-  :global(#app:has(> .exposed)) {
-    grid-template-rows: auto var(--top-h) minmax(0, 1fr) var(--sb-row, var(--sb-tucked));
-  }
-
+  /* Its row above the top bar is --banner-h high (app.css) */
   .exposed {
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 48px;
+    height: var(--banner-h);
     padding: 4px 12px 4px 20px;
     background: var(--due-bg);
     color: var(--due-fg);
