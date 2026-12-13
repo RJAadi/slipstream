@@ -129,7 +129,7 @@
   <div class="st-head">
     <h2 id="st-h-backup">Backup & restore</h2>
     <p>A backup is one JSON file of everything: boards, tasks, settings and, if you choose, secrets. They are kept on the server, in the data directory.</p>
-    <Button variant="filled" icon="backup" disabled={busy} onclick={() => void backUpNow()}>Back up now</Button>
+    <Button variant="tonal" icon="backup" disabled={busy} onclick={() => void backUpNow()}>Back up now</Button>
   </div>
 
   <div class="st-block">
