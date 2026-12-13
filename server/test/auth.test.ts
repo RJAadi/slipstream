@@ -1272,6 +1272,51 @@ describe('auth', () => {
       }
     });
 
+    it('› the cookie that clears it (sign out, passcode removed) has the attributes of the one that set it', async () => {
+      const proxied = buildApp({
+        db,
+        bus: new EventBus(),
+        clock,
+        config: loadConfig({ HOST: '127.0.0.1', DATA_DIR: './data', TRUST_PROXY: '1' }),
+      });
+      await proxied.ready();
+      try {
+        secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
+        const shape = (setCookie: string) => {
+          const { 'max-age': _maxAge, expires: _expires, ...rest } = attributes(setCookie);
+          return rest;
+        };
+
+        for (const proto of ['https', 'http']) {
+          const set = await signIn(proxied, { 'x-forwarded-proto': proto });
+          const out = await proxied.inject({
+            method: 'POST',
+            url: '/api/auth/logout',
+            headers: { cookie: set.split(';')[0], 'x-forwarded-proto': proto },
+            payload: {},
+          });
+          expect(out.statusCode, proto).toBe(200);
+          const cleared = out.headers['set-cookie'] as string;
+          expect(shape(cleared), proto).toEqual(shape(set));
+          expect(new Date(String(attributes(cleared).expires)).getTime(), proto).toBe(0);
+          expect(attributes(cleared)['max-age'] ?? '0', proto).toBe('0'); // never the set cookie's 365 days
+        }
+
+        // Removing the passcode clears the requester's cookie the same way
+        const set = await signIn(proxied, { 'x-forwarded-proto': 'https' });
+        const removed = await proxied.inject({
+          method: 'POST',
+          url: '/api/security/passcode',
+          headers: { cookie: set.split(';')[0], 'x-forwarded-proto': 'https' },
+          payload: { current: 'test1234', next: null },
+        });
+        expect(removed.statusCode).toBe(200);
+        expect(shape(removed.headers['set-cookie'] as string)).toEqual(shape(set));
+      } finally {
+        await proxied.close();
+      }
+    });
+
     it('› ignores X-Forwarded-Proto without TRUST_PROXY', async () => {
       secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
       expect(attributes(await signIn(app, { 'x-forwarded-proto': 'https' })).secure).toBeUndefined();

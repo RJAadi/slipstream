@@ -63,12 +63,8 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
       // Remove passcode
       bumpSessionEpoch(() => secretsRepo.remove(db, 'passcode_hash'));
 
-      // Clear the requester's cookie
-      reply.clearCookie(SESSION_COOKIE_NAME, {
-        path: '/',
-        httpOnly: true,
-        sameSite: 'strict',
-      });
+      // Clear the requester's cookie, with the attributes it was set with
+      reply.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(request.protocol === 'https'));
     } else {
       // Set new passcode
       const newHash = await hashPasscode(next);

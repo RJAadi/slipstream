@@ -209,13 +209,9 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     return { ok: true };
   });
 
-  app.post('/api/auth/logout', async (_request, reply) => {
-    // Clear the session cookie
-    reply.clearCookie(SESSION_COOKIE_NAME, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'strict',
-    });
+  app.post('/api/auth/logout', async (request, reply) => {
+    // Clear the session cookie, with the attributes it was set with
+    reply.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(request.protocol === 'https'));
     return { ok: true };
   });
 }
