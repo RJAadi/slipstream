@@ -164,4 +164,56 @@ describe('parseQuickAdd', () => {
     expect(result2.etaMode).toBe('eta');
     expect(result2.tokens).toHaveLength(2); // Both tokens appear
   });
+
+  describe('range checks', () => {
+    // 2026-12-13T10:00Z = 11:00 on a Sunday in Amsterdam
+    const parse = (input: string) =>
+      parseQuickAdd(input, { now: Date.UTC(2026, 11, 13, 10, 0, 0), tz: 'Europe/Amsterdam', sectors: baseSectors, boards: baseBoards });
+
+    test('an out-of-range time is not a token and stays in the title as typed', () => {
+      for (const input of ['Call @25:70', 'Call @24:00', 'Call @12:60']) {
+        const result = parse(input);
+        expect(result.title, input).toBe(input);
+        expect(result.eta, input).toBeNull();
+        expect(result.tokens, input).toEqual([]);
+      }
+    });
+
+    test('an out-of-range time after a day is not a token either', () => {
+      for (const input of ['Call @tomorrow 25:70', 'Call @fri 24:00', 'Call @2026-12-24 12:60']) {
+        const result = parse(input);
+        expect(result.title, input).toBe(input);
+        expect(result.eta, input).toBeNull();
+        expect(result.tokens, input).toEqual([]);
+      }
+    });
+
+    test('an impossible date is not a token and stays in the title as typed', () => {
+      for (const input of ['Pay @2026-02-31', 'Pay @2026-13-01', 'Pay @2026-00-10', 'Pay @2026-04-00', 'Pay @2027-02-29']) {
+        const result = parse(input);
+        expect(result.title, input).toBe(input);
+        expect(result.eta, input).toBeNull();
+        expect(result.tokens, input).toEqual([]);
+      }
+    });
+
+    test('valid edge cases still parse', () => {
+      // 23:59 today in Amsterdam (CET, UTC+1)
+      const late = parse('Wrap up @23:59');
+      expect(late.title).toBe('Wrap up');
+      expect(late.eta).toBe('2026-12-13T22:59:00.000Z');
+
+      const midnight = parse('Reset @0:00');
+      expect(midnight.eta).toBe('2026-12-13T23:00:00.000Z');
+
+      // 2028 is a leap year: 29 February 09:00 CET
+      const leap = parse('Leap day @2028-02-29');
+      expect(leap.title).toBe('Leap day');
+      expect(leap.eta).toBe('2028-02-29T08:00:00.000Z');
+
+      const dated = parse('Party @2026-12-31 23:59');
+      expect(dated.title).toBe('Party');
+      expect(dated.eta).toBe('2026-12-31T22:59:00.000Z');
+    });
+  });
 });

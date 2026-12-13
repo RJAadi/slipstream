@@ -8,7 +8,7 @@ import { AppState, SNACK_MS } from '../src/lib/state.svelte.ts';
 
 function appState() {
   return new AppState({
-    serverTime: new Date().toISOString(), version: '0.1.0', boards: [], sectors: [], fields: [], tasks: [], alarms: [],
+    serverTime: new Date().toISOString(), serverTimeZone: 'UTC', version: '0.1.0', boards: [], sectors: [], fields: [], tasks: [], alarms: [],
     templates: [], channels: [], settings: structuredClone(DEFAULT_SETTINGS), notifications: [],
     auth: { required: false, exposedWithoutPasscode: false },
   });

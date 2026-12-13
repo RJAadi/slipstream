@@ -61,7 +61,7 @@ describe('swapping one open task card for another', () => {
       dueSoonWindowMs: null, notifyAtEta: null,
     } as Board;
     const state = new AppState({
-      serverTime: new Date().toISOString(), version: '0.1.0', boards: [board], sectors: [], fields: [],
+      serverTime: new Date().toISOString(), serverTimeZone: 'UTC', version: '0.1.0', boards: [board], sectors: [], fields: [],
       tasks: [task('a', 'First task'), task('b', 'Second task')], alarms: [], templates: [], channels: [],
       settings: structuredClone(DEFAULT_SETTINGS), notifications: [], auth: { required: false, exposedWithoutPasscode: false },
     });

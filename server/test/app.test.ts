@@ -68,6 +68,43 @@ describe('app', () => {
     expect(data.auth.required).toBe(false);
   });
 
+  it('bootstrap carries the server zone (TZ), whatever Settings says', async () => {
+    const zoned = openDb(':memory:');
+    migrate(zoned);
+    await seed(zoned, systemClock);
+    const config = loadConfig({ DATA_DIR: './data', TZ: 'America/New_York' });
+    const zonedApp = buildApp({ db: zoned, bus: new EventBus(), config, clock: systemClock });
+    await zonedApp.ready();
+    try {
+      const bootstrap = async (): Promise<Bootstrap> => (await zonedApp.inject({ method: 'GET', url: '/api/bootstrap' })).json();
+      expect((await bootstrap()).serverTimeZone).toBe('America/New_York');
+
+      // A Settings zone changes what the server uses, not the zone it falls back to on System
+      const patched = await zonedApp.inject({ method: 'PATCH', url: '/api/settings', payload: { display: { timeZone: 'Asia/Tokyo' } } });
+      expect(patched.statusCode).toBe(200);
+      expect((await bootstrap()).serverTimeZone).toBe('America/New_York');
+    } finally {
+      await zonedApp.close();
+      zoned.close();
+    }
+  });
+
+  it('the event stream tells proxies not to buffer it', async () => {
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.server.address() as { port: number };
+    const abort = new AbortController();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: abort.signal });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('text/event-stream');
+      expect(res.headers.get('cache-control')).toBe('no-cache');
+      // nginx buffers proxied responses unless told otherwise
+      expect(res.headers.get('x-accel-buffering')).toBe('no');
+    } finally {
+      abort.abort();
+    }
+  });
+
   it('SSE delivers upsert after POST /api/sectors', async () => {
     // Listen on a real port for SSE
     const address = await app.listen({ port: 0, host: '127.0.0.1' });

@@ -1185,4 +1185,96 @@ describe('auth', () => {
     expect(notification!.acknowledgedAt).toBeTruthy();
   });
 
+
+  describe('› the session cookie', () => {
+    const DAY = 86400 * 1000;
+
+    /** The Set-Cookie header's attributes, by lower-case name (flags as true). */
+    function attributes(setCookie: string): Record<string, string | true> {
+      const [, ...parts] = setCookie.split(';').map((part) => part.trim());
+      return Object.fromEntries(
+        parts.map((part) => {
+          const [name, ...value] = part.split('=');
+          return [name.toLowerCase(), value.length ? value.join('=') : true];
+        })
+      );
+    }
+
+    async function signIn(target: FastifyInstance, headers: Record<string, string> = {}) {
+      const res = await target.inject({ method: 'POST', url: '/api/auth/login', headers, payload: { passcode: 'test1234' } });
+      expect(res.statusCode).toBe(200);
+      return res.headers['set-cookie'] as string;
+    }
+
+    it('› lives for the longest session (365 days), so a longer session length reaches existing sign-ins', async () => {
+      secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
+      const setCookie = await signIn(app);
+      // The browser keeps it for the maximum; the server's check (iat + sessionDays) decides
+      expect(attributes(setCookie)['max-age']).toBe(String(365 * 86400));
+      const cookie = setCookie.split(';')[0];
+      const bootstrap = () => app.inject({ method: 'GET', url: '/api/bootstrap', headers: { cookie } });
+
+      const patch = (sessionDays: number) =>
+        app.inject({ method: 'PATCH', url: '/api/settings', headers: { cookie }, payload: { security: { sessionDays } } });
+      expect((await patch(60)).statusCode).toBe(200);
+
+      // Past the 30 days it was signed in for: still signed in under 60
+      clock.advance(31 * DAY);
+      expect((await bootstrap()).statusCode).toBe(200);
+
+      // Shortening still ends it
+      expect((await patch(30)).statusCode).toBe(200);
+      expect((await bootstrap()).statusCode).toBe(401);
+    });
+
+    it('› the passcode change cookie lives for the longest session too', async () => {
+      secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
+      const cookie = (await signIn(app)).split(';')[0];
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/security/passcode',
+        headers: { cookie },
+        payload: { current: 'test1234', next: 'test5678' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(attributes(res.headers['set-cookie'] as string)['max-age']).toBe(String(365 * 86400));
+    });
+
+    it('› is Secure over https through a trusted proxy, and not over plain http', async () => {
+      const proxied = buildApp({
+        db,
+        bus: new EventBus(),
+        clock,
+        config: loadConfig({ HOST: '127.0.0.1', DATA_DIR: './data', TRUST_PROXY: '1' }),
+      });
+      await proxied.ready();
+      try {
+        secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
+
+        const https = await signIn(proxied, { 'x-forwarded-proto': 'https' });
+        expect(attributes(https).secure).toBe(true);
+
+        const http = await signIn(proxied, { 'x-forwarded-proto': 'http' });
+        expect(attributes(http).secure).toBeUndefined();
+        expect(attributes(await signIn(proxied)).secure).toBeUndefined();
+
+        // The passcode change cookie follows the same rule
+        const change = await proxied.inject({
+          method: 'POST',
+          url: '/api/security/passcode',
+          headers: { cookie: https.split(';')[0], 'x-forwarded-proto': 'https' },
+          payload: { current: 'test1234', next: 'test5678' },
+        });
+        expect(change.statusCode).toBe(200);
+        expect(attributes(change.headers['set-cookie'] as string).secure).toBe(true);
+      } finally {
+        await proxied.close();
+      }
+    });
+
+    it('› ignores X-Forwarded-Proto without TRUST_PROXY', async () => {
+      secretsRepo.put(db, 'passcode_hash', await hashPasscode('test1234'));
+      expect(attributes(await signIn(app, { 'x-forwarded-proto': 'https' })).secure).toBeUndefined();
+    });
+  });
 });

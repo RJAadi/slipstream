@@ -213,7 +213,7 @@ describe('keyboard shortcuts', () => {
       owner: 'test', createdAt: '', updatedAt: '', version: 1,
     });
     const app = new AppState({
-      serverTime: new Date().toISOString(), version: '0.1.0', boards: [board], sectors: [], fields: [],
+      serverTime: new Date().toISOString(), serverTimeZone: 'UTC', version: '0.1.0', boards: [board], sectors: [], fields: [],
       tasks: [task('a'), task('b')], alarms: [], templates: [], channels: [], settings: structuredClone(DEFAULT_SETTINGS),
       notifications: [], auth: { required: false, exposedWithoutPasscode: false },
     });

@@ -35,7 +35,8 @@ spec:
               value: "4780"
             - name: DATA_DIR
               value: "/data"
-            # Optional: enable when behind an ingress
+            # Optional, behind an ingress: trust one proxy hop, the ingress
+            # controller (docs/configuration.md#trust_proxy lists the values)
             # - name: TRUST_PROXY
             #   value: "1"
             - name: SLIPSTREAM_PASSCODE

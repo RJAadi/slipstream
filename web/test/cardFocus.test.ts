@@ -73,7 +73,7 @@ async function settle() {
 
 function setup() {
   const state = new AppState({
-    serverTime: new Date().toISOString(), version: '0.1.0', boards: [board], sectors: [], fields: [], tasks: [task()],
+    serverTime: new Date().toISOString(), serverTimeZone: 'UTC', version: '0.1.0', boards: [board], sectors: [], fields: [], tasks: [task()],
     alarms: [], templates: [], channels: [], settings: structuredClone(DEFAULT_SETTINGS), notifications: [],
     auth: { required: false, exposedWithoutPasscode: false },
   });

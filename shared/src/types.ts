@@ -254,6 +254,11 @@ export type ServerEvent =
 // Bootstrap payload
 export interface Bootstrap {
   serverTime: ISO;
+  /**
+   * The zone the server uses for wall-clock times while Settings → Time zone
+   * is System: TZ, else the host's (read-only, set by the environment).
+   */
+  serverTimeZone: string;
   version: string;
   boards: Board[];
   sectors: Sector[];

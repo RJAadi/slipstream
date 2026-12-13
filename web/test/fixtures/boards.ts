@@ -43,7 +43,7 @@ export function field(id: string, type: FieldDef['type'], options: [string, stri
 
 export function boardsBootstrap(): Bootstrap {
   return {
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [
       board('ops', 'Operations', { sortMode: 'eta' }),
       board('home', 'Home', { sortMode: 'manual' }),

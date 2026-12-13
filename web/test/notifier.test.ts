@@ -34,7 +34,7 @@ function alarm(id: string, over: Partial<Alarm> = {}): Alarm {
 
 function bootstrap(notifications: Notification[] = []): Bootstrap {
   return {
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [board('ops', 'Operations', { sortMode: 'eta' })],
     sectors: [], fields: [],
     tasks: [task('call', { title: 'Call the bank', eta: at(10) }), task('pay', { title: 'Pay rent', eta: at(-5) })],

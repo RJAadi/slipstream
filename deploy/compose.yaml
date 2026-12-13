@@ -16,7 +16,7 @@ services:
       # PUBLIC_URL: "https://slipstream.example.com"
       # SLIPSTREAM_PASSCODE: "your-passcode-here"
       # TZ: "America/New_York"
-      # TRUST_PROXY: "1"
+      # TRUST_PROXY: "1"   # one reverse proxy in front; see docs/configuration.md#trust_proxy
     restart: unless-stopped
 
 volumes:

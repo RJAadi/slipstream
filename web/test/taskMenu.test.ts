@@ -30,7 +30,7 @@ function setup(t: Task, timeZone: string | null = null) {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.display.timeZone = timeZone;
   const state = new AppState({
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [
       board('home', 'Home', 'main', 1, 'HOM'),
       board('fin', 'Finance', 'standby', 1),

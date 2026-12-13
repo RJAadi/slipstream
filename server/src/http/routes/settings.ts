@@ -23,8 +23,9 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
 
     settingsRepo.put(db, updated);
 
-    // A new session length moves every session's expiry. Before the event, so
-    // a stream whose session it ends receives nothing more.
+    // A new session length moves every session's expiry: the server checks
+    // iat + the current length, and the cookie lives for the longest length.
+    // Before the event, so a stream whose session it ends receives nothing more.
     if (updated.security.sessionDays !== current.security.sessionDays) eventStreams.revalidate();
 
     // Emit settings event

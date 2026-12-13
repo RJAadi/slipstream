@@ -80,7 +80,7 @@ describe('card edits against the live state', () => {
 
   beforeEach(() => {
     state = new AppState({
-      serverTime: '', version: '0.1.0', boards: [], sectors: [], fields: [], tasks: [], alarms: [], templates: [],
+      serverTime: '', serverTimeZone: 'UTC', version: '0.1.0', boards: [], sectors: [], fields: [], tasks: [], alarms: [], templates: [],
       channels: [], settings: {} as any, notifications: [], auth: { required: false, exposedWithoutPasscode: false },
     } as Bootstrap);
     vi.clearAllMocks();
