@@ -30,7 +30,13 @@
     text = value ?? '';
     error = '';
     editing = true;
-    queueMicrotask(() => input?.focus());
+    // The whole address selected, so typing replaces it, with its start (the host) in view rather than its end
+    queueMicrotask(() => {
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(0, input.value.length, 'backward');
+      input.scrollLeft = 0;
+    });
   }
 
   function commit(): boolean {
@@ -68,8 +74,11 @@
     bind:this={input}
     bind:value={text}
     class="x-input link-input"
-    type="url"
+    type="text"
     inputmode="url"
+    autocomplete="url"
+    autocapitalize="off"
+    spellcheck="false"
     placeholder="https://…"
     aria-label={label}
     aria-invalid={!!error}
