@@ -81,6 +81,14 @@ function fastifyTrustProxy(trust: TrustProxy): boolean | string[] | ((address: s
   return trust.addresses;
 }
 
+/** How many validation issues a 400 echoes; a huge bad array would otherwise come back issue for issue. */
+export const MAX_ISSUES = 20;
+
+/** The first MAX_ISSUES issues, with `truncated: true` when there were more. */
+export function cappedIssues(issues: readonly unknown[]): { issues: unknown[]; truncated?: true } {
+  return issues.length > MAX_ISSUES ? { issues: issues.slice(0, MAX_ISSUES), truncated: true } : { issues: [...issues] };
+}
+
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: false,
@@ -182,11 +190,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     } else if (error instanceof VersionConflictError) {
       reply.status(409).send({ error: 'version_conflict', current: error.currentVersion });
     } else if (error instanceof ZodError) {
-      reply.status(400).send({ error: 'invalid', issues: error.issues });
+      reply.status(400).send({ error: 'invalid', ...cappedIssues(error.issues) });
     } else if (error instanceof BackupError) {
       // The cause (a filesystem error) is logged, never the backup's contents.
       if (error.statusCode >= 500) console.error(`Backup error: ${error.message}:`, error.cause);
-      reply.status(error.statusCode).send({ error: error.code, message: error.message, issues: error.issues });
+      const issues = error.issues ? cappedIssues(error.issues) : {};
+      reply.status(error.statusCode).send({ error: error.code, message: error.message, ...issues });
     } else if (error && typeof error === 'object' && 'validation' in error) {
       // Fastify validation error
       reply.status(400).send({ error: 'invalid', message: error instanceof Error ? error.message : 'Validation failed' });

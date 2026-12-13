@@ -213,6 +213,23 @@ describe('app', () => {
     expect(page.payload).toContain('<html>');
   });
 
+  it('a 400 invalid echoes at most 20 issues, and says when there were more', async () => {
+    const huge = await app.inject({ method: 'POST', url: '/api/boards/reorder', payload: { ids: Array(10_000).fill(5) } });
+    expect(huge.statusCode).toBe(400);
+    const body = huge.json();
+    expect(body.error).toBe('invalid');
+    expect(body.issues.length).toBeLessThanOrEqual(20);
+    expect(body.issues[0].path).toEqual(['ids', 0]);
+    expect(body.truncated).toBe(true);
+    expect(huge.payload.length).toBeLessThan(10_000);
+
+    // A short list comes back whole, with no flag
+    const few = await app.inject({ method: 'POST', url: '/api/boards/reorder', payload: { ids: [5, 6] } });
+    expect(few.statusCode).toBe(400);
+    expect(few.json().issues).toHaveLength(2);
+    expect(few.json()).not.toHaveProperty('truncated');
+  });
+
   it('bad PORT env throws', () => {
     expect(() => loadConfig({ PORT: 'not-a-number' })).toThrow();
   });

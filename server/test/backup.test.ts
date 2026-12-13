@@ -379,6 +379,27 @@ describe('backup and restore', () => {
     expect(readdirSync(dir)).toEqual([existing]);
   });
 
+  it('› an invalid_backup echoes at most 20 issues, and says when there were more', async () => {
+    const before = snapshot();
+    const file = JSON.parse(JSON.stringify(exportAll(db, { includeSecrets: false, now: T0 })));
+    file.data.tasks = Array(10_000).fill(5);
+    const res = await app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: file });
+    expect(res.statusCode).toBe(400);
+    const body = res.json();
+    expect(body.error).toBe('invalid_backup');
+    expect(body.issues.length).toBeLessThanOrEqual(20);
+    expect(body.issues[0].path).toEqual(['data', 'tasks', 0]);
+    expect(body.truncated).toBe(true);
+    expect(snapshot()).toEqual(before);
+
+    // One bad row: its issue comes back with no flag
+    const one = JSON.parse(JSON.stringify(exportAll(db, { includeSecrets: false, now: T0 })));
+    one.data.tasks[0] = 5;
+    const single = await app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: one });
+    expect(single.json().issues).toHaveLength(1);
+    expect(single.json()).not.toHaveProperty('truncated');
+  });
+
   it('› a storage error during restore is a 500, and nothing changes', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const file = exportAll(db, { includeSecrets: false, now: T0 });
