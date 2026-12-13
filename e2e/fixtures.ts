@@ -56,8 +56,6 @@ type Json = Record<string, unknown>;
 
 export class Api {
   readonly base: string;
-  /** The session cookie, once `login` has signed in. */
-  private cookie: string | null = null;
 
   constructor(base: string) {
     this.base = base;
@@ -67,7 +65,6 @@ export class Api {
     const headers: Record<string, string> = {};
     // Every mutation sends the JSON content type, a bodiless one too (the server's CSRF guard)
     if (method !== 'GET') headers['content-type'] = 'application/json';
-    if (this.cookie) headers.cookie = this.cookie;
     const response = await fetch(this.base + path, {
       method,
       headers,
@@ -82,16 +79,6 @@ export class Api {
   post = <T>(path: string, body?: unknown) => this.call<T>('POST', path, body);
   patch = <T>(path: string, body?: unknown) => this.call<T>('PATCH', path, body);
   delete = <T>(path: string, body?: unknown) => this.call<T>('DELETE', path, body);
-
-  async login(passcode: string): Promise<void> {
-    const response = await fetch(this.base + '/api/auth/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ passcode }),
-    });
-    if (!response.ok) throw new Error(`login → ${response.status}`);
-    this.cookie = response.headers.get('set-cookie')?.split(';')[0] ?? null;
-  }
 
   boards = () => this.get<Board[]>('/api/boards');
   sectors = () => this.get<Sector[]>('/api/sectors');

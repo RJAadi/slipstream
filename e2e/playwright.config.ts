@@ -23,6 +23,8 @@ export default defineConfig({
   retries: 0,
   forbidOnly: !!process.env.CI,
   reporter: [['list']],
+  // The time and touch specs wait in real time by design; a "slow test file" note says nothing
+  reportSlowTests: null,
   use: {
     ...devices['Desktop Chrome'],
     viewport: { width: 1440, height: 900 },
