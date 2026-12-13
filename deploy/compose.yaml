@@ -1,0 +1,23 @@
+services:
+  slipstream:
+    image: slipstream:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:4780:4780"
+    volumes:
+      - slipstream-data:/data
+    environment:
+      # Optional: uncomment to override defaults
+      # PORT: "4780"
+      # HOST: "0.0.0.0"
+      # DATA_DIR: "/data"
+      # PUBLIC_URL: "https://slipstream.example.com"
+      # SLIPSTREAM_PASSCODE: "your-passcode-here"
+      # TZ: "America/New_York"
+      # TRUST_PROXY: "1"
+    restart: unless-stopped
+
+volumes:
+  slipstream-data:

@@ -51,6 +51,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: false,
     bodyLimit: 1024 * 1024, // 1 MB
+    trustProxy: (deps.config.trustProxy ?? false) as any,
   });
 
   // Cookie support

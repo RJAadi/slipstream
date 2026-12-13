@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: slipstream
+  annotations:
+    # Add ingress class and other annotations as needed
+    # Example for nginx ingress controller:
+    # nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  rules:
+    - host: slipstream.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: slipstream
+                port:
+                  number: 4780
+  # Optional: add TLS configuration
+  # tls:
+  #   - hosts:
+  #       - slipstream.example.com
+  #     secretName: slipstream-tls
