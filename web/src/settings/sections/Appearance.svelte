@@ -15,6 +15,7 @@
   import Select from '../../ui/Select.svelte';
   import Switch from '../../ui/Switch.svelte';
   import { saveSettings } from '../save.ts';
+  import { withCurrent } from '../withCurrent.ts';
   import CustomTheme from './CustomTheme.svelte';
   import { zoneHint, zoneLabel } from '../zoneHint.ts';
 
@@ -182,7 +183,7 @@
       <p class="st-hint">Scales the text.</p>
       <Segmented
         label="Text size"
-        options={(SCALES.includes(display.textScale) ? SCALES : [...SCALES, display.textScale].sort()).map((s) => ({
+        options={withCurrent(SCALES, display.textScale).map((s) => ({
           value: s,
           label: `${Math.round(s * 100)}%`,
         }))}

@@ -9,6 +9,7 @@
   import Select from '../../ui/Select.svelte';
   import Switch from '../../ui/Switch.svelte';
   import { saveSettings } from '../save.ts';
+  import { withCurrent } from '../withCurrent.ts';
 
   interface Props {
     state: AppState;
@@ -37,7 +38,7 @@
       <p class="st-hint">How long to press and hold a task before its menu opens (on touch screens, or instead of a right-click).</p>
       <Segmented
         label="Long-press"
-        options={LONG_PRESS.map((ms) => ({ value: ms, label: `${ms / 1000} s` }))}
+        options={withCurrent(LONG_PRESS, behaviour.longPressMs).map((ms) => ({ value: ms, label: `${ms / 1000} s` }))}
         value={behaviour.longPressMs}
         onchange={(longPressMs) => void saveSettings(app, { behaviour: { longPressMs } })}
       />
