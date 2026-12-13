@@ -46,7 +46,7 @@ describe('the tab badge', () => {
     expect(document.title).toBe('Slipstream');
   });
 
-  it('draws the count on the favicon in Overdue Red, and puts the plain favicon back at 0', () => {
+  it('draws the count on the favicon in Overdue Red, and only the mark at 0', () => {
     setBadge(3);
     expect(icon()).toBe(BADGED);
     const text = drawn.calls.find((c) => c.op === 'fillText');
@@ -56,8 +56,30 @@ describe('the tab badge', () => {
     expect(fills).toContain('#d13438');
     expect(drawn.calls.indexOf(text!)).toBeGreaterThan(drawn.calls.findIndex((c) => c.op === 'fill' && c.fillStyle.toLowerCase() === '#d13438'));
 
+    const at = drawn.calls.length;
     setBadge(0);
-    expect(icon()).toBe(PLAIN);
+    // At 0 the mark is drawn again, through the same canvas, with no disc and no figure
+    const plain = drawn.calls.slice(at);
+    expect(plain.some((c) => c.op === 'roundRect')).toBe(true);
+    expect(plain.filter((c) => c.op === 'arc' || c.op === 'fillText')).toEqual([]);
+    expect(plain.map((c) => c.fillStyle.toLowerCase())).not.toContain('#d13438');
+    expect(icon()).toBe(BADGED);
+  });
+
+  it('at 0 draws the plain mark in the theme\'s primary (Teal), not the blue the page starts with', () => {
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#037679');
+    document.documentElement.style.setProperty('--md-sys-color-on-primary', '#fffffe');
+    setBadge(0);
+    expect(icon()).toBe(BADGED);
+    const fills = drawn.calls.filter((c) => c.op === 'fill').map((c) => c.fillStyle.toLowerCase());
+    expect(fills).toEqual(['#037679', '#fffffe', '#fffffe']);
+    // A theme change redraws it; the same theme again draws nothing
+    const before = drawn.calls.length;
+    redrawBadge();
+    expect(drawn.calls.length).toBe(before);
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#b6480e');
+    redrawBadge();
+    expect(drawn.calls.slice(before).find((c) => c.op === 'fill')?.fillStyle.toLowerCase()).toBe('#b6480e');
   });
 
   it('keeps a long count short on the icon, and redraws only when the count changes', () => {
@@ -71,10 +93,12 @@ describe('the tab badge', () => {
     expect(document.title).toBe('(4) Slipstream');
   });
 
-  it('only changes the title where a canvas can’t be drawn on', () => {
+  it('only changes the title where a canvas can’t be drawn on, and keeps the page\'s own icon', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null);
     setBadge(2);
     expect(document.title).toBe('(2) Slipstream');
+    expect(icon()).toBe(PLAIN);
+    setBadge(0);
     expect(icon()).toBe(PLAIN);
   });
 

@@ -1,7 +1,8 @@
 /**
  * The tab carries the count of unacknowledged notifications: in its title,
  * "(3) Slipstream", and as a badge in Overdue Red drawn over the favicon. At 0
- * both go back to plain.
+ * the title goes back to plain and the favicon is the mark alone, still in
+ * the theme's colours.
  */
 
 import { STATUS_COLORS } from '../theme/fluent.ts';
@@ -34,7 +35,7 @@ function rounded(ctx: Ctx, x: number, y: number, w: number, h: number, r: number
   else ctx.rect(x, y, w, h);
 }
 
-/** The app mark as the top bar draws it (`brand.ts`, scaled), then the count on a red disc at its top right. */
+/** The app mark as the top bar draws it (`brand.ts`, scaled), then any count on a red disc at its top right. */
 function draw(ctx: Ctx, label: string, colors: { bg: string; fg: string }) {
   const u = SIZE / MARK.size;
   ctx.clearRect(0, 0, SIZE, SIZE);
@@ -48,6 +49,7 @@ function draw(ctx: Ctx, label: string, colors: { bg: string; fg: string }) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  if (!label) return;
 
   // A clear ring parts the disc from the mark, whatever the colour of the tab behind
   const cx = SIZE - 21;
@@ -79,10 +81,10 @@ function iconLink(doc: Document): HTMLLinkElement | null {
 let shown = 0;
 
 /**
- * Show `count` on the tab: the title, and the favicon badge, drawn in the
- * theme's colours. The plain icon's address is kept on its link, so 0 puts
- * back exactly what the page started with. Where no canvas can be drawn on,
- * only the title changes.
+ * Show `count` on the tab: the title, and the favicon drawn in the theme's
+ * colours, with the badge when there is a count and the mark alone at 0.
+ * Where no canvas can be drawn on, only the title changes and the page's own
+ * icon (its address kept on the link) stays.
  */
 export function setBadge(count: number, doc: Document = document): void {
   shown = count;
@@ -94,20 +96,19 @@ export function setBadge(count: number, doc: Document = document): void {
   if (link.dataset.plain === undefined) link.dataset.plain = link.getAttribute('href') ?? '';
   const label = count > 0 ? iconCount(count) : '';
   const colors = markColors(doc);
-  // What is drawn: the figure and the mark's colours (a theme change redraws it)
-  const key = label && `${label} ${colors.bg} ${colors.fg}`;
-  if ((link.dataset.badge ?? '') === key) return;
+  // What is drawn: the figure (none at 0) and the mark's colours (a theme change redraws it)
+  const key = `${label || 'mark'} ${colors.bg} ${colors.fg}`;
+  if (link.dataset.badge === key) return;
 
-  if (!label) {
-    link.setAttribute('href', link.dataset.plain);
-    delete link.dataset.badge;
-    return;
-  }
   const canvas = doc.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) {
+    link.setAttribute('href', link.dataset.plain);
+    delete link.dataset.badge;
+    return;
+  }
   draw(ctx, label, colors);
   link.setAttribute('href', canvas.toDataURL('image/png'));
   link.dataset.badge = key;
