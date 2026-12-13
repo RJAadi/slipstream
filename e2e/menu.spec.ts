@@ -37,7 +37,8 @@ test.describe('right-click', () => {
     await openBoard(page);
   });
 
-  test('opens the menu at the pointer with every action, and Esc closes it', async ({ page }) => {
+  // Acknowledge joins the list only while the task has something waiting: time.spec covers it
+  test('opens the menu at the pointer with the task’s actions, and Esc closes it', async ({ page }) => {
     const box = (await strip(page, 'Renew the lease').boundingBox())!;
     const at = { x: box.x + 160, y: box.y + box.height / 2 };
     await page.mouse.click(at.x, at.y, { button: 'right' });
@@ -141,9 +142,14 @@ test.describe('long-press on a touchscreen', () => {
     };
   }
 
+  /** Two frames on: anything the last input set off (the click after a lift) has happened. */
+  const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
   test('a press held for the long-press time opens the menu; a shorter one is a tap', async ({ page, api }) => {
-    // A long-press time other than the default, so the menu is seen to follow the setting
-    const longPressMs = 800;
+    // A long-press time other than the 500 ms default. Each press is looked at 850 ms in, past the
+    // default and short of the setting (350 ms either side), so a menu at the default time is seen.
+    const longPressMs = 1200;
+    const between = 850;
     await api.patch('/api/settings', { behaviour: { longPressMs } });
     const tasks = await api.board('Tasks');
     const lease = await api.createTask(tasks.id, 'Renew the lease', { eta: iso(Date.now() + 3 * HOUR) });
@@ -152,25 +158,34 @@ test.describe('long-press on a touchscreen', () => {
     const x = box.x + 160;
     const y = box.y + box.height / 2;
     const touch = await finger(page);
+    // Taken before the touch is sent, so it overstates how long the page has had the press: a check
+    // that it is short of the setting holds for the page too, and one that it has passed it as well
+    let pressed = 0;
+    const press = async () => {
+      pressed = Date.now();
+      await touch.down(x, y);
+      await page.waitForTimeout(between - (Date.now() - pressed));
+    };
 
-    // Shorter than the long-press time: no menu, and the lift is a tap, which opens the card
-    await touch.down(x, y);
-    await page.waitForTimeout(longPressMs / 2);
+    // Lifted between the default and the setting: no menu came, and the lift is a tap, which opens the card
+    await press();
+    await expect(taskMenu(page)).toHaveCount(0);
     await touch.up();
+    expect(Date.now() - pressed).toBeLessThan(longPressMs);
     await expect(page.locator('.xo')).toBeVisible();
-    // Past the time the long-press would have fired, still no menu
-    await page.waitForTimeout(longPressMs / 2 + 200);
     await expect(taskMenu(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.xo')).toHaveCount(0);
 
-    // Held: the menu opens once the long-press time has passed, not before
-    const pressed = Date.now();
-    await touch.down(x, y);
+    // Held: still no menu between the default and the setting; it opens once the setting's time has passed
+    await press();
+    await expect(taskMenu(page)).toHaveCount(0);
+    expect(Date.now() - pressed).toBeLessThan(longPressMs);
     await expect(taskMenu(page)).toBeVisible();
     expect(Date.now() - pressed).toBeGreaterThanOrEqual(longPressMs);
     await touch.up();
     // The lift opens no card under the menu
+    await frames(page);
     await expect(taskMenu(page)).toBeVisible();
     await expect(page.locator('.xo')).toHaveCount(0);
 
