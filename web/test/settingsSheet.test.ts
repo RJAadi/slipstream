@@ -11,6 +11,8 @@ import { AppState } from '../src/lib/state.svelte.ts';
 import { TimeStore } from '../src/lib/time.svelte.ts';
 import { router } from '../src/lib/router.svelte.ts';
 import SettingsSheet from '../src/settings/SettingsSheet.svelte';
+import ConfirmHost from '../src/ui/ConfirmHost.svelte';
+import { confirms } from '../src/ui/confirm.svelte.ts';
 import { boardsBootstrap } from './fixtures/boards.ts';
 
 beforeAll(() => {
@@ -38,6 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  confirms.current?.answer(false);
   time.stop();
   router.navigate({ name: 'board' });
   document.body.innerHTML = '';
@@ -77,5 +80,48 @@ describe('the Settings sheet', () => {
     link.focus();
     await settle();
     expect(document.activeElement).toBe(link);
+  });
+
+  it('leaves the focus alone when it falls out of a confirm dialog open above it', async () => {
+    render(ConfirmHost);
+    void confirms.ask({ title: 'Restore this backup?', message: 'It replaces everything.', confirmLabel: 'Restore' });
+    await settle();
+    const dialog = screen.getByRole('alertdialog', { name: 'Restore this backup?' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    // A press on the dialog's own surface (not a control) blurs the button: focus is on <body>, but the dialog is the top layer
+    cancel.blur();
+    await settle();
+    expect(document.activeElement).not.toBe(sheet());
+    expect(dialog.isConnected).toBe(true);
+  });
+
+  it('takes the keys back when the focus is on <body> with no focusout (the control was removed)', async () => {
+    const onBoard = vi.fn();
+    window.addEventListener('keydown', onBoard);
+    try {
+      const gone = sheet().appendChild(document.createElement('button'));
+      gone.focus();
+      gone.remove();
+      await settle();
+      expect(document.activeElement).toBe(document.body);
+
+      // A board shortcut pressed now is the sheet's: the focus comes back to it, and the board behind never sees the key
+      press(document.body, 'j');
+      expect(document.activeElement).toBe(sheet());
+      expect(onBoard).not.toHaveBeenCalled();
+
+      // And Escape from there closes Settings
+      const again = sheet().appendChild(document.createElement('button'));
+      again.focus();
+      again.remove();
+      await settle();
+      press(document.body, 'Escape');
+      await settle();
+      expect(router.route.name).toBe('board');
+      expect(onBoard).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', onBoard);
+    }
   });
 });

@@ -84,19 +84,35 @@
     }
   }
 
+  /** A modal layer above the sheet (a confirm, Delete board, New field): the focus is that layer's business. */
+  const layerAbove = () => !!document.querySelector('.dialog');
+
   /**
-   * Focus can fall out of the sheet onto the page: the button it was on goes
-   * disabled while its action runs (Back up now, a restore) or goes away, or a
-   * confirm dialog closes onto such a button. It comes back to the sheet, so
-   * the keys and a screen reader stay in the modal and the board's shortcuts
-   * don't act behind it. Closing blurs too, but the route has changed by then.
+   * While the sheet is open and nothing above it, focus that falls to <body>
+   * comes back to the sheet: the button it was on went disabled while its
+   * action ran (Back up now, a restore) or went away. The keys and a screen
+   * reader stay in the modal, and the board's shortcuts don't act behind it.
    */
   function onFocusOut(e: FocusEvent) {
-    if (e.relatedTarget) return;
+    if (!open || e.relatedTarget) return;
     queueMicrotask(() => {
       const active = document.activeElement;
-      if (open && sheet?.isConnected && (!active || active === document.body)) sheet.focus({ preventScroll: true });
+      if (open && sheet?.isConnected && (!active || active === document.body) && !layerAbove()) sheet.focus({ preventScroll: true });
     });
+  }
+
+  /**
+   * Some engines drop the focus to <body> without a focusout when the focused
+   * control is removed. The next key then comes to the sheet, before the
+   * board's shortcuts can see it, and the sheet handles it (Escape, Tab).
+   */
+  function onKeyCapture(e: KeyboardEvent) {
+    if (!open || !sheet?.isConnected || layerAbove()) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    e.stopPropagation();
+    sheet.focus({ preventScroll: true });
+    onkeydown(e);
   }
 
   // Opening puts focus on the current section in the rail; closing (any way: Escape, the route, Back) sends it to the Settings button
@@ -122,7 +138,7 @@
   });
 </script>
 
-<svelte:document onfocusout={onFocusOut} />
+<svelte:document onfocusout={onFocusOut} onkeydowncapture={onKeyCapture} />
 
 {#if open}
   <div class="st-layer">
