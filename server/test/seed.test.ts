@@ -12,6 +12,8 @@ import * as settingsRepo from '../src/repo/settings.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
 import * as alarmsRepo from '../src/repo/alarms.ts';
 import * as notificationsRepo from '../src/repo/notifications.ts';
+import * as secretsRepo from '../src/repo/secrets.ts';
+import { failing } from './helpers.ts';
 import { createScheduler } from '../src/scheduler/scheduler.ts';
 import { createDispatcher } from '../src/notify/dispatcher.ts';
 import { generateKeyBetween } from 'fractional-indexing';
@@ -52,6 +54,19 @@ describe('seed', () => {
     const fields = fieldsRepo.list(db);
     expect(fields).toHaveLength(7);
     expect(fields.every(f => f.builtin)).toBe(true);
+  });
+
+  it('a first run that fails part-way leaves nothing behind, so the next start seeds in full', async () => {
+    // Fails at the server secret, after the fields, sectors and boards
+    await expect(failing(db, 'INSERT ON secret', () => seed(db, systemClock, 'correct horse'))).rejects.toThrow(/forced failure/);
+    expect(boardsRepo.list(db)).toEqual([]);
+    expect(sectorsRepo.list(db)).toEqual([]);
+    expect(fieldsRepo.list(db)).toEqual([]);
+
+    await seed(db, systemClock, 'correct horse');
+    expect(boardsRepo.list(db)).toHaveLength(2);
+    expect(secretsRepo.get(db, 'server_secret')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(secretsRepo.get(db, 'passcode_hash')).toMatch(/^scrypt\$/);
   });
 
   it('does not seed twice', async () => {

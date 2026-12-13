@@ -54,6 +54,10 @@ function rankSequence(): () => string {
 /**
  * First-run seed: creates initial boards, sectors, fields, and secrets if database is empty
  * Also handles env passcode hashing if provided and no hash exists yet
+ *
+ * The first run is one transaction, the env passcode hashed before it (hashing
+ * is async), so a crash part-way leaves an empty database that the next start
+ * seeds again, rather than boards with no server secret.
  */
 export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string | null): Promise<void> {
   const boards = boardsRepo.list(db);
@@ -65,7 +69,14 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
     return;
   }
 
+  if (envPasscode) checkEnvPasscode(envPasscode);
+  const passcodeHash = envPasscode ? await hashPasscode(envPasscode) : null;
   const now = new Date(clock.now()).toISOString();
+  tx(db, () => seedFirstRun(db, now, passcodeHash));
+}
+
+/** The first run's rows and secrets; runs inside the caller's transaction. */
+function seedFirstRun(db: DatabaseSync, now: string, passcodeHash: string | null): void {
 
   // Create built-in fields
   for (const field of BUILTIN_FIELDS) {
@@ -125,9 +136,15 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
   const serverSecret = randomBytes(32).toString('base64url');
   secretsRepo.put(db, 'server_secret', serverSecret);
 
-  // Hash and store env passcode if provided
-  if (envPasscode) {
-    await seedEnvPasscode(db, envPasscode);
+  // Store the env passcode's hash if one was given
+  if (passcodeHash && !secretsRepo.get(db, 'passcode_hash')) secretsRepo.put(db, 'passcode_hash', passcodeHash);
+}
+
+/** An env passcode outside 4 to 128 characters stops the server. */
+function checkEnvPasscode(passcode: string): void {
+  if (passcode.length < 4 || passcode.length > 128) {
+    console.error(`Error: SLIPSTREAM_PASSCODE must be between 4 and 128 characters (got ${passcode.length})`);
+    process.exit(1);
   }
 }
 
@@ -135,11 +152,7 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
  * Hash and store the env passcode if no hash exists
  */
 async function seedEnvPasscode(db: DatabaseSync, passcode: string): Promise<void> {
-  // Validate passcode length
-  if (passcode.length < 4 || passcode.length > 128) {
-    console.error(`Error: SLIPSTREAM_PASSCODE must be between 4 and 128 characters (got ${passcode.length})`);
-    process.exit(1);
-  }
+  checkEnvPasscode(passcode);
 
   const existingHash = secretsRepo.get(db, 'passcode_hash');
   if (existingHash) {
