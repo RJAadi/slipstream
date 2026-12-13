@@ -24,7 +24,7 @@
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import TuckedHeader from './TuckedHeader.svelte';
-  import { MAX_SPLIT, MIN_SPLIT, standby } from './standby.svelte.ts';
+  import { MAIN_MIN, MIN_SPLIT, maxSplitFor, standby } from './standby.svelte.ts';
 
   interface Props {
     state: AppState;
@@ -61,12 +61,12 @@
   let section = $state<HTMLElement>();
   let resizing = $state(false);
 
+  // The main boards keep MAIN_MIN of the window even when it gets shorter than the split was set for
+  const AREA = '(100vh - var(--top-h) - var(--banner-h))';
   const height = $derived(
     !hasOpen
       ? 'var(--sb-tucked)'
-      : standby.ratio === null
-        ? 'var(--sb-open)'
-        : `calc((100vh - var(--top-h) - var(--banner-h)) * ${standby.ratio})`
+      : `max(var(--sb-tucked), min(${standby.ratio === null ? 'var(--sb-open)' : `calc(${AREA} * ${standby.ratio})`}, calc(${AREA} - ${MAIN_MIN}px)))`
   );
 
   /** False until the row first has its height: the page grid laid out with the tucked row before that. */
@@ -109,7 +109,7 @@
     // Keep the grab point under the pointer
     const grab = e.clientY - section.getBoundingClientRect().top;
     resizing = true;
-    const move = (ev: PointerEvent) => standby.resize((window.innerHeight - (ev.clientY - grab)) / areaHeight(), false);
+    const move = (ev: PointerEvent) => standby.resize(Math.min(maxSplit(), (window.innerHeight - (ev.clientY - grab)) / areaHeight()), false);
     const up = () => {
       resizing = false;
       if (standby.ratio !== null) standby.resize(standby.ratio);
@@ -125,10 +125,10 @@
   function onSplitKey(e: KeyboardEvent) {
     const now = standby.ratio ?? defaultRatio();
     const to =
-      e.key === 'ArrowUp' ? now + SPLIT_STEP : e.key === 'ArrowDown' ? now - SPLIT_STEP : e.key === 'Home' ? MAX_SPLIT : e.key === 'End' ? MIN_SPLIT : null;
+      e.key === 'ArrowUp' ? now + SPLIT_STEP : e.key === 'ArrowDown' ? now - SPLIT_STEP : e.key === 'Home' ? maxSplit() : e.key === 'End' ? MIN_SPLIT : null;
     if (to === null) return;
     e.preventDefault();
-    standby.resize(to);
+    standby.resize(Math.min(maxSplit(), to));
   }
 
   /** The default split (`--sb-open`) as a share of the window under the top bar and banner. */
@@ -136,7 +136,15 @@
     return Math.min(480, Math.max(340, window.innerHeight * 0.46)) / areaHeight();
   }
 
-  const splitPercent = $derived(Math.round((standby.ratio ?? defaultRatio()) * 100));
+  /** The tallest the split may go in this window. */
+  function maxSplit(): number {
+    return maxSplitFor(areaHeight());
+  }
+
+  // Read again as the window's height changes
+  let innerHeight = $state(window.innerHeight);
+  const splitMax = $derived((void innerHeight, maxSplit()));
+  const splitPercent = $derived(Math.round(Math.min(splitMax, standby.ratio ?? defaultRatio()) * 100));
 
   // ---- Opening and tucking, with headers moving to their new places ----
 
@@ -262,6 +270,8 @@
   }
 </script>
 
+<svelte:window bind:innerHeight />
+
 <section
   bind:this={section}
   class="standby"
@@ -279,7 +289,7 @@
       aria-orientation="horizontal"
       aria-label="Resize the standby boards"
       aria-valuemin={MIN_SPLIT * 100}
-      aria-valuemax={MAX_SPLIT * 100}
+      aria-valuemax={Math.round(splitMax * 100)}
       aria-valuenow={splitPercent}
       tabindex="0"
       onpointerdown={onSplitDown}

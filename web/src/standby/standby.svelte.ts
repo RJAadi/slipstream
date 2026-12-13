@@ -10,7 +10,13 @@ import { getPrefs, setPrefs } from '../lib/prefs.ts';
 export const MIN_SPLIT = 0.25;
 export const MAX_SPLIT = 0.75;
 
+/** However tall the split, the main boards keep this much height (px): a header and a strip clear of the FAB. */
+export const MAIN_MIN = 240;
+
 export const clampSplit = (ratio: number) => Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, ratio));
+
+/** The tallest split a window of `area` px under the top bar (and banner) allows: MAX_SPLIT, or less to keep MAIN_MIN. */
+export const maxSplitFor = (area: number) => Math.max(MIN_SPLIT, Math.min(MAX_SPLIT, (area - MAIN_MIN) / area));
 
 export class StandbyView {
   /** Open boards, in the order they were opened. */
