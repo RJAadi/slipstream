@@ -3,7 +3,7 @@
   import { AppState } from '../lib/state.svelte.ts';
   import { TimeStore } from '../lib/time.svelte.ts';
   import { connectEvents } from '../lib/sse.ts';
-  import { api } from '../lib/api.ts';
+  import { api, ApiError } from '../lib/api.ts';
   import { session } from '../lib/session.svelte.ts';
   import { taskActions } from '../lib/actions.ts';
   import { installShortcuts, keepFocus } from '../lib/keyboard.ts';
@@ -34,6 +34,7 @@
   import { router } from '../lib/router.svelte.ts';
   import { search } from '../search/search.svelte.ts';
   import SettingsSheet from '../settings/SettingsSheet.svelte';
+  import Button from '../ui/Button.svelte';
 
   interface AppContext {
     appState: AppState;
@@ -45,6 +46,8 @@
   }
 
   let ctx = $state<AppContext | null>(null);
+  /** Why the first load failed (anything but a 401), shown with Retry; null while loading or loaded. */
+  let bootError = $state<string | null>(null);
 
   // Which tab puts up system notifications, and the chime's audio (made on the first press or key)
   let election: LeaderElection | null = null;
@@ -59,15 +62,23 @@
     else await boot();
   });
 
+  /** What went wrong with a load, in a few words. */
+  function loadFailure(error: unknown): string {
+    if (error instanceof ApiError) return `The server answered ${error.status} (${error.code}).`;
+    return 'The server can’t be reached.';
+  }
+
   /** Load everything and go live: the board, its events, the theme. */
   async function boot() {
+    bootError = null;
     let bootstrap;
     try {
       bootstrap = await api.bootstrap.get();
     } catch (error) {
-      // A 401 has already put up Login; anything else is a failure to load
+      // A 401 has already put up Login; anything else is a failure to load, shown with Retry
       if (session.signedOut) return;
-      throw error;
+      bootError = loadFailure(error);
+      return;
     }
     if (session.signedOut) return;
     const appState = new AppState(bootstrap);
@@ -268,6 +279,13 @@
     ondismiss={(id) => ctx?.appState.dismissSnack(id)}
     onhold={(held) => ctx?.appState.holdSnack(held)}
   />
+{:else if bootError}
+  <div class="loading">
+    <div class="load-failed" role="alert">
+      <p>Couldn’t load Slipstream. {bootError}</p>
+      <Button variant="filled" onclick={() => void boot()}>Retry</Button>
+    </div>
+  </div>
 {:else}
   <div class="loading">Loading...</div>
 {/if}
@@ -279,5 +297,18 @@
     height: 100%;
     font: 400 calc(16px * var(--text-scale))/calc(24px * var(--text-scale)) var(--font-ui);
     color: var(--md-sys-color-on-surface-3);
+  }
+
+  .load-failed {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+    max-width: 40ch;
+    text-align: center;
+    color: var(--md-sys-color-on-surface);
+  }
+
+  .load-failed p {
+    margin: 0;
   }
 </style>
