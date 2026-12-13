@@ -140,4 +140,19 @@ describe('the open card’s tiles', () => {
     expect(box.textContent).toContain('Yes');
     time.stop();
   });
+
+  it('tell a screen reader how to move a checklist item (finding 41)', async () => {
+    const { time } = await setup({
+      checklist: [
+        { id: 'c1', text: 'Find the number', done: false },
+        { id: 'c2', text: 'Call before noon', done: false },
+      ],
+    });
+    const items = [1, 2].map((i) => screen.getByRole('textbox', { name: `Item ${i} of 2` }));
+    for (const item of items) {
+      const hint = document.getElementById(item.getAttribute('aria-describedby') ?? '');
+      expect(hint?.textContent).toBe('Drag the handle, or press Alt with the up or down arrow, to move an item.');
+    }
+    time.stop();
+  });
 });

@@ -20,6 +20,7 @@
 
   let { spec }: Props = $props();
   const card = useCard();
+  const uid = $props.id();
 
   const items = $derived(card.task.checklist);
   const done = $derived(items.filter((i) => i.done).length);
@@ -194,6 +195,7 @@
             class="x-input chk-text"
             value={item.text}
             aria-label="Item {index + 1} of {items.length}"
+            aria-describedby="cl-hint-{uid}"
             onkeydown={(e) => onItemKey(e, item, index)}
             onblur={(e) => rename(item, (e.currentTarget as HTMLInputElement).value)}
           />
@@ -223,6 +225,7 @@
         </li>
       {/if}
     </ul>
+    <p class="cl-vh" id="cl-hint-{uid}">Drag the handle, or press Alt with the up or down arrow, to move an item.</p>
   {:else if !adding}
     <div class="x-empty">No checklist yet.</div>
   {/if}
@@ -249,6 +252,17 @@
 </TileFrame>
 
 <style>
+  /* Read out with each item, not shown */
+  .cl-vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .chk-list {
     display: flex;
     flex-direction: column;
