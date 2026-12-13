@@ -9,7 +9,9 @@ import { openDb, migrate } from './db/db.ts';
 import { seed } from './seed.ts';
 import { buildApp } from './http/app.ts';
 import { EventBus } from './events.ts';
-import { systemClock } from './scheduler/clock.ts';
+import { systemClock, serverTimeZone } from './scheduler/clock.ts';
+import { createScheduler } from './scheduler/scheduler.ts';
+import { createDispatcher } from './notify/dispatcher.ts';
 
 async function main() {
   // Load configuration
@@ -28,14 +30,23 @@ async function main() {
   // Seed initial data
   await seed(db, systemClock);
 
-  // Build app
+  // Scheduler and notification delivery
   const bus = new EventBus();
-  const app = buildApp({ db, bus, config, clock: systemClock });
+  const tz = serverTimeZone(config.tz);
+  const dispatcher = createDispatcher({ db, bus, clock: systemClock, publicUrl: config.publicUrl, tz });
+  const scheduler = createScheduler({ db, bus, clock: systemClock, dispatcher, tz });
+
+  // Build app
+  const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher });
+
+  // Catch up on anything missed while the server was down, then keep running.
+  void scheduler.start();
 
   // Graceful shutdown
   const shutdown = async () => {
     console.log('Shutting down...');
     try {
+      await scheduler.stop();
       await app.close();
       db.close();
       process.exit(0);

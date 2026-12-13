@@ -12,7 +12,15 @@ export type Level = 0 | 1 | 2 | 3;
 export type SortMode = 'eta' | 'priority' | 'blend' | 'manual';
 
 // Entity types
-export type EntityName = 'board' | 'sector' | 'field' | 'task' | 'alarm' | 'template' | 'channel';
+export type EntityName =
+  | 'board'
+  | 'sector'
+  | 'field'
+  | 'task'
+  | 'alarm'
+  | 'template'
+  | 'channel'
+  | 'notification';
 
 // Fluent 2 color keys (all 49 shared colors)
 export const FLUENT_COLOR_KEYS = [

@@ -14,6 +14,7 @@ import * as templatesRepo from '../../repo/templates.ts';
 import * as channelsRepo from '../../repo/channels.ts';
 import * as notificationsRepo from '../../repo/notifications.ts';
 import * as settingsRepo from '../../repo/settings.ts';
+import { redactChannel } from '../../notify/ntfy.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   app.get('/api/bootstrap', async () => {
@@ -43,7 +44,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       tasks: boardScopeTasks,
       alarms: boardScopeAlarms,
       templates: templatesRepo.list(db),
-      channels: channelsRepo.list(db),
+      channels: channelsRepo.list(db).map(redactChannel),
       settings: settingsRepo.get(db),
       notifications: unackedNotifications,
       auth: {
