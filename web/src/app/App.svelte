@@ -1,13 +1,21 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { AppState } from '../lib/state.svelte.ts';
   import { TimeStore } from '../lib/time.svelte.ts';
   import { connectEvents } from '../lib/sse.ts';
   import { api } from '../lib/api.ts';
+  import { taskActions } from '../lib/actions.ts';
+  import { installShortcuts, keepFocus } from '../lib/keyboard.ts';
   import { applyTheme } from '../theme/apply.ts';
+  import { reducedMotion } from '../motion/tokens.ts';
   import TopBar from './TopBar.svelte';
+  import ShortcutSheet from './ShortcutSheet.svelte';
   import BoardsArea from '../board/BoardsArea.svelte';
   import CardHost from '../card/CardHost.svelte';
+  import { openCreateCard } from '../card/open.svelte.ts';
+  import ContextMenu, { taskMenus } from '../menu/ContextMenu.svelte';
+  import { taskKey } from '../menu/taskMenu.ts';
   import Snackbar from '../ui/Snackbar.svelte';
 
   interface AppContext {
@@ -52,6 +60,33 @@
     if (ctx?.appState.needsBootstrap) void rebootstrap(ctx.appState);
   });
 
+  // ---- Keyboard shortcuts ----
+
+  let helpOpen = $state(false);
+  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
+  const reduced = $derived(!!ctx && reducedMotion(ctx.appState.settings.display.motion, osReduced.current));
+
+  $effect(() => {
+    if (!ctx) return;
+    const { appState: app, timeStore: time } = ctx;
+    const actions = taskActions(app, { now: () => time.now });
+    return installShortcuts({
+      cardOpen: () => !!document.querySelector('.xo'),
+      newTask: () => openCreateCard({}),
+      // Until search arrives this focuses the top bar's field, if there is one
+      search: () => document.querySelector<HTMLInputElement>('.topbar .search input')?.focus(),
+      help: () => (helpOpen = true),
+      task: (shortcut, id, strip) => {
+        if (shortcut.kind === 'menu') {
+          taskMenus.open({ taskId: id, strip, at: null, viaKeyboard: true });
+          return;
+        }
+        const task = app.tasksById.get(id);
+        if (task && taskKey(shortcut, task, app, { now: time.now, actions })) keepFocus(id);
+      },
+    });
+  });
+
   onDestroy(() => {
     if (ctx?.disconnectSSE) ctx.disconnectSSE();
     if (ctx?.timeStore) ctx.timeStore.stop();
@@ -65,9 +100,13 @@
 
   <CardHost state={ctx.appState} time={ctx.timeStore} />
 
-  {#if ctx.appState.snackbarMessage}
-    <Snackbar message={ctx.appState.snackbarMessage} />
+  <ContextMenu state={ctx.appState} time={ctx.timeStore} />
+
+  {#if helpOpen}
+    <ShortcutSheet {reduced} onclose={() => (helpOpen = false)} />
   {/if}
+
+  <Snackbar snack={ctx.appState.snack} ondismiss={(id) => ctx?.appState.dismissSnack(id)} />
 {:else}
   <div class="loading">Loading...</div>
 {/if}

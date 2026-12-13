@@ -1,13 +1,39 @@
+<!--
+  M3 snackbar on the inverse surface, with an optional action (Undo) in
+  inverse primary. It stays in the page as a polite live region, so each new
+  message is announced; a newer message replaces the one on screen.
+-->
 <script lang="ts">
+  import type { Snack } from '../lib/state.svelte.ts';
+
   interface Props {
-    message: string;
+    snack: Snack | null;
+    ondismiss: (id: number) => void;
   }
 
-  let { message }: Props = $props();
+  let { snack, ondismiss }: Props = $props();
+
+  // The last message stays rendered while the snackbar slides away
+  let last: Snack | null = null;
+  const shown = $derived.by(() => (snack ? (last = snack) : last));
+
+  function act() {
+    const current = snack;
+    if (!current?.action) return;
+    ondismiss(current.id);
+    current.action.run();
+  }
 </script>
 
-<div class="snackbar">
-  <span class="snackbar-text">{message}</span>
+<div class="snackbar" class:is-on={!!snack} role="status" aria-live="polite">
+  {#if shown}
+    {#key shown.id}
+      <span class="snackbar-text">{shown.message}</span>
+      {#if shown.action}
+        <button type="button" class="snackbar-act sl" tabindex={snack ? 0 : -1} onclick={act}>{shown.action.label}</button>
+      {/if}
+    {/key}
+  {/if}
 </div>
 
 <style>
@@ -15,27 +41,60 @@
     position: fixed;
     bottom: 24px;
     left: 50%;
-    transform: translateX(-50%);
+    z-index: 85;
     display: flex;
     align-items: center;
+    gap: 4px;
+    max-width: min(560px, calc(100vw - 32px));
     min-height: 48px;
-    padding: 14px 16px;
+    padding: 0 8px 0 16px;
     border-radius: var(--shape-md);
     background: var(--md-sys-color-inverse-surface);
     color: var(--md-sys-color-inverse-on-surface);
     box-shadow: var(--elev-3);
-    z-index: 100;
-    animation: snackbar-in var(--dur-medium2) var(--ease-emphasized-decel);
+    font: 400 14px/20px var(--font-ui);
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 12px);
+    transition:
+      transform var(--dur-medium2) var(--ease-emphasized),
+      opacity var(--dur-short4) linear;
+  }
+
+  .snackbar.is-on {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+  }
+
+  .snackbar:not(:has(.snackbar-act)) {
+    padding-right: 16px;
   }
 
   .snackbar-text {
-    font: 400 14px/20px var(--font-ui);
+    padding: 14px 0;
   }
 
-  @keyframes snackbar-in {
-    from {
-      opacity: 0;
-      transform: translateX(-50%) translateY(10px);
+  .snackbar-act {
+    flex: none;
+    height: 40px;
+    margin-left: 8px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--shape-full);
+    background-color: transparent;
+    color: var(--md-sys-color-inverse-primary);
+    font: 500 14px/20px var(--font-ui);
+    --sl-c: var(--md-sys-color-inverse-primary);
+  }
+
+  .snackbar-act:focus-visible {
+    outline-color: var(--md-sys-color-inverse-primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .snackbar {
+      transition-duration: 1ms;
     }
   }
 </style>

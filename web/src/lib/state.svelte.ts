@@ -17,8 +17,24 @@ import type {
   Id,
   Level,
 } from '@slipstream/shared';
-import { partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
+import { displayAttention, effective, partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
+
+/** How long a snackbar stays up. */
+export const SNACK_MS = 4200;
+
+/** A snackbar's one action, such as Undo. */
+export interface SnackAction {
+  label: string;
+  run: () => void;
+}
+
+/** The snackbar on screen: one at a time, a newer one replaces it. */
+export interface Snack {
+  id: number;
+  message: string;
+  action: SnackAction | null;
+}
 
 interface PendingEdit {
   apply: (task: Task) => void;
@@ -69,9 +85,15 @@ export class AppState {
 
   // UI state
   needsBootstrap = $state(false);
-  snackbarMessage = $state<string | null>(null);
+  snack = $state<Snack | null>(null);
 
-  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private snackTimer: ReturnType<typeof setTimeout> | null = null;
+  private snackCount = 0;
+
+  /** The snackbar's text, if one is up. */
+  get snackbarMessage(): string | null {
+    return this.snack?.message ?? null;
+  }
 
   constructor(bootstrap: Bootstrap) {
     this.loadBootstrap(bootstrap);
@@ -82,14 +104,40 @@ export class AppState {
     this.loadBootstrap(bootstrap);
   }
 
-  /** Show a short message in the snackbar. */
-  toast(message: string, ms = 4000): void {
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.snackbarMessage = message;
-    this.toastTimer = setTimeout(() => {
-      this.snackbarMessage = null;
-      this.toastTimer = null;
-    }, ms);
+  /**
+   * Show a short message in the snackbar, with an optional action (Undo). It
+   * replaces whatever snackbar is up and goes after `ms`.
+   */
+  toast(message: string, opts: { action?: SnackAction; ms?: number } = {}): void {
+    if (this.snackTimer) clearTimeout(this.snackTimer);
+    const id = ++this.snackCount;
+    this.snack = { id, message, action: opts.action ?? null };
+    this.snackTimer = setTimeout(() => this.dismissSnack(id), opts.ms ?? SNACK_MS);
+  }
+
+  /** Take the snackbar down: only that one when an id is given, so a late timer leaves a newer one up. */
+  dismissSnack(id?: number): void {
+    if (id !== undefined && this.snack?.id !== id) return;
+    if (this.snackTimer) clearTimeout(this.snackTimer);
+    this.snackTimer = null;
+    this.snack = null;
+  }
+
+  /**
+   * A task's attention now: the raw level (with the board's and the task's
+   * due-soon windows) and whether it pulses, i.e. is above what was acknowledged.
+   */
+  attentionOf(task: Task, now: number): { level: Level; pulsing: boolean } {
+    const board = this.boards.find((b) => b.id === task.boardId);
+    const dueSoonWindowMs = board
+      ? effective(task, board, this.settings).dueSoonWindowMs
+      : (task.dueSoonWindowMs ?? this.settings.attention.dueSoonWindowMs);
+    const raw = rawAttention(task, this.alarmsByTask.get(task.id) ?? [], {
+      now,
+      dueSoonWindowMs,
+      alarmLeadMs: this.settings.attention.alarmLeadMs,
+    });
+    return displayAttention(task, raw);
   }
 
   /**
@@ -286,8 +334,7 @@ export class AppState {
           try {
             const fresh = await api.tasks.get(id);
             if (fresh.version >= queue.base.version) queue.base = fresh;
-            this.snackbarMessage = 'Updated elsewhere — refreshed';
-            setTimeout(() => (this.snackbarMessage = null), 3000);
+            this.toast('Updated elsewhere — refreshed', { ms: 3000 });
           } catch {
             // The refetch failed too: this edit is dropped on the last copy known
           }

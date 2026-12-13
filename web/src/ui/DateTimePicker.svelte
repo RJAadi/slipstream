@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { formatClock } from '@slipstream/shared';
-  import { fromWallClock, wallClock } from '../lib/zoned.ts';
+  import { dayAt as zonedDayAt, fromWallClock, wallClock } from '../lib/zoned.ts';
 
   interface Props {
     value: number | null;
@@ -38,11 +38,7 @@
     if (at !== null) onchange(at);
   }
 
-  function dayAt(offsetDays: number, hhmm: string): number | null {
-    const today = wallClock(now, tz);
-    const base = fromWallClock(today.date, '12:00', 'UTC')! + offsetDays * 86_400_000;
-    return fromWallClock(new Date(base).toISOString().slice(0, 10), hhmm, tz);
-  }
+  const dayAt = (offsetDays: number, hhmm: string) => zonedDayAt(now, offsetDays, hhmm, tz);
 
   const picks = $derived.by(() => {
     if (!quick) return [];

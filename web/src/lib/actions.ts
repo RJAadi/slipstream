@@ -1,0 +1,203 @@
+/**
+ * Task actions shared by the context menu, the keyboard shortcuts and the task
+ * card. Every change to a task goes through its edit queue
+ * (`AppState.optimistic`): it shows at once, is sent only after the edits ahead
+ * of it, and its answer or SSE echo is folded into the queue instead of racing
+ * a pending PATCH. Land, Trash and Move put up a snackbar with Undo; when the
+ * change fails, the error message takes that snackbar's place.
+ */
+
+import type { Id, Priority, Task, Template } from '@slipstream/shared';
+import { api, ApiError } from './api.ts';
+import type { AppState, SnackAction } from './state.svelte.ts';
+import { errorWords, taskEdits } from '../card/edits.ts';
+import { clockOpts, whenShort } from '../board/when.ts';
+
+export interface TaskActions {
+  land(id: Id): Promise<void>;
+  /** To do → In progress. */
+  start(id: Id): Promise<void>;
+  /** In progress → To do. */
+  toDo(id: Id): Promise<void>;
+  hold(id: Id, untilMs: number): Promise<void>;
+  unhold(id: Id): Promise<void>;
+  move(id: Id, boardId: Id): Promise<void>;
+  priority(id: Id, priority: Priority): Promise<void>;
+  pin(id: Id, pinned: boolean): Promise<void>;
+  ack(id: Id): Promise<void>;
+  duplicate(id: Id): Promise<void>;
+  saveAsTemplate(id: Id): Promise<void>;
+  trash(id: Id): Promise<void>;
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * The tasks a task sat between on a board, by manual rank, for putting it back
+ * there: the nearest rank below (`afterId`) and above (`beforeId`) its old one.
+ * Tasks never ranked (an empty rank) can't be placed against, so they don't count.
+ */
+export function moveNeighbours(tasks: Task[], id: Id, boardId: Id, rank: string): { afterId?: Id; beforeId?: Id } {
+  let after: Task | null = null;
+  let before: Task | null = null;
+  if (!rank) return {};
+  for (const t of tasks) {
+    if (t.id === id || t.boardId !== boardId || t.trashedAt || t.archivedAt || !t.manualRank) continue;
+    if (t.manualRank < rank && (!after || t.manualRank > after.manualRank)) after = t;
+    if (t.manualRank > rank && (!before || t.manualRank < before.manualRank)) before = t;
+  }
+  return { ...(after && { afterId: after.id }), ...(before && { beforeId: before.id }) };
+}
+
+/**
+ * A template made from a task: named after it, on its board, starting with what
+ * a new task can take from it. The checklist starts undone; a timer keeps its
+ * duration, but an absolute ETA is never copied.
+ */
+export function templateBody(t: Task): { name: string; boardId: Id; defaults: Partial<Task> } {
+  return {
+    name: t.title,
+    boardId: t.boardId,
+    defaults: {
+      sectorId: t.sectorId,
+      priority: t.priority,
+      link: t.link,
+      notes: t.notes,
+      values: t.values,
+      checklist: t.checklist.map((item) => ({ ...item, done: false })),
+      ...(t.etaMode === 'timer' ? { etaMode: 'timer' as const, timerDurationMs: t.timerDurationMs } : {}),
+    },
+  };
+}
+
+export function taskActions(app: AppState, live: { now: () => number }): TaskActions {
+  const get = (id: Id) => app.tasksById.get(id);
+  const fail = (error: unknown) => app.toast(errorWords(error));
+  const edits = (id: Id) =>
+    taskEdits(app, id, {
+      now: live.now,
+      level: () => {
+        const t = get(id);
+        return t ? app.attentionOf(t, live.now()).level : 0;
+      },
+    });
+  /** A change through the task's queue; a failure is put back by the queue and said in the snackbar. */
+  const queue = (id: Id, change: (t: Task) => void, send: () => Promise<unknown>) =>
+    app.optimistic(id, change, send).catch(fail);
+  const undo = (run: () => unknown): { action: SnackAction } => ({ action: { label: 'Undo', run: () => void run() } });
+
+  function moveTo(id: Id, boardId: Id, rank: string | null) {
+    const near = rank === null ? {} : moveNeighbours(app.tasks, id, boardId, rank);
+    return queue(
+      id,
+      (t) => {
+        t.boardId = boardId;
+        if (rank !== null) t.manualRank = rank;
+      },
+      () =>
+        api.tasks.move(id, { boardId, ...near }).catch((error) => {
+          // The server can't place it there (a neighbour moved meanwhile): back on the board is what matters
+          if (error instanceof ApiError && error.status === 400 && (near.afterId || near.beforeId)) {
+            return api.tasks.move(id, { boardId });
+          }
+          throw error;
+        })
+    );
+  }
+
+  return {
+    land(id) {
+      const t = get(id);
+      if (!t || t.landedAt) return Promise.resolve();
+      app.toast(`“${t.title}” landed`, undo(() => edits(id).op('unland')));
+      return edits(id).op('land');
+    },
+
+    start(id) {
+      return edits(id).op('start');
+    },
+
+    toDo(id) {
+      return edits(id).patch({ status: 'todo' });
+    },
+
+    hold(id, untilMs) {
+      const t = get(id);
+      if (!t) return Promise.resolve();
+      app.toast(`“${t.title}” holding until ${whenShort(untilMs, live.now(), clockOpts(app.settings))}`);
+      return edits(id).hold(untilMs);
+    },
+
+    unhold(id) {
+      return edits(id).op('unhold');
+    },
+
+    move(id, boardId) {
+      const t = get(id);
+      const to = app.boards.find((b) => b.id === boardId);
+      if (!t || !to || t.boardId === boardId) return Promise.resolve();
+      const from = { boardId: t.boardId, rank: t.manualRank };
+      app.toast(
+        `Moved “${t.title}” to ${to.name}`,
+        undo(() => {
+          if (!app.boards.some((b) => b.id === from.boardId)) return app.toast('That board isn’t here any more');
+          // Back to its old board, between the tasks it sat between (on an auto-sorted board the rank is moot)
+          return moveTo(id, from.boardId, from.rank);
+        })
+      );
+      return moveTo(id, boardId, null);
+    },
+
+    priority(id, priority) {
+      const t = get(id);
+      if (!t || t.priority === priority) return Promise.resolve();
+      return edits(id).patch({ priority });
+    },
+
+    pin(id, pinned) {
+      return queue(id, (t) => (t.pinned = pinned), () => api.tasks.pin(id, pinned));
+    },
+
+    ack(id) {
+      return edits(id).op('ack');
+    },
+
+    duplicate(id) {
+      let copy: Task | null = null;
+      // Behind the task's queued edits, so the copy has them
+      return queue(
+        id,
+        () => {},
+        async () => {
+          copy = await api.tasks.duplicate(id);
+        }
+      ).then(() => {
+        if (!copy) return;
+        app.apply({ type: 'upsert', entity: 'task', data: copy });
+        app.toast(`Duplicated as “${copy.title}”`);
+      });
+    },
+
+    async saveAsTemplate(id) {
+      const t = get(id);
+      if (!t) return;
+      try {
+        const template: Template = await api.templates.create(templateBody(t));
+        app.apply({ type: 'upsert', entity: 'template', data: template });
+        app.toast(`Saved “${t.title}” as a template`);
+      } catch (error) {
+        app.toast(errorWords(error, 'Couldn’t save the template'));
+      }
+    },
+
+    trash(id) {
+      const t = get(id);
+      if (!t) return Promise.resolve();
+      app.toast(
+        `Moved “${t.title}” to the trash`,
+        undo(() => queue(id, (x) => (x.trashedAt = null), () => api.tasks.restore(id)))
+      );
+      return queue(id, (x) => (x.trashedAt = iso(live.now())), () => api.tasks.trash(id));
+    },
+  };
+}

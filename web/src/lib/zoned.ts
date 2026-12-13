@@ -72,3 +72,11 @@ export function fromWallClock(date: string, time: string, tz: string): number | 
   if (second !== offsetAt(local, tz)) at = local - second;
   return at;
 }
+
+/** The instant of a wall-clock time (HH:MM) some days from today, as days go in `tz`; null when malformed. */
+export function dayAt(now: number, offsetDays: number, hhmm: string, tz: string): number | null {
+  const today = wallClock(now, tz);
+  // Noon UTC on today's date, so adding whole days never slips over a date line
+  const base = fromWallClock(today.date, '12:00', 'UTC')! + offsetDays * 86_400_000;
+  return fromWallClock(new Date(base).toISOString().slice(0, 10), hhmm, tz);
+}

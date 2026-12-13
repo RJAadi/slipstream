@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { Board, Id, Level, SortMode, Task } from '@slipstream/shared';
-  import { displayAttention, effective, rawAttention } from '@slipstream/shared';
+  import { effective } from '@slipstream/shared';
   import type { AppState } from '../lib/state.svelte.ts';
   import { api } from '../lib/api.ts';
   import { reorder } from '../motion/flip.ts';
@@ -47,16 +47,7 @@
     return effective(task, board, app.settings).dueSoonWindowMs;
   }
 
-  function attention(task: Task): { level: Level; pulsing: boolean } {
-    const raw = rawAttention(task, app.alarmsByTask.get(task.id) ?? [], {
-      now,
-      dueSoonWindowMs: dueSoonWindow(task),
-      alarmLeadMs: app.settings.attention.alarmLeadMs,
-    });
-    return displayAttention(task, raw);
-  }
-
-  const levels = $derived(new Map(view.active.map((t) => [t.id, attention(t)])));
+  const levels = $derived(new Map(view.active.map((t) => [t.id, app.attentionOf(t, now)])));
   const summary = $derived(boardSummary(view.active, now, dueSoonWindow));
 
   const ctx = $derived<StripContext>({

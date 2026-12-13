@@ -2,12 +2,22 @@
  * Time labels for boards and strips.
  */
 
-import type { Task } from '@slipstream/shared';
+import type { Settings, Task } from '@slipstream/shared';
 import { formatClock } from '@slipstream/shared';
 
 export interface ClockOpts {
   tz: string;
   hour12: boolean;
+}
+
+/** The browser's own time zone. */
+export function browserZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** How times show: the display zone from settings, else the browser's, and the 12/24 h choice. */
+export function clockOpts(settings: Settings): ClockOpts {
+  return { tz: settings.display.timeZone ?? browserZone(), hour12: settings.display.clock.hour12 };
 }
 
 const dayKeyFormats = new Map<string, Intl.DateTimeFormat>();

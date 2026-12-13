@@ -14,6 +14,8 @@
   import type { Alarm, Board, Id, Priority, Task } from '@slipstream/shared';
   import { effective, rawAttention } from '@slipstream/shared';
   import { api } from '../lib/api.ts';
+  import { taskActions } from '../lib/actions.ts';
+  import { keepFocus } from '../lib/keyboard.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import { reducedMotion } from '../motion/tokens.ts';
@@ -154,6 +156,8 @@
       ? draftEdits(draftState!, draftAlarms, () => time.now)
       : taskEdits(app, taskId!, { now: () => time.now, level: () => level })
   );
+  // Land, trash, move, pin and duplicate, as the context menu does them (with Undo where it offers one)
+  const actions = untrack(() => taskActions(app, { now: () => time.now }));
 
   provideCard({
     get task() {
@@ -299,25 +303,11 @@
       draftState!.boardId = b.id;
       return;
     }
-    const id = task.id;
-    app
-      .optimistic(
-        id,
-        (t) => (t.boardId = b.id),
-        () => api.tasks.move(id, { boardId: b.id })
-      )
-      .then(() => app.toast(`Moved to ${b.name}`))
-      .catch((e) => app.toast(errorWords(e)));
+    void actions.move(task.id, b.id);
   }
 
-  async function duplicate() {
-    try {
-      const copy = await api.tasks.duplicate(task.id);
-      app.apply({ type: 'upsert', entity: 'task', data: copy });
-      app.toast(`Duplicated as “${copy.title}”`);
-    } catch (e) {
-      app.toast(errorWords(e));
-    }
+  function duplicate() {
+    void actions.duplicate(task.id);
   }
 
   // ---- Footer actions: the card closes first, so the strip is seen to move ----
@@ -331,35 +321,23 @@
 
   function trash() {
     const id = task.id;
-    const title = task.title;
-    closeThen(() =>
-      app
-        .optimistic(
-          id,
-          (t) => (t.trashedAt = new Date(time.now).toISOString()),
-          () => api.tasks.trash(id)
-        )
-        .then(() => app.toast(`Moved “${title}” to the trash`))
-        .catch((e) => app.toast(errorWords(e)))
-    );
+    closeThen(() => actions.trash(id));
   }
 
   function hold() {
-    closeThen(() => edits.hold(time.now + HOUR));
+    const id = task.id;
+    closeThen(() => actions.hold(id, time.now + HOUR));
   }
 
   function pin() {
     const id = task.id;
     const pinned = !task.pinned;
-    closeThen(() =>
-      app
-        .optimistic(
-          id,
-          (t) => (t.pinned = pinned),
-          () => api.tasks.pin(id, pinned)
-        )
-        .catch((e) => app.toast(errorWords(e)))
-    );
+    closeThen(() => actions.pin(id, pinned));
+  }
+
+  function land() {
+    const id = task.id;
+    closeThen(() => actions.land(id));
   }
 
   const holding = $derived(!!task.holdUntil && Date.parse(task.holdUntil) > time.now && !task.landedAt);
@@ -500,6 +478,8 @@
     const run = afterClose;
     afterClose = null;
     run?.();
+    // That action may move the strip (landed, held, re-sorted) or take it away: focus goes with it
+    if (run && !creating) keepFocus(task.id);
     onclosed();
   }
 
@@ -698,7 +678,7 @@
               <Button variant="outlined" icon="pause_circle" onclick={hold}>Hold 1 h</Button>
               <Button variant="outlined" icon={task.pinned ? 'keep-fill' : 'keep'} onclick={pin}>{task.pinned ? 'Unpin' : 'Pin'}</Button>
             {/if}
-            <Button variant="filled" icon="check_circle" onclick={() => closeThen(() => edits.op('land'))}>Land</Button>
+            <Button variant="filled" icon="check_circle" onclick={land}>Land</Button>
           {/if}
         {/if}
       </div>

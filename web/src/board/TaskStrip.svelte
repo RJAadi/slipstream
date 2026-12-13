@@ -46,24 +46,9 @@
     return parts.join(', ');
   });
 
-  /** Click or Enter: the strip explodes into its card. */
+  /** Click or Enter: the strip explodes into its card. (Keys that move between strips are in lib/keyboard.ts.) */
   function open() {
     if (stripEl) cardRequests.openFromStrip(task.id, stripEl);
-  }
-
-  /** Move focus between strips of the same board with the arrow keys. */
-  function onkeydown(e: KeyboardEvent) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-    const board = (e.currentTarget as HTMLElement).closest('.board');
-    if (!board) return;
-    const strips = Array.from(board.querySelectorAll<HTMLElement>('.t-hit'));
-    const i = strips.indexOf(e.currentTarget as HTMLElement);
-    const next =
-      e.key === 'Home' ? strips[0] : e.key === 'End' ? strips[strips.length - 1] : strips[i + (e.key === 'ArrowDown' ? 1 : -1)];
-    if (next) {
-      e.preventDefault();
-      next.focus();
-    }
   }
 </script>
 
@@ -84,8 +69,8 @@
     aria-label={label}
     aria-describedby={chips.length ? fieldsId : null}
     aria-haspopup="dialog"
+    aria-keyshortcuts="Shift+F10"
     onclick={open}
-    {onkeydown}
   ></button>
 
   <span class="t-av" data-k="band" aria-hidden="true"><Icon name={look.icon} size={20} /></span>
