@@ -11,6 +11,26 @@ export function list(db: DatabaseSync): Notification[] {
   return rows.map((row) => rowToObject<Notification>(TABLE, row));
 }
 
+/** Newest first, at most `limit` rows. */
+export function listRecent(db: DatabaseSync, limit: number): Notification[] {
+  const stmt = db.prepare('SELECT * FROM notification ORDER BY created_at DESC, id DESC LIMIT ?');
+  const rows = stmt.all(limit) as Record<string, unknown>[];
+  return rows.map((row) => rowToObject<Notification>(TABLE, row));
+}
+
+export function listUnacknowledged(db: DatabaseSync): Notification[] {
+  const stmt = db.prepare(
+    'SELECT * FROM notification WHERE acknowledged_at IS NULL ORDER BY created_at DESC'
+  );
+  const rows = stmt.all() as Record<string, unknown>[];
+  return rows.map((row) => rowToObject<Notification>(TABLE, row));
+}
+
+export function hasDedupeKey(db: DatabaseSync, dedupeKey: string): boolean {
+  const stmt = db.prepare('SELECT 1 FROM notification WHERE dedupe_key = ?');
+  return stmt.get(dedupeKey) !== undefined;
+}
+
 export function get(db: DatabaseSync, id: Id): Notification {
   const stmt = db.prepare('SELECT * FROM notification WHERE id = ?');
   const row = stmt.get(id) as Record<string, unknown> | undefined;

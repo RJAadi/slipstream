@@ -3,6 +3,23 @@
  * Used by scheduler and other time-dependent code
  */
 
+import type { Settings } from '../../../shared/src/types.ts';
+
+/**
+ * The zone for wall-clock maths: the user's display setting, else the
+ * server zone. An unknown zone name in settings falls back to the server zone.
+ */
+export function effectiveTimeZone(settings: Settings, serverZone: string): string {
+  const zone = settings.display.timeZone;
+  if (!zone) return serverZone;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return serverZone;
+  }
+}
+
 export interface Clock {
   now(): number;
   setTimeout(fn: () => void, ms: number): unknown;

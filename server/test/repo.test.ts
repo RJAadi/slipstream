@@ -259,4 +259,20 @@ describe('Database and repositories', () => {
     const resultsUpper = tasks.list(db, { scope: 'board', boardId: board.id, q: 'SEARCHTERM' });
     expect(resultsUpper.length).toBe(1);
   });
+
+  test('nullable boolean columns keep null (inherit) distinct from false', () => {
+    const now = createISOTimestamp();
+    const board = boards.insert(db, { name: 'Inherit', placement: 'main', position: 0 }, now);
+    expect(boards.get(db, board.id).notifyAtEta).toBeNull();
+
+    const inherit = tasks.insert(db, { boardId: board.id, title: 'Inherit' }, now);
+    const off = tasks.insert(db, { boardId: board.id, title: 'Off', notifyAtEta: false }, now);
+    const on = tasks.insert(db, { boardId: board.id, title: 'On', notifyAtEta: true }, now);
+    expect(tasks.get(db, inherit.id).notifyAtEta).toBeNull();
+    expect(tasks.get(db, off.id).notifyAtEta).toBe(false);
+    expect(tasks.get(db, on.id).notifyAtEta).toBe(true);
+
+    const cleared = tasks.update(db, on.id, { notifyAtEta: null }, on.version, now);
+    expect(cleared.notifyAtEta).toBeNull();
+  });
 });

@@ -68,9 +68,9 @@ export function rowToObject<T>(tableName: string, row: Record<string, unknown>):
     if (jsonCols.has(key)) {
       result[camelKey] = value === null ? null : JSON.parse(value as string);
     }
-    // Handle boolean columns
+    // Handle boolean columns (NULL stays null: "inherit" for nullable ones)
     else if (boolCols.has(key)) {
-      result[camelKey] = value === 1;
+      result[camelKey] = value === null ? null : value === 1;
     }
     // Regular columns
     else {
@@ -96,9 +96,9 @@ export function objectToRow(tableName: string, obj: Record<string, unknown>): Re
     if (jsonCols.has(snakeKey)) {
       result[snakeKey] = value === null ? null : JSON.stringify(value);
     }
-    // Handle boolean columns
+    // Handle boolean columns (NULL stays NULL: "inherit" for nullable ones)
     else if (boolCols.has(snakeKey)) {
-      result[snakeKey] = value ? 1 : 0;
+      result[snakeKey] = value === null ? null : value ? 1 : 0;
     }
     // Regular columns
     else {

@@ -22,6 +22,12 @@ export function get(db: DatabaseSync, id: Id): Channel {
   return rowToObject<Channel>(TABLE, row);
 }
 
+export function findByType(db: DatabaseSync, type: Channel['type']): Channel | null {
+  const stmt = db.prepare('SELECT * FROM channel WHERE type = ? ORDER BY created_at LIMIT 1');
+  const row = stmt.get(type) as Record<string, unknown> | undefined;
+  return row ? rowToObject<Channel>(TABLE, row) : null;
+}
+
 export function insert(db: DatabaseSync, draft: Partial<Channel>, now: string): Channel {
   const id = ulid();
   const channel: Record<string, unknown> = {

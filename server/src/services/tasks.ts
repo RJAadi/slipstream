@@ -5,7 +5,7 @@
 import { ulid } from 'ulid';
 import { generateKeyBetween } from 'fractional-indexing';
 import type { DatabaseSync } from '../db/db.ts';
-import type { Task, Alarm, Id, Board } from '../../../shared/src/types.ts';
+import type { Task, Alarm, Id, Board, Notification } from '../../../shared/src/types.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import type { EventBus } from '../events.ts';
 import { tx } from '../db/db.ts';
@@ -597,6 +597,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const newAckLevel = Math.max(task.ackLevel, currentLevel) as 0 | 1 | 2 | 3;
 
     let updated: Task;
+    const ackedNotifications: Notification[] = [];
 
     tx(db, () => {
       updated = tasksRepo.update(
@@ -614,7 +615,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
       for (const notification of notifications) {
         if (!notification.acknowledgedAt) {
-          notificationsRepo.update(
+          const acked = notificationsRepo.update(
             db,
             notification.id,
             {
@@ -623,6 +624,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             notification.version,
             now
           );
+          ackedNotifications.push(acked);
         }
       }
 
@@ -650,6 +652,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         const updatedAlarm = alarmsRepo.get(db, alarm.id);
         emitAlarmUpsert(updatedAlarm);
       }
+    }
+    for (const notification of ackedNotifications) {
+      bus.emit({ type: 'upsert', entity: 'notification', data: notification });
     }
 
     return updated!;
@@ -812,7 +817,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     for (const alarmId of deletedAlarmIds) {
       emitAlarmDelete(alarmId);
     }
-    // Note: notification deletes are not emitted via the event bus
+    for (const notificationId of deletedNotificationIds) {
+      bus.emit({ type: 'delete', entity: 'notification', id: notificationId });
+    }
   }
 
   function timerStart(id: Id): Task {

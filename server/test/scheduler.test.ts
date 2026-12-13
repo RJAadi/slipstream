@@ -1,0 +1,292 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createTestDb } from './helpers.ts';
+import { seed } from '../src/seed.ts';
+import { EventBus } from '../src/events.ts';
+import { fakeClock } from '../src/scheduler/clock.ts';
+import { createScheduler } from '../src/scheduler/scheduler.ts';
+import { createDispatcher } from '../src/notify/dispatcher.ts';
+import { createTaskService } from '../src/services/tasks.ts';
+import * as boardsRepo from '../src/repo/boards.ts';
+import * as tasksRepo from '../src/repo/tasks.ts';
+import * as alarmsRepo from '../src/repo/alarms.ts';
+import * as notificationsRepo from '../src/repo/notifications.ts';
+import * as settingsRepo from '../src/repo/settings.ts';
+import type { DatabaseSync } from '../src/db/db.ts';
+import type { Alarm, Board, ServerEvent, Task } from '../../shared/src/types.ts';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const T0 = Date.UTC(2026, 11, 14, 9, 0, 0); // 09:00 UTC
+const iso = (ms: number) => new Date(ms).toISOString();
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe('scheduler', () => {
+  let db: DatabaseSync;
+  let bus: EventBus;
+  let events: ServerEvent[];
+  let clock: ReturnType<typeof fakeClock>;
+  let board: Board;
+
+  beforeEach(async () => {
+    db = createTestDb();
+    clock = fakeClock(T0);
+    await seed(db, clock);
+    bus = new EventBus();
+    events = [];
+    bus.subscribe((e) => events.push(e));
+    board = boardsRepo.list(db).find((b) => b.placement === 'main')!;
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  function makeScheduler() {
+    const dispatcher = createDispatcher({ db, bus, clock, publicUrl: null, tz: 'UTC' });
+    return createScheduler({ db, bus, clock, dispatcher, tz: 'UTC' });
+  }
+
+  function addTask(draft: Partial<Task>): Task {
+    return tasksRepo.insert(db, { boardId: board.id, ...draft }, iso(clock.now()));
+  }
+
+  function addAlarm(task: Task, draft: Partial<Alarm>): Alarm {
+    return alarmsRepo.insert(db, { taskId: task.id, ...draft }, iso(clock.now()));
+  }
+
+  async function runAt(scheduler: ReturnType<typeof makeScheduler>, ms: number) {
+    clock.set(ms);
+    return scheduler.runDue(ms);
+  }
+
+  const rowsFor = (taskId: string) => notificationsRepo.list(db).filter((n) => n.taskId === taskId);
+
+  it('fires before_eta alarm at eta − offset and sets firedAt', async () => {
+    const task = addTask({ title: 'Write report', eta: iso(T0 + HOUR) });
+    const alarm = addAlarm(task, { kind: 'before_eta', offsetMs: 10 * MIN });
+    const scheduler = makeScheduler();
+
+    expect((await runAt(scheduler, T0 + 49 * MIN)).fired).toBe(0);
+    expect(alarmsRepo.get(db, alarm.id).firedAt).toBeNull();
+
+    const report = await runAt(scheduler, T0 + 50 * MIN);
+    expect(report.fired).toBe(1);
+    expect(alarmsRepo.get(db, alarm.id).firedAt).toBe(iso(T0 + 50 * MIN));
+
+    const rows = rowsFor(task.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      alarmId: alarm.id,
+      level: 2,
+      late: false,
+      message: 'Write report — ETA 10:00',
+    });
+
+    expect(events).toContainEqual({
+      type: 'upsert',
+      entity: 'alarm',
+      data: expect.objectContaining({ id: alarm.id, firedAt: iso(T0 + 50 * MIN) }),
+    });
+    expect(events).toContainEqual({
+      type: 'notification',
+      data: expect.objectContaining({ id: rows[0].id }),
+      quiet: false,
+    });
+
+    expect((await runAt(scheduler, T0 + 51 * MIN)).fired).toBe(0);
+    expect(rowsFor(task.id)).toHaveLength(1);
+  });
+
+  it('at-ETA notification once', async () => {
+    const task = addTask({ title: 'Call dentist', eta: iso(T0 + 30 * MIN) });
+    const scheduler = makeScheduler();
+
+    expect((await runAt(scheduler, T0 + 30 * MIN + 20_000)).fired).toBe(1);
+    expect((await runAt(scheduler, T0 + 31 * MIN)).fired).toBe(0);
+
+    const rows = rowsFor(task.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      alarmId: null,
+      level: 3,
+      late: false,
+      message: 'Call dentist is overdue (ETA 09:30)',
+    });
+  });
+
+  it('notifyAtEta false on board suppresses', async () => {
+    boardsRepo.update(db, board.id, { notifyAtEta: false }, board.version, iso(T0));
+    const muted = addTask({ title: 'Muted', eta: iso(T0 + 5 * MIN) });
+    const override = addTask({ title: 'Override', eta: iso(T0 + 5 * MIN), notifyAtEta: true });
+    const scheduler = makeScheduler();
+
+    await runAt(scheduler, T0 + 6 * MIN);
+
+    expect(rowsFor(muted.id)).toHaveLength(0);
+    expect(rowsFor(override.id)).toHaveLength(1);
+  });
+
+  it('holding suppresses then wakes at holdUntil and resets ackLevel', async () => {
+    const task = addTask({
+      title: 'Pay rent',
+      eta: iso(T0 + 10 * MIN),
+      holdUntil: iso(T0 + 30 * MIN),
+      ackLevel: 1,
+    });
+    addAlarm(task, { kind: 'at', at: iso(T0 + 5 * MIN) });
+    const scheduler = makeScheduler();
+
+    const during = await runAt(scheduler, T0 + 15 * MIN);
+    expect(during).toMatchObject({ fired: 0, woke: 0 });
+    expect(rowsFor(task.id)).toHaveLength(0);
+
+    const wake = await runAt(scheduler, T0 + 30 * MIN);
+    expect(wake).toMatchObject({ fired: 2, woke: 1 });
+
+    const woken = tasksRepo.get(db, task.id);
+    expect(woken.holdUntil).toBeNull();
+    expect(woken.ackLevel).toBe(0);
+    expect(events).toContainEqual({
+      type: 'upsert',
+      entity: 'task',
+      data: expect.objectContaining({ id: task.id, holdUntil: null, ackLevel: 0 }),
+    });
+
+    // Deferred by the hold, not missed while offline.
+    const rows = rowsFor(task.id);
+    expect(rows.map((n) => n.message).sort()).toEqual([
+      'Pay rent is overdue (ETA 09:10)',
+      'Pay rent — ETA 09:10',
+    ]);
+    expect(rows.every((n) => !n.late)).toBe(true);
+  });
+
+  it('landed archived after 2h linger', async () => {
+    const task = addTask({
+      title: 'Ship it',
+      status: 'landed',
+      landedAt: iso(T0),
+      eta: iso(T0 + 10 * MIN),
+    });
+    const scheduler = makeScheduler();
+
+    expect((await runAt(scheduler, T0 + 2 * HOUR - 1000)).archived).toBe(0);
+    expect(tasksRepo.get(db, task.id).archivedAt).toBeNull();
+
+    expect((await runAt(scheduler, T0 + 2 * HOUR)).archived).toBe(1);
+    expect(tasksRepo.get(db, task.id).archivedAt).toBe(iso(T0 + 2 * HOUR));
+    expect(events).toContainEqual({
+      type: 'upsert',
+      entity: 'task',
+      data: expect.objectContaining({ id: task.id, archivedAt: iso(T0 + 2 * HOUR) }),
+    });
+
+    // A landed task never raises an ETA notification.
+    expect(notificationsRepo.list(db)).toHaveLength(0);
+  });
+
+  it('catch-up fires missed alarms once across restarts', async () => {
+    const standup = addTask({ title: 'Standup' });
+    addAlarm(standup, { kind: 'at', at: iso(T0 + 30 * MIN) });
+    addTask({ title: 'Deploy', eta: iso(T0 + HOUR) });
+    const review = addTask({ title: 'Review', eta: iso(T0 + 2 * HOUR) });
+    addAlarm(review, { kind: 'before_eta', offsetMs: 15 * MIN });
+
+    const first = makeScheduler();
+    await first.start();
+    clock.advance(MIN);
+    await first.stop();
+    expect(notificationsRepo.list(db)).toHaveLength(0);
+
+    clock.advance(3 * HOUR);
+    await flush();
+    expect(notificationsRepo.list(db)).toHaveLength(0);
+
+    const second = makeScheduler();
+    await second.start();
+    await second.stop();
+
+    const rows = notificationsRepo.list(db);
+    expect(rows.map((n) => n.message).sort()).toEqual([
+      'Missed while offline: Deploy is overdue (ETA 10:00)',
+      'Missed while offline: Review is overdue (ETA 11:00)',
+      'Missed while offline: Review — ETA 11:00',
+      'Missed while offline: Standup — alarm',
+    ]);
+    expect(rows.every((n) => n.late)).toBe(true);
+    expect(alarmsRepo.list(db).every((a) => a.firedAt === iso(T0 + 3 * HOUR + MIN))).toBe(true);
+
+    const third = makeScheduler();
+    await third.start();
+    await third.stop();
+    expect(notificationsRepo.list(db)).toHaveLength(4);
+  });
+
+  it('repeat re-notify every 10 min until ack', async () => {
+    const settings = settingsRepo.get(db);
+    settingsRepo.put(db, {
+      ...settings,
+      attention: { ...settings.attention, alarmRepeatMs: 10 * MIN },
+    });
+    const task = addTask({ title: 'Take meds' });
+    const alarm = addAlarm(task, { kind: 'at', at: iso(T0 + 5 * MIN) });
+    const scheduler = makeScheduler();
+
+    expect((await runAt(scheduler, T0 + 5 * MIN)).fired).toBe(1);
+    expect((await runAt(scheduler, T0 + 14 * MIN)).reNotified).toBe(0);
+    expect((await runAt(scheduler, T0 + 15 * MIN)).reNotified).toBe(1);
+    expect((await runAt(scheduler, T0 + 15 * MIN + 15_000)).reNotified).toBe(0);
+    expect((await runAt(scheduler, T0 + 25 * MIN)).reNotified).toBe(1);
+
+    createTaskService({ db, bus, clock }).ack(task.id);
+
+    expect((await runAt(scheduler, T0 + 35 * MIN)).reNotified).toBe(0);
+    expect((await runAt(scheduler, T0 + 45 * MIN)).reNotified).toBe(0);
+
+    const rows = notificationsRepo.list(db).filter((n) => n.alarmId === alarm.id);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((n) => n.level === 2 && n.message === 'Take meds — alarm' && !n.late)).toBe(true);
+  });
+
+  it('a per-alarm repeat interval overrides the setting, and repeats restart after re-arm', async () => {
+    const task = addTask({ title: 'Stretch', eta: iso(T0 + 30 * MIN), notifyAtEta: false });
+    const alarm = addAlarm(task, { kind: 'before_eta', offsetMs: 25 * MIN, repeatEveryMs: 5 * MIN });
+    const scheduler = makeScheduler();
+
+    await runAt(scheduler, T0 + 5 * MIN);
+    expect((await runAt(scheduler, T0 + 10 * MIN)).reNotified).toBe(1);
+
+    // Moving the ETA re-arms the alarm; its repeats count again from the new firing.
+    clock.set(T0 + 11 * MIN);
+    createTaskService({ db, bus, clock }).patch(task.id, { eta: iso(T0 + 60 * MIN) });
+    expect(alarmsRepo.get(db, alarm.id).firedAt).toBeNull();
+
+    expect((await runAt(scheduler, T0 + 35 * MIN)).fired).toBe(1);
+    expect((await runAt(scheduler, T0 + 40 * MIN)).reNotified).toBe(1);
+  });
+
+  it('start arms a precise timeout to the next due instant, and poke runs promptly', async () => {
+    const tea = addTask({ title: 'Tea', eta: iso(T0 + 5 * MIN + 3000) });
+    const scheduler = makeScheduler();
+    await scheduler.start();
+
+    for (let i = 0; i < 20; i++) {
+      clock.advance(15_000);
+      await flush();
+    }
+    expect(rowsFor(tea.id)).toHaveLength(0);
+
+    clock.advance(3000);
+    await flush();
+    expect(rowsFor(tea.id)).toHaveLength(1);
+    expect(rowsFor(tea.id)[0].createdAt).toBe(iso(T0 + 5 * MIN + 3000));
+
+    const late = addTask({ title: 'Already overdue', eta: iso(clock.now() - 1000) });
+    scheduler.poke();
+    clock.advance(0);
+    await flush();
+    expect(rowsFor(late.id)).toHaveLength(1);
+
+    await scheduler.stop();
+  });
+});
