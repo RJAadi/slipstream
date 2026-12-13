@@ -227,6 +227,8 @@ export interface Template extends Base {
   boardId: Id | null;
   titlePattern: string | null;
   defaults: Partial<TaskDraft> & { alarms?: AlarmDraft[] };
+  /** The manual order of the template list (POST /api/templates/reorder). */
+  position: number;
 }
 
 // Channel entity

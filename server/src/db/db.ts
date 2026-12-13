@@ -8,7 +8,7 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof
 
 export type { DB as DatabaseSync };
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export function openDb(file: string | ':memory:'): DB {
   const db = new DatabaseSync(file);
@@ -43,6 +43,7 @@ export function migrate(db: DB): number {
   // Apply migrations in order
   const migrations = [
     { version: 1, name: '001_init.sql' },
+    { version: 2, name: '002_template_position.sql' },
   ];
 
   for (const migration of migrations) {

@@ -3,10 +3,15 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { AppDeps } from '../app.ts';
+import type { Template } from '../../../../shared/src/types.ts';
 import { TemplateCreate, TemplatePatch } from '../../../../shared/src/schemas.ts';
+import { tx } from '../../db/db.ts';
 import * as templatesRepo from '../../repo/templates.ts';
 import { assertUrlValues } from '../../services/fieldValues.ts';
+
+const Reorder = z.object({ ids: z.array(z.string()) });
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock } = deps;
@@ -55,14 +60,15 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     return { ok: true };
   });
 
-  app.post<{ Body: { ids: string[] } }>('/api/templates/reorder', async (request) => {
-    const { ids } = request.body;
+  /** Gives the templates `ids` positions 0, 1, 2…, all or none, then emits each one. */
+  app.post('/api/templates/reorder', async (request) => {
+    const { ids } = Reorder.parse(request.body);
     const now = new Date(clock.now()).toISOString();
 
-    for (let i = 0; i < ids.length; i++) {
-      const template = templatesRepo.get(db, ids[i]);
-      templatesRepo.update(db, ids[i], { position: i } as any, template.version, now);
-    }
+    const reordered: Template[] = tx(db, () =>
+      ids.map((id, position) => templatesRepo.update(db, id, { position }, templatesRepo.get(db, id).version, now))
+    );
+    for (const template of reordered) bus.emit({ type: 'upsert', entity: 'template', data: template });
 
     return { ok: true };
   });

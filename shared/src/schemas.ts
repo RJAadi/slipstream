@@ -494,6 +494,7 @@ const TemplateRow = RowBase.extend({
   boardId: z.string().nullable(),
   titlePattern: z.string().nullable(),
   defaults: TemplateDefaultsSchema,
+  position: z.number().int().min(0),
 });
 
 // config.token is absent when the backup leaves secrets out; restore then keeps the current token.

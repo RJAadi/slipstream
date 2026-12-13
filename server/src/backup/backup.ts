@@ -246,8 +246,26 @@ export function deleteBackup(dir: string, name: string): void {
 
 // ---- Restore ----------------------------------------------------------------
 
-/** upgraders[v] turns a schema-v backup into a schema v + 1 one. Schema 1 is the first. */
-export const upgraders: Record<number, (file: unknown) => unknown> = {};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * upgraders[v] turns a schema-v backup into a schema v + 1 one. Schema 1 is the
+ * first. Each one runs before the file is validated, so it reshapes only what
+ * it finds and leaves anything else for the schema to reject.
+ */
+export const upgraders: Record<number, (file: unknown) => unknown> = {
+  // Schema 2 gave templates a position: a schema-1 file's templates take their place in the file.
+  1: (file) => {
+    const upgraded: Record<string, unknown> = { ...(file as Record<string, unknown>), schemaVersion: 2 };
+    const { data } = upgraded;
+    if (isRecord(data) && Array.isArray(data.templates)) {
+      const templates = data.templates.map((t: unknown, position) => (isRecord(t) ? { ...t, position } : t));
+      upgraded.data = { ...data, templates };
+    }
+    return upgraded;
+  },
+};
 
 const Envelope = z.object({
   format: z.literal('slipstream-backup'),

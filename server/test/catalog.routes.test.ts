@@ -7,16 +7,20 @@ import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { FastifyInstance } from 'fastify';
+import type { ServerEvent } from '../../shared/src/types.ts';
 
 describe('catalog routes', () => {
   let db: DatabaseSync;
   let app: FastifyInstance;
+  let events: ServerEvent[];
 
   beforeEach(async () => {
     db = openDb(':memory:');
     migrate(db);
 
     const bus = new EventBus();
+    events = [];
+    bus.subscribe((e) => events.push(e));
     const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
 
     await seed(db, systemClock);
@@ -218,6 +222,41 @@ describe('catalog routes', () => {
     expect(response.statusCode).toBe(400);
     const data = JSON.parse(response.payload);
     expect(data.error).toBe('last_main_board');
+  });
+
+  it('POST /api/templates/reorder persists the order', async () => {
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+    const created = [];
+    for (const name of ['Alpha', 'Bravo', 'Charlie']) created.push((await post('/api/templates', { name })).json());
+    // A new template goes to the end of the list.
+    expect(created.map((t: any) => t.position)).toEqual([0, 1, 2]);
+    const [alpha, bravo, charlie] = created;
+    events.length = 0;
+
+    const res = await post('/api/templates/reorder', { ids: [charlie.id, alpha.id, bravo.id] });
+    expect(res.statusCode).toBe(200);
+
+    const order = [['Charlie', 0], ['Alpha', 1], ['Bravo', 2]];
+    const listed = (await app.inject({ method: 'GET', url: '/api/templates' })).json();
+    expect(listed.map((t: any) => [t.name, t.position])).toEqual(order);
+    const bootstrap = (await app.inject({ method: 'GET', url: '/api/bootstrap' })).json();
+    expect(bootstrap.templates.map((t: any) => [t.name, t.position])).toEqual(order);
+    // Clients get the new positions and versions.
+    expect(events.map((e: any) => [e.type, e.entity, e.data.name, e.data.position, e.data.version])).toEqual([
+      ['upsert', 'template', 'Charlie', 0, 2],
+      ['upsert', 'template', 'Alpha', 1, 2],
+      ['upsert', 'template', 'Bravo', 2, 2],
+    ]);
+
+    // An unknown id changes nothing.
+    events.length = 0;
+    const bad = await post('/api/templates/reorder', { ids: [bravo.id, 'no-such-template'] });
+    expect(bad.statusCode).toBe(404);
+    const after = (await app.inject({ method: 'GET', url: '/api/templates' })).json();
+    expect(after.map((t: any) => [t.name, t.position])).toEqual(order);
+    expect(events).toEqual([]);
+    expect((await post('/api/templates/reorder', { ids: 'junk' })).statusCode).toBe(400);
   });
 
   it('stale PATCH → 409', async () => {

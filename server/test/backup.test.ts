@@ -166,6 +166,41 @@ describe('backup and restore', () => {
     expect(snapshot()).toEqual(data);
   });
 
+  it('› a schema-1 backup restores into the current schema, its templates in file order', async () => {
+    templatesRepo.insert(db, { name: 'Change request', defaults: {} }, iso(T0));
+    const restore = (payload: unknown) =>
+      app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: payload as object });
+    // A file as schema 1 wrote it: templates have no position.
+    const v1 = structuredClone(exportAll(db, { includeSecrets: false, now: T0 })) as any;
+    v1.schemaVersion = 1;
+    v1.data.templates = v1.data.templates.map(({ position: _position, ...template }: any) => template).reverse();
+    const fileOrder = v1.data.templates.map((t: any) => t.name);
+    expect(fileOrder).toHaveLength(2);
+    const before = snapshot();
+
+    // Rows the API could not have written are still refused, and an upgrade never crashes on junk.
+    const refused = {
+      'javascript: link': (d: any) => (d.tasks[0].link = 'javascript:alert(1)'),
+      'templates not a list': (d: any) => (d.templates = 'junk'),
+      'a template not an object': (d: any) => (d.templates[0] = 7),
+      'no data': (_d: any, file: any) => delete file.data,
+    };
+    for (const [why, change] of Object.entries(refused)) {
+      const file = structuredClone(v1);
+      change(file.data, file);
+      const res = await restore(file);
+      expect(res.statusCode, why).toBe(400);
+      expect(res.json(), why).toMatchObject({ error: 'invalid_backup' });
+    }
+    expect(snapshot()).toEqual(before);
+
+    const res = await restore(v1);
+    expect(res.statusCode).toBe(200);
+    expect(templatesRepo.list(db).map((t) => [t.name, t.position])).toEqual(
+      fileOrder.map((name: string, i: number) => [name, i])
+    );
+  });
+
   it('› restore writes safety backup first', () => {
     const file = exportAll(db, { includeSecrets: true, now: T0 });
     tasksRepo.insert(db, { boardId: mainBoard().id, title: 'Added after the backup' }, iso(T0 + HOUR));

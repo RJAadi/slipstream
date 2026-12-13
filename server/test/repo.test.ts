@@ -1,10 +1,14 @@
 import { describe, test, expect, beforeEach } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createTestDb, createISOTimestamp } from './helpers.ts';
 import { openDb, migrate, SCHEMA_VERSION, type DatabaseSync } from '../src/db/db.ts';
 import * as boards from '../src/repo/boards.ts';
 import * as tasks from '../src/repo/tasks.ts';
 import * as notifications from '../src/repo/notifications.ts';
 import * as settings from '../src/repo/settings.ts';
+import * as templates from '../src/repo/templates.ts';
 import { VersionConflictError } from '../src/repo/rows.ts';
 import type { Task, RepeatRule } from '../../shared/src/types.ts';
 
@@ -21,6 +25,43 @@ describe('Database and repositories', () => {
     const v2 = migrate(db2);
     expect(v1).toBe(SCHEMA_VERSION);
     expect(v2).toBe(v1);
+  });
+
+  test('a schema-1 database file migrates to 2, its templates in list order', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slipstream-migrate-'));
+    const file = join(dir, 'slipstream.db');
+    try {
+      // The file as schema 1 left it: 001 applied and recorded, templates listed by name.
+      const old = openDb(file);
+      old.exec(readFileSync(new URL('../src/db/migrations/001_init.sql', import.meta.url), 'utf8'));
+      old.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)').run(createISOTimestamp());
+      const insert = old.prepare(
+        "INSERT INTO template (id, owner, created_at, updated_at, version, name, board_id, title_pattern, defaults) VALUES (?, 'local', ?, ?, 1, ?, NULL, NULL, '{}')"
+      );
+      const now = createISOTimestamp();
+      for (const [id, name] of [['01C', 'Weekly review'], ['01A', 'Standup'], ['01B', 'Change request']]) {
+        insert.run(id, now, now, name);
+      }
+      old.close();
+
+      const db2 = openDb(file);
+      expect(SCHEMA_VERSION).toBe(2);
+      expect(migrate(db2)).toBe(2);
+      expect(db2.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([
+        { version: 1 },
+        { version: 2 },
+      ]);
+      expect(templates.list(db2).map((t) => [t.name, t.position])).toEqual([
+        ['Change request', 0],
+        ['Standup', 1],
+        ['Weekly review', 2],
+      ]);
+      // Migrating again changes nothing.
+      expect(migrate(db2)).toBe(2);
+      db2.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('task round-trips JSON columns', () => {

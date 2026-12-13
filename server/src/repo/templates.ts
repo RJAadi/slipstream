@@ -5,8 +5,9 @@ import { rowToObject, objectToRow, buildSetClause, NotFoundError, VersionConflic
 
 const TABLE = 'template';
 
+/** In the list's manual order. */
 export function list(db: DatabaseSync): Template[] {
-  const stmt = db.prepare('SELECT * FROM template ORDER BY name');
+  const stmt = db.prepare('SELECT * FROM template ORDER BY position, name, id');
   const rows = stmt.all() as Record<string, unknown>[];
   return rows.map((row) => rowToObject<Template>(TABLE, row));
 }
@@ -22,8 +23,10 @@ export function get(db: DatabaseSync, id: Id): Template {
   return rowToObject<Template>(TABLE, row);
 }
 
+/** A new template goes to the end of the list unless `draft.position` says otherwise. */
 export function insert(db: DatabaseSync, draft: Partial<Template>, now: string): Template {
   const id = ulid();
+  const { next } = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM template').get() as { next: number };
   const template: Record<string, unknown> = {
     id,
     owner: 'local',
@@ -34,6 +37,7 @@ export function insert(db: DatabaseSync, draft: Partial<Template>, now: string):
     boardId: draft.boardId ?? null,
     titlePattern: draft.titlePattern ?? null,
     defaults: draft.defaults ?? {},
+    position: draft.position ?? next,
   };
 
   const row = objectToRow(TABLE, template);
