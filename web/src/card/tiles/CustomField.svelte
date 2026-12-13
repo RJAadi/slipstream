@@ -17,6 +17,7 @@
   import { dayAndTime, dayDiff, dayWord, durationWords, shortDate } from '../format.ts';
   import LinkValue from '../LinkValue.svelte';
   import ProgressSlider from '../ProgressSlider.svelte';
+  import SelectValue from '../SelectValue.svelte';
   import TileFrame from '../TileFrame.svelte';
   import { hasValue, type TileSpec } from '../tiles.ts';
 
@@ -83,16 +84,12 @@
     }
   }
 
-  // ---- Select and multi select ----
+  // ---- Multi select (a single select is SelectValue) ----
   const chosen = $derived(Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : []);
   const picked = $derived(options.filter((o) => chosen.includes(o.id)));
 
-  function pick(id: string) {
-    if (field.type === 'multiselect') {
-      save(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]);
-    } else {
-      save(chosen[0] === id ? null : id);
-    }
+  function toggle(id: string) {
+    save(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]);
   }
 
   // ---- Date, date-time and duration: edited in a popover ----
@@ -163,17 +160,15 @@
   );
 </script>
 
-{#snippet option(o: SelectOption, role: 'radio' | 'toggle')}
+{#snippet option(o: SelectOption)}
   <button
     type="button"
     class="x-opt sl"
     class:no-dot={!chosen.includes(o.id)}
-    role={role === 'radio' ? 'radio' : undefined}
-    aria-checked={role === 'radio' ? chosen.includes(o.id) : undefined}
-    aria-pressed={role === 'toggle' ? chosen.includes(o.id) : undefined}
+    aria-pressed={chosen.includes(o.id)}
     style:--dot-l={FLUENT_PRIMARY[o.color]}
     style:--dot-d={FLUENT_DOT_DARK[o.color] ?? FLUENT_PRIMARY[o.color]}
-    onclick={() => pick(o.id)}>{o.label}</button
+    onclick={() => toggle(o.id)}>{o.label}</button
   >
 {/snippet}
 
@@ -220,15 +215,7 @@
       onkeydown={onTextKey}
     ></textarea>
   {:else if field.type === 'select'}
-    {#if options.length}
-      <div class="x-opts" role="radiogroup" aria-label={field.label}>
-        {#each options as o (o.id)}
-          {@render option(o, 'radio')}
-        {/each}
-      </div>
-    {:else}
-      <div class="x-empty">This field has no options yet.</div>
-    {/if}
+    <SelectValue {field} />
   {:else if field.type === 'multiselect'}
     <!-- The chosen tags; the full list opens in a popover -->
     <button
@@ -310,7 +297,7 @@
     {#if options.length}
       <div class="x-opts" role="group" aria-label={field.label}>
         {#each options as o (o.id)}
-          {@render option(o, 'toggle')}
+          {@render option(o)}
         {/each}
       </div>
     {:else}

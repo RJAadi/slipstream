@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, FieldDef, Task } from '@slipstream/shared';
-import { cardTiles, hasValue } from '../src/card/tiles.ts';
+import { cardTiles, checklistShown, collapsesSelect, hasValue, SELECT_INLINE_MAX } from '../src/card/tiles.ts';
 
 function field(id: string, key: string, type: FieldDef['type'], builtin = false, enabled = true, position = 0): FieldDef {
   return {
@@ -21,6 +21,8 @@ const library = [
   field('f-ref', 'ref', 'text', false, true, 8),
   field('f-off', 'off', 'text', false, false, 9),
   field('f-sum', 'summary', 'longtext', false, true, 10),
+  field('f-status', 'status', 'select', false, true, 11),
+  field('f-stage', 'stage', 'select', false, true, 12),
 ];
 const fields = new Map(library.map((f) => [f.id, f]));
 
@@ -90,5 +92,40 @@ describe('cardTiles', () => {
     expect(hasValue(0)).toBe(true);
     expect(hasValue(false)).toBe(true);
     expect(hasValue(['a'])).toBe(true);
+  });
+
+  it('puts the board\'s first select into the State tile, as the reference card does', () => {
+    const tiles = cardTiles(task(), board(['f-ref', 'f-status', 'f-stage']), fields, 0);
+    expect(keys(tiles)).toEqual(['title', 'eta', 'priority', 'state', 'link', 'created', 'field:f-ref', 'field:f-stage']);
+    expect(tiles.find((t) => t.k === 'state')?.field?.id).toBe('f-status');
+  });
+
+  it('keeps a select the board does not list in its own tile when the task has a value', () => {
+    const tiles = cardTiles(task({ values: { 'f-stage': 'x' } }), board(['f-status']), fields, 0);
+    expect(tiles.find((t) => t.k === 'state')?.field?.id).toBe('f-status');
+    expect(keys(tiles)).toContain('field:f-stage');
+  });
+
+  it('leaves the State tile to itself when the board lists no select', () => {
+    expect(cardTiles(task(), board(['f-ref']), fields, 0).find((t) => t.k === 'state')?.field).toBeUndefined();
+  });
+
+  it('collapses a select with more than six options to its chosen chip and a picker', () => {
+    const select = (n: number): FieldDef => ({
+      ...fields.get('f-status')!,
+      config: { options: Array.from({ length: n }, (_, i) => ({ id: `o${i}`, label: `O${i}`, color: 'teal' as const })) },
+    });
+    expect(SELECT_INLINE_MAX).toBe(6);
+    expect(collapsesSelect(select(6))).toBe(false);
+    expect(collapsesSelect(select(7))).toBe(true);
+    expect(collapsesSelect(select(11))).toBe(true);
+  });
+
+  it('shows a long checklist\'s first five items and a line for the rest, until it is opened up', () => {
+    expect(checklistShown(5, false)).toBe(5);
+    expect(checklistShown(6, false)).toBe(6);
+    expect(checklistShown(7, false)).toBe(5);
+    expect(checklistShown(12, false)).toBe(5);
+    expect(checklistShown(12, true)).toBe(12);
   });
 });

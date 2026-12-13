@@ -142,3 +142,40 @@ test('a long title stays on one line and ends in an ellipsis; its strip keeps th
   expect(long$.x + long$.width).toBeLessThanOrEqual(board$.x + board$.width);
   expect(eta$.x + eta$.width).toBeLessThanOrEqual(long$.x + long$.width);
 });
+
+test('every demo card fits at 1440×900, with Status in the State tile behind a picker', async ({ page, api }) => {
+  await api.loadDemo();
+  await openBoard(page);
+
+  // No card on a main board scrolls
+  const titles = await page.locator('.boards .task-list[data-list="active"] .task[data-id] .t-title').allTextContents();
+  expect(titles.length).toBeGreaterThan(8);
+  for (const title of titles) {
+    await strip(page, title).locator('.t-hit').click();
+    const card = page.locator('.xo:not(.is-pending) .xo-card');
+    await expect(card).toBeVisible();
+    const fit = await card.evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(fit, `${title} scrolls`).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.xo')).toHaveCount(0);
+  }
+
+  // The 11-option Status is one chip in the State tile; its picker lists every option
+  await strip(page, 'Renew infra certificates').locator('.t-hit').click();
+  const state = page.locator('.xo [data-k="state"]');
+  const status = state.getByRole('button', { name: 'Status: Waiting. Change' });
+  await expect(status).toBeVisible();
+  await expect(page.locator('.xo [data-k^="field:"]').filter({ hasText: 'Status' })).toHaveCount(0);
+  await status.click();
+  const picker = page.getByRole('dialog', { name: 'Status' });
+  await expect(picker.getByRole('radio')).toHaveCount(11);
+  await picker.getByRole('radio', { name: 'Booked' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(state.getByRole('button', { name: 'Status: Booked. Change' })).toBeFocused();
+  await expect.poll(async () => {
+    const task = await api.taskNamed('Renew infra certificates');
+    const fields = await api.get<{ id: string; label: string; config: { options?: { id: string; label: string }[] } }[]>('/api/fields');
+    const field = fields.find((f) => f.label === 'Status')!;
+    return field.config.options?.find((o) => o.id === task.values[field.id])?.label;
+  }).toBe('Booked');
+});

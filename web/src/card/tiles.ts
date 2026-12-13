@@ -6,6 +6,12 @@
  * them in `cardFields`, when the task has a value for them, or when they were
  * added to this card ad hoc. Built-ins keep fixed slots so the grid reads the same
  * on every task; custom fields follow in board order, then library order.
+ *
+ * The first select field the board lists goes in the State tile, under the
+ * task's state, as the reference card shows its status. A select with more than
+ * SELECT_INLINE_MAX options shows only its chosen chip, with the options in a
+ * picker, and a long checklist lists its first CHECKLIST_SHOWN items, so a long
+ * list never grows the card past the window.
  */
 
 import type { Board, FieldDef, Id, Task } from '@slipstream/shared';
@@ -43,6 +49,22 @@ const SPAN: Partial<Record<CoreKind | BuiltinKind, [number, number]>> = {
 
 const BUILTIN_KINDS = new Set<string>(['checklist', 'alarms', 'notes', 'progress', 'time_tracked', 'repeat']);
 const BUILTIN_PREFIX = 'builtin:';
+
+/** The most options a select shows as inline chips; past it, the chosen chip and a picker. */
+export const SELECT_INLINE_MAX = 6;
+
+/** Whether a select field shows its chosen chip and a picker, rather than every option. */
+export function collapsesSelect(field: FieldDef): boolean {
+  return (field.config?.options?.length ?? 0) > SELECT_INLINE_MAX;
+}
+
+/** A longer checklist shows this many items and a line for the rest, as the reference card does. */
+export const CHECKLIST_SHOWN = 5;
+
+/** How many checklist items the card lists: all of them up to one past CHECKLIST_SHOWN, or once opened up. */
+export function checklistShown(count: number, expanded: boolean): number {
+  return expanded || count <= CHECKLIST_SHOWN + 1 ? count : CHECKLIST_SHOWN;
+}
 
 /** A stored value that should make its field show. `false` and `0` count: they were set. */
 export function hasValue(value: unknown): boolean {
@@ -117,6 +139,9 @@ export function cardTiles(
   const builtinByKey = new Map(library.filter((f) => f.builtin).map((f) => [f.key, f]));
   const priorityField = [...fields.values()].find((f) => f.builtin && f.key === 'priority');
 
+  // The board's first select rides in the State tile
+  const stateSelect = [...listed].find((f) => !f.builtin && f.type === 'select');
+
   const tiles: TileSpec[] = [];
   for (const slot of SLOTS) {
     const [cols, rows] = SPAN[slot] ?? [1, 1];
@@ -128,6 +153,8 @@ export function cardTiles(
       if (field && (listed.has(field) || builtinHasValue(kind, task, field, alarmCount))) {
         tiles.push({ kind, k: kind, cols, rows, field });
       }
+    } else if (slot === 'state' && stateSelect) {
+      tiles.push({ kind: slot, k: slot, cols, rows, field: stateSelect });
     } else {
       tiles.push({ kind: slot as CoreKind, k: slot as CoreKind, cols, rows });
     }
@@ -135,7 +162,7 @@ export function cardTiles(
 
   // Custom fields: board order and ad hoc additions first, then any other field with a value
   const custom: FieldDef[] = [];
-  for (const f of listed) if (!f.builtin) custom.push(f);
+  for (const f of listed) if (!f.builtin && f !== stateSelect) custom.push(f);
   for (const f of library) if (!f.builtin && !listed.has(f) && hasValue(task.values[f.id])) custom.push(f);
   for (const field of custom) {
     tiles.push({ kind: 'custom', k: `field:${field.id}`, cols: field.type === 'longtext' ? 2 : 1, rows: 1, field });

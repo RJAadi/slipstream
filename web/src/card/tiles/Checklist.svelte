@@ -1,6 +1,7 @@
 <!--
   Checklist: a progress bar and the items. Tick the box to toggle, edit the text
-  in place, drag the handle (or Alt+↑/↓) to reorder, and remove with ×.
+  in place, drag the handle (or Alt+↑/↓) to reorder, and remove with ×. A long
+  list shows its first items and a "N more" row that lists the rest.
 -->
 <script lang="ts">
   import type { Task } from '@slipstream/shared';
@@ -8,7 +9,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { useCard } from '../context.ts';
   import TileFrame from '../TileFrame.svelte';
-  import type { TileSpec } from '../tiles.ts';
+  import { checklistShown, type TileSpec } from '../tiles.ts';
 
   type Item = Task['checklist'][number];
 
@@ -21,6 +22,17 @@
 
   const items = $derived(card.task.checklist);
   const done = $derived(items.filter((i) => i.done).length);
+
+  // A long list shows its first items until "N more" opens it up
+  let expanded = $state(false);
+  const shown = $derived(items.slice(0, checklistShown(items.length, expanded)));
+  const hidden = $derived(items.length - shown.length);
+
+  function showAll() {
+    const first = items[shown.length]?.id;
+    expanded = true;
+    queueMicrotask(() => list?.querySelector<HTMLInputElement>(`[data-item="${first}"] input`)?.focus());
+  }
 
   function newId(): string {
     return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -47,6 +59,7 @@
 
   function move(from: number, to: number) {
     if (to < 0 || to >= items.length || from === to) return;
+    if (to >= shown.length) expanded = true;
     const next = [...items];
     const [it] = next.splice(from, 1);
     next.splice(to, 0, it);
@@ -60,6 +73,7 @@
 
   function startAdding() {
     adding = true;
+    expanded = true;
     queueMicrotask(() => addInput?.focus());
   }
 
@@ -157,7 +171,7 @@
   {#if items.length}
     <div class="chk-bar" aria-hidden="true"><b style:clip-path="inset(0 {100 - Math.round((done / items.length) * 100)}% 0 0 round 3px)"></b></div>
     <ul class="chk-list" bind:this={list} class:dragging={!!drag}>
-      {#each items as item, index (item.id)}
+      {#each shown as item, index (item.id)}
         <li
           data-item={item.id}
           class:done={item.done}
@@ -196,6 +210,11 @@
           </span>
         </li>
       {/each}
+      {#if hidden}
+        <li class="chk-more-row">
+          <button type="button" class="chk-more sl" onclick={showAll}>{hidden} more</button>
+        </li>
+      {/if}
     </ul>
   {:else if !adding}
     <div class="x-empty">No checklist yet.</div>
@@ -270,6 +289,20 @@
   .chk-text {
     flex: 1 1 auto;
     margin-left: 0;
+  }
+
+  /* "N more": lines up with the item text, in the tile's ink */
+  .chk-more {
+    height: 28px;
+    margin-left: 22px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--shape-sm);
+    background-color: transparent;
+    font: 500 calc(13px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
+    color: var(--sc-ink);
+    cursor: pointer;
+    --sl-c: var(--sc-ink);
   }
 
   li.done .chk-text {

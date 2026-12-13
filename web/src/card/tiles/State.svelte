@@ -1,11 +1,14 @@
 <!--
-  State: To do, In progress or Landed, and the hold when there is one.
+  State: To do, In progress or Landed, and the hold when there is one. When the
+  board lists a select field, its first one (Status in the demo) shows here
+  too, as its chosen chip with a picker.
 -->
 <script lang="ts">
   import type { Task } from '@slipstream/shared';
   import Button from '../../ui/Button.svelte';
   import { whenShort } from '../../board/when.ts';
   import { useCard } from '../context.ts';
+  import SelectValue from '../SelectValue.svelte';
   import TileFrame from '../TileFrame.svelte';
   import type { TileSpec } from '../tiles.ts';
 
@@ -52,6 +55,9 @@
       >
     {/each}
   </div>
+  {#if spec.field}
+    <SelectValue field={spec.field} compact emptyText={spec.field.label} />
+  {/if}
   {#if holdUntil}
     <div class="hold">
       <span class="x-empty">Holding until {whenShort(holdUntil, card.now, card.clock)}</span>
