@@ -138,7 +138,7 @@ Right-click a strip, long-press it, or press the Menu key or **Shift+F10** on a 
 | Priority ▸ | Low, Normal, High, Urgent. |
 | Pin / Unpin | A pinned task stays at the top of its board. |
 | Acknowledge | Shown while the task pulses. See [Attention states](#attention-states). |
-| Duplicate | A copy on the same board, titled "… (copy)". The copy starts over as a new task: a copy of a landed task is To do, a hold that has ended is dropped, and alarms whose time has passed come over as gone off and acknowledged. A copy of a held task keeps the hold, and its alarms whose time has passed go off when the hold ends, as the original's do. |
+| Duplicate | A copy on the same board, titled "… (copy)". The copy starts over as a new task: a copy of a landed task is To do, a hold that has ended is dropped, and alarms whose time has passed come over as gone off and acknowledged. A copy of a held task keeps the hold, and its alarms whose time has passed go off when the hold ends, as the original's do; one that already went off on the original comes over gone off. |
 | Save as template | A template from the task's values. |
 | Move to trash | Asks first when Settings → Behaviour → **Confirm before moving to trash** is on (the default). |
 

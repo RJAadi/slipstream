@@ -218,6 +218,37 @@ describe('scheduler', () => {
     expect(rowsFor(copy.id)).toMatchObject([{ level: 2, late: false, message: 'Call the bank (copy) — ETA 12:00' }]);
   });
 
+  it('a duplicate of a held task keeps an alarm that already went off gone off', async () => {
+    const service = createTaskService({ db, bus, clock, tz: 'UTC' });
+    const task = service.create({
+      boardId: board.id,
+      title: 'Call the bank',
+      eta: iso(T0 + 3 * HOUR),
+      alarms: [
+        { kind: 'at', at: iso(T0 + 10 * MIN) },
+        { kind: 'at', at: iso(T0 + 30 * MIN) },
+      ],
+    });
+    const scheduler = makeScheduler();
+    // The first alarm goes off; then the task is held past the second one's time
+    expect((await runAt(scheduler, T0 + 10 * MIN)).fired).toBe(1);
+    service.hold(task.id, iso(T0 + 2 * HOUR));
+    expect((await runAt(scheduler, T0 + HOUR)).fired).toBe(0);
+
+    const copy = service.duplicate(task.id);
+
+    const copied = alarmsRepo.list(db).filter((a) => a.taskId === copy.id);
+    const wentOff = copied.find((a) => a.at === iso(T0 + 10 * MIN))!;
+    const pending = copied.find((a) => a.at === iso(T0 + 30 * MIN))!;
+    expect(wentOff.firedAt).not.toBeNull();
+    expect(wentOff.acknowledgedAt).not.toBeNull();
+    expect(pending).toMatchObject({ firedAt: null, acknowledgedAt: null });
+
+    // The hold ends: the original's pending alarm and the copy's go off, and nothing else
+    expect((await runAt(scheduler, T0 + 2 * HOUR)).fired).toBe(2);
+    expect(rowsFor(copy.id)).toMatchObject([{ alarmId: pending.id, level: 2, late: false }]);
+  });
+
   it('an alarm whose time does not parse never goes off', async () => {
     const task = addTask({ title: 'Restored row', eta: iso(T0 + HOUR) });
     const alarm = addAlarm(task, { kind: 'at', at: 'x' });

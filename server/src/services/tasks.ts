@@ -720,8 +720,9 @@ export function createTaskService(deps: TaskServiceDeps) {
    * that has ended is dropped, and the acknowledgement starts over. Alarms
    * whose time has passed come over as gone off and acknowledged, so the copy
    * doesn't alert for a time before it existed; the others are armed. With a
-   * hold still ahead, every alarm is armed, so the passed ones go off when
-   * the hold ends, as the original's do.
+   * hold still ahead, a passed alarm that hasn't gone off on the original
+   * stays armed, so it goes off when the hold ends, as the original's does;
+   * one that already went off comes over gone off and acknowledged.
    */
   function duplicate(id: Id): Task {
     const now = new Date(clock.now()).toISOString();
@@ -766,12 +767,14 @@ export function createTaskService(deps: TaskServiceDeps) {
         now
       );
 
-      // Copy alarms. Under a hold still ahead they all stay armed, as on the
-      // original: the ones whose time has passed go off when the hold ends.
+      // Copy alarms. Under a hold still ahead, those that haven't gone off on the
+      // original stay armed, as there: the ones whose time has passed go off when
+      // the hold ends. One that already went off comes over gone off.
       const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
       for (const alarm of alarms) {
         const fireAt = alarmFireAt(alarm, duplicated);
-        const gone = holdUntil === null && fireAt !== null && fireAt <= clock.now() ? now : null;
+        const passed = fireAt !== null && fireAt <= clock.now();
+        const gone = passed && (holdUntil === null || alarm.firedAt !== null) ? now : null;
         const copiedAlarm = alarmsRepo.insert(
           db,
           {
