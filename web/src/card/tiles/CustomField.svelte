@@ -240,7 +240,14 @@
       {/if}
     </button>
   {:else if field.type === 'checkbox'}
-    <button type="button" class="check sl" role="checkbox" aria-checked={value === true} onclick={() => save(value !== true)}>
+    <button
+      type="button"
+      class="check sl"
+      role="checkbox"
+      aria-checked={value === true}
+      aria-label={field.label}
+      onclick={() => save(value !== true)}
+    >
       <Icon name={value === true ? 'check_box-fill' : 'check_box_outline_blank'} size={22} />
       {value === true ? 'Yes' : 'No'}
     </button>

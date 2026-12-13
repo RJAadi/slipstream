@@ -1,6 +1,7 @@
 <!--
   One tile of the task card: its grid span, the `data-k` key the explode
-  matches against the strip, a label row and the content.
+  matches against the strip, a label row and the content. The tile is a
+  region named by its label (not by what sits at the label row's right).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -17,10 +18,11 @@
     level?: number | null;
     /** Priority painted on the tile (Urgent fills it). */
     priority?: number | null;
-    labelId?: string;
   }
 
-  let { spec, area, label, aside, children, level = null, priority = null, labelId }: Props = $props();
+  let { spec, area, label, aside, children, level = null, priority = null }: Props = $props();
+  const uid = $props.id();
+  const labelId = `${uid}-label`;
 </script>
 
 <section
@@ -33,8 +35,8 @@
   aria-labelledby={labelId}
 >
   <div class="tile-in">
-    <div class="tile-label" id={labelId}>
-      {@render label()}
+    <div class="tile-label">
+      <span class="tl-name" id={labelId}>{@render label()}</span>
       {#if aside}<span class="tl-r">{@render aside()}</span>{/if}
     </div>
     {@render children()}

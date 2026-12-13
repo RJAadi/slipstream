@@ -152,6 +152,10 @@
   color: var(--sc-ink);
 }
 
+.xo .tile-label .tl-name {
+  display: contents;
+}
+
 .xo .tile-label .tl-r {
   display: inline-flex;
   align-items: center;
