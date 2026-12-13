@@ -489,8 +489,7 @@ describe('tasks service', () => {
     expect(copied.find((a) => a.kind === 'before_eta')).toMatchObject({ offsetMs: 15 * MIN, at: null, firedAt: null });
   });
 
-  it('land leaves out a fixed-time alarm it cannot place on the next occurrence', () => {
-    // No ETA to keep a distance from
+  it('land leaves out a fixed-time alarm only when the task had no ETA to place it by', () => {
     const undated = service.create({
       boardId: mainBoardId,
       title: 'Water the plants',
@@ -501,7 +500,8 @@ describe('tasks service', () => {
     expect(undatedNext!.eta).not.toBeNull();
     expect(alarmsOf(undatedNext!.id)).toEqual([]);
 
-    // Two days before a daily ETA: on the next occurrence that time has passed
+    // Two days before a daily ETA: on the next occurrence that time has passed, so the alarm
+    // comes over gone off and acknowledged; the one 5 min before the ETA is armed
     const eta = clock.now() + 60 * MIN;
     const early = service.create({
       boardId: mainBoardId,
@@ -512,7 +512,9 @@ describe('tasks service', () => {
     });
     const { next: earlyNext } = service.land(early.id);
     expect(earlyNext!.eta).toBe(at(eta + DAY));
-    expect(alarmsOf(earlyNext!.id).map((a) => a.kind)).toEqual(['before_eta']);
+    const copied = alarmsOf(earlyNext!.id);
+    expect(copied.find((a) => a.kind === 'at')).toMatchObject({ at: at(eta - DAY), firedAt: at(clock.now()), acknowledgedAt: at(clock.now()) });
+    expect(copied.find((a) => a.kind === 'before_eta')).toMatchObject({ firedAt: null, acknowledgedAt: null });
   });
 
   it('landing a task that has already landed changes nothing and makes no second occurrence', () => {

@@ -143,6 +143,56 @@ describe('scheduler', () => {
     expect(rowsFor(next!.id)).toMatchObject([{ level: 2, late: false, message: 'Weekly report — ETA 10:00' }]);
   });
 
+  describe('an alarm whose time has passed on the next occurrence', () => {
+    // A daily task due at 14:00 with an alarm at 12:00, landed the day after at 13:00: the next
+    // occurrence is due at 14:00 that day, so its alarm time, 12:00, has already passed.
+    const DAY = 24 * HOUR;
+    const ETA = T0 + 5 * HOUR; // 14:00
+    const LANDED = ETA + DAY - HOUR; // 13:00 the next day
+
+    async function landTwice(alarm: { kind: 'at'; at: string } | { kind: 'before_eta'; offsetMs: number }) {
+      const service = createTaskService({ db, bus, clock, tz: 'UTC' });
+      const task = service.create({
+        boardId: board.id,
+        title: 'Daily check',
+        eta: iso(ETA),
+        repeat: { freq: 'day', interval: 1, anchor: 'eta' },
+        alarms: [alarm],
+      });
+      const scheduler = makeScheduler();
+
+      clock.set(LANDED);
+      const { next } = service.land(task.id);
+      expect(next!.eta).toBe(iso(ETA + DAY));
+      return { service, scheduler, next: next! };
+    }
+
+    it.each([
+      ['a fixed-time alarm', { kind: 'at' as const, at: iso(ETA - 2 * HOUR) }],
+      ['an alarm before the ETA', { kind: 'before_eta' as const, offsetMs: 2 * HOUR }],
+    ])('%s comes over gone off and acknowledged, sends nothing at the landing, and goes off on the occurrence after', async (_name, alarm) => {
+      const { service, scheduler, next } = await landTwice(alarm);
+
+      // Carried over, not dropped, and already gone off
+      const [carried] = alarmsRepo.list(db).filter((a) => a.taskId === next.id);
+      expect(carried).toMatchObject({ kind: alarm.kind, firedAt: iso(LANDED), acknowledgedAt: iso(LANDED) });
+      if (alarm.kind === 'at') expect(carried.at).toBe(iso(ETA + DAY - 2 * HOUR));
+
+      // Nothing at the landing
+      expect((await runAt(scheduler, LANDED + 30_000)).fired).toBe(0);
+      expect(rowsFor(next.id)).toEqual([]);
+
+      // The occurrence after that keeps the alarm, armed, and it goes off at 12:00
+      clock.set(LANDED + 2 * HOUR); // 15:00
+      const { next: after } = service.land(next.id);
+      expect(after!.eta).toBe(iso(ETA + 2 * DAY));
+      expect(alarmsRepo.list(db).filter((a) => a.taskId === after!.id)).toMatchObject([{ kind: alarm.kind, firedAt: null, acknowledgedAt: null }]);
+      expect((await runAt(scheduler, ETA + 2 * DAY - 2 * HOUR - MIN)).fired).toBe(0);
+      expect((await runAt(scheduler, ETA + 2 * DAY - 2 * HOUR)).fired).toBe(1);
+      expect(rowsFor(after!.id)).toMatchObject([{ level: 2, late: false, message: 'Daily check — ETA 14:00' }]);
+    });
+  });
+
   it('an alarm whose time does not parse never goes off', async () => {
     const task = addTask({ title: 'Restored row', eta: iso(T0 + HOUR) });
     const alarm = addAlarm(task, { kind: 'at', at: 'x' });

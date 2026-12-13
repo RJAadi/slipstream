@@ -154,7 +154,7 @@ Landing a task that has a repeat rule creates the next one at once: the same fie
 
 A weekly rule with days repeats on each chosen day. With an interval of 2 or more, it skips the weeks between: "Every 2 weeks on Mon, Thu" is the Monday and Thursday of every second week, counted from the week of the ETA, or of the landing for a rule counted from landing. Weeks run Monday to Sunday.
 
-The next occurrence gets the task's alarms, none of them gone off yet. An alarm before the ETA keeps its offset. A fixed-time alarm moves with the ETA and keeps its distance from it: at 09:30 on a task due at 10:00 every week, it is at 09:30 on the next week's day. A fixed-time alarm is left out when the task had no ETA, or when its moved time has already passed.
+The next occurrence gets the task's alarms. An alarm before the ETA keeps its offset. A fixed-time alarm moves with the ETA and keeps its distance from it: at 09:30 on a task due at 10:00 every week, it is at 09:30 on the next week's day. A fixed-time alarm is left out when the task had no ETA. An alarm whose time on the next occurrence has already passed comes over as gone off and acknowledged, so it sends nothing at the landing and goes off as usual on the occurrence after: a daily task due at 14:00 with an alarm at 12:00, landed the next day at 13:00, gets its next alarm at 12:00 the day after.
 
 ### Sectors and templates
 

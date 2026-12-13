@@ -424,17 +424,21 @@ export function createTaskService(deps: TaskServiceDeps) {
         );
 
         // Copy alarms. A fixed-time alarm moves with the ETA, keeping its
-        // distance from it; with no old ETA to measure from, or when that
-        // time has already passed, it is left out rather than going off at once.
+        // distance from it; with no old ETA to measure from, it is left out.
+        // An alarm whose time on the next occurrence has already passed comes
+        // over gone off and acknowledged, so it doesn't go off at the landing
+        // and the occurrence after this one has it again.
         const shiftMs = task.eta ? Date.parse(nextEta) - Date.parse(task.eta) : null;
         const alarms = alarmsRepo.list(db).filter((a) => a.taskId === task.id);
         for (const alarm of alarms) {
           let at = alarm.at;
           if (alarm.kind === 'at') {
             const moved = shiftMs !== null && alarm.at ? Date.parse(alarm.at) + shiftMs : NaN;
-            if (!(moved > clock.now())) continue;
+            if (Number.isNaN(moved)) continue;
             at = new Date(moved).toISOString();
           }
+          const fireAt = alarmFireAt({ ...alarm, at }, next);
+          const gone = fireAt !== null && fireAt <= clock.now() ? now : null;
           const copiedAlarm = alarmsRepo.insert(
             db,
             {
@@ -442,8 +446,8 @@ export function createTaskService(deps: TaskServiceDeps) {
               kind: alarm.kind,
               offsetMs: alarm.offsetMs,
               at,
-              firedAt: null,
-              acknowledgedAt: null,
+              firedAt: gone,
+              acknowledgedAt: gone,
               repeatEveryMs: alarm.repeatEveryMs,
             },
             now
