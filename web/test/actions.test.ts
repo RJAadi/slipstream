@@ -398,3 +398,31 @@ describe('save as template', () => {
     expect(state.snack?.message).toBe('Saved Task x as a template');
   });
 });
+
+describe('restore (a search result in the archive or trash)', () => {
+  it('brings back a task that isn’t loaded: the server restores it and it goes on its board', async () => {
+    tasksApi.restore.mockImplementation(async () => task('old', { title: 'Renew the passport', boardId: 'home', version: 4 }));
+    await actions.restore('old');
+    expect(tasksApi.restore).toHaveBeenCalledWith('old');
+    expect(state.tasksById.get('old')).toMatchObject({ boardId: 'home', archivedAt: null, trashedAt: null, version: 4 });
+    expect(state.boardView('home', NOW).active.map((t) => t.id)).toContain('old');
+    expect(state.snack?.parts).toEqual([{ strong: 'Renew the passport' }, ' restored to Home']);
+  });
+
+  it('a loaded trashed task goes back at once, and the server’s copy replaces it', async () => {
+    state.tasksById.get('x')!.trashedAt = new Date(NOW).toISOString();
+    tasksApi.restore.mockImplementation(async () => task('x', { manualRank: 'a1', version: 3 }));
+    const done = actions.restore('x');
+    expect(state.tasksById.get('x')!.trashedAt).toBeNull();
+    await done;
+    expect(state.tasksById.get('x')!.version).toBe(3);
+    expect(state.snack?.parts).toEqual([{ strong: 'Task x' }, ' restored to Operations']);
+  });
+
+  it('says so when the server refuses', async () => {
+    tasksApi.restore.mockRejectedValueOnce(new ApiError(404, 'not_found'));
+    await actions.restore('old');
+    expect(state.tasksById.has('old')).toBe(false);
+    expect(state.snack?.message).toBeTruthy();
+  });
+});

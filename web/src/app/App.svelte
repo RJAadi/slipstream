@@ -29,6 +29,7 @@
   import { armChime, playChime } from '../notify/chime.ts';
   import { setBadge } from '../notify/badge.ts';
   import { router } from '../lib/router.svelte.ts';
+  import { search } from '../search/search.svelte.ts';
 
   interface AppContext {
     appState: AppState;
@@ -73,7 +74,7 @@
       },
       () => {
         // Re-bootstrap on reconnect
-        void rebootstrap(appState);
+        void rebootstrap(appState, notifier);
       }
     );
 
@@ -85,57 +86,17 @@
     if (ctx) setBadge(ctx.appState.unacknowledged.length);
   });
 
-  async function rebootstrap(appState: AppState) {
+  /** A fresh bootstrap after a reconnect or a `reset` event; what went off meanwhile is said once. */
+  async function rebootstrap(appState: AppState, notifier: Notifier) {
     const bootstrap = await api.bootstrap.get();
-    const newNotificationIds = appState.reload(bootstrap);
+    const missed = appState.reload(bootstrap);
     applyTheme(appState.settings.theme, appState.settings.display);
-
-    // Announce new notifications that arrived while disconnected
-    if (newNotificationIds.length > 0 && ctx) {
-      const newNotifications = newNotificationIds
-        .map((id) => appState.notifications.find((n) => n.id === id))
-        .filter((n): n is NonNullable<typeof n> => !!n);
-
-      if (newNotifications.length > 0) {
-        // Announce the newest one with "+N more" if there are several
-        const newest = newNotifications[0];
-        const task = newest.taskId ? appState.tasksById.get(newest.taskId) : undefined;
-        const title = task?.title ?? newest.message;
-        const message =
-          newNotifications.length === 1
-            ? [{ strong: title }]
-            : [{ strong: title }, ` +${newNotifications.length - 1} more`];
-
-        const notifier = ctx.notifier;
-        appState.toast(message, {
-          action: { label: 'Acknowledge', run: () => void notifier.ack(newest.id) },
-          ms: 8000,
-        });
-
-        // Play chime once (respecting quiet hours where known)
-        const { chime, volume } = appState.settings.attention;
-        if (chime) {
-          const visible = document.visibilityState === 'visible';
-          const isLeader = election?.isLeader() ?? false;
-          const otherVisible = election?.otherVisible() ?? false;
-          if (visible || (isLeader && !otherVisible)) {
-            playChime(volume);
-          }
-        }
-
-        // System notification from leader
-        if (election?.isLeader()) {
-          systemNotify(title, { body: newest.message, tag: newest.id }, () => {
-            if (newest.taskId) void openTask(appState, newest.taskId);
-          });
-        }
-      }
-    }
+    notifier.announceMissed(missed);
   }
 
   // A `reset` event (demo loaded, backup restored) asks for a fresh bootstrap
   $effect(() => {
-    if (ctx?.appState.needsBootstrap) void rebootstrap(ctx.appState);
+    if (ctx?.appState.needsBootstrap) void rebootstrap(ctx.appState, ctx.notifier);
   });
 
   // ---- Quick add: from the FAB, or `n` (on the board that has focus) ----
@@ -151,7 +112,6 @@
   // ---- Keyboard shortcuts ----
 
   let helpOpen = $state(false);
-  let topBar = $state<{ focusSearch: () => void; setSearchQuery: (q: string) => void }>();
   const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
   const reduced = $derived(!!ctx && reducedMotion(ctx.appState.settings.display.motion, osReduced.current));
 
@@ -163,7 +123,7 @@
       // A task card or quick add is open (or on its way in or out)
       cardOpen: () => !!document.querySelector('.xo, .qa'),
       newTask: openQuickAdd,
-      search: () => topBar?.focusSearch(),
+      search: () => search.focus(),
       help: () => (helpOpen = true),
       task: (shortcut, id, strip) => {
         if (shortcut.kind === 'menu') {
@@ -176,11 +136,9 @@
     });
   });
 
-  // Handle search route
+  // `#/search?q=` fills the field and shows its results (again once the field is on the page)
   $effect(() => {
-    if (ctx && router.route.name === 'search') {
-      topBar?.setSearchQuery(router.route.q);
-    }
+    if (ctx && router.route.name === 'search') search.fill(router.route.q);
   });
 
   // ---- Drag and drop between boards ----
@@ -213,16 +171,7 @@
   {@const app = ctx.appState}
   {@const time = ctx.timeStore}
   {@const actions = taskActions(app, { now: () => time.now })}
-  <TopBar
-    bind:this={topBar}
-    state={app}
-    {time}
-    notifier={ctx.notifier}
-    {actions}
-    onopen={(id) => void openTask(app, id)}
-    onsearch={() => topBar?.focusSearch()}
-    {reduced}
-  />
+  <TopBar state={app} {time} notifier={ctx.notifier} {actions} onopen={(id) => void openTask(app, id)} {reduced} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
 

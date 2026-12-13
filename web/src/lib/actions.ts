@@ -40,7 +40,7 @@ export interface TaskActions {
    * (the Undo of an add) does neither: it only takes back what was just made.
    */
   trash(id: Id, opts?: { quiet?: boolean }): Promise<void>;
-  /** Restore from trash or archive. */
+  /** Out of the trash or the archive, back onto its board; it needn't be loaded (search finds it on the server). */
   restore(id: Id): Promise<void>;
 }
 
@@ -263,21 +263,39 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
     },
 
     async restore(id) {
+      const said = (t: Task) => {
+        const board = app.boards.find((b) => b.id === t.boardId);
+        app.toast([{ strong: t.title }, board ? ` restored to ${board.name}` : ' restored']);
+      };
       const t = get(id);
-      if (!t || (!t.trashedAt && !t.archivedAt)) return;
-      const wasArchived = !!t.archivedAt;
-      return queue(
+      if (!t) {
+        // Not loaded (the archive and trash aren't): the server's copy comes back onto its board
+        try {
+          const restored = await api.tasks.restore(id);
+          app.apply({ type: 'upsert', entity: 'task', data: restored });
+          said(restored);
+        } catch (error) {
+          fail(error);
+        }
+        return;
+      }
+      if (!t.trashedAt && !t.archivedAt) return;
+      let restored: Task | null = null;
+      await queue(
         id,
         (x) => {
-          x.trashedAt = null;
-          x.archivedAt = null;
+          // As the server does it: out of the trash as it was, or out of the archive as a task to do
+          if (x.trashedAt) {
+            x.trashedAt = null;
+          } else {
+            x.archivedAt = null;
+            x.landedAt = null;
+            x.status = 'todo';
+          }
         },
-        async () => {
-          const restored = await api.tasks.restore(id);
-          app.toast([{ strong: restored.title }, wasArchived ? ' restored from archive' : ' restored from trash']);
-          return restored;
-        }
+        async () => (restored = await api.tasks.restore(id))
       );
+      if (restored) said(restored);
     },
   };
 }

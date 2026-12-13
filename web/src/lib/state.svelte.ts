@@ -108,33 +108,20 @@ export class AppState {
     return this.snack?.message ?? null;
   }
 
-  private initialBootstrap = true;
+  /** Every notification id this tab has had, so one is new to it only once. */
+  private knownNotifications = new Set<Id>();
 
   constructor(bootstrap: Bootstrap) {
     this.loadBootstrap(bootstrap);
-    this.initialBootstrap = false;
   }
 
   /**
-   * Replace everything with a fresh bootstrap (after a `reset` event or a reconnect).
-   * Returns the ids of new unacknowledged notifications that weren't present before.
+   * Replace everything with a fresh bootstrap (after a `reset` event or a
+   * reconnect). Returns the unacknowledged notifications it brought that this
+   * tab never had (they went off while it was cut off), for announcing once.
    */
-  reload(bootstrap: Bootstrap): Id[] {
-    const oldNotificationIds = new Set(this.notifications.map((n) => n.id));
-    this.loadBootstrap(bootstrap);
-
-    // Don't announce on initial bootstrap
-    if (this.initialBootstrap) {
-      this.initialBootstrap = false;
-      return [];
-    }
-
-    // Find new unacknowledged notifications
-    const newNotifications = this.notifications.filter(
-      (n) => !n.acknowledgedAt && !oldNotificationIds.has(n.id)
-    );
-
-    return newNotifications.map((n) => n.id);
+  reload(bootstrap: Bootstrap): Notification[] {
+    return this.loadBootstrap(bootstrap);
   }
 
   /**
@@ -246,7 +233,11 @@ export class AppState {
     }
   }
 
-  private loadBootstrap(data: Bootstrap): void {
+  /** Take in a bootstrap; returns its unacknowledged notifications this tab never had. */
+  private loadBootstrap(data: Bootstrap): Notification[] {
+    const unknown = data.notifications.filter((n) => !n.acknowledgedAt && !this.knownNotifications.has(n.id));
+    for (const n of data.notifications) this.knownNotifications.add(n.id);
+
     this.serverTime = data.serverTime;
     this.version = data.version;
     this.clockOffset = Date.parse(data.serverTime) - Date.now();
@@ -262,6 +253,7 @@ export class AppState {
     this.settings = data.settings;
 
     this.needsBootstrap = false;
+    return unknown;
   }
 
   /**
@@ -331,6 +323,7 @@ export class AppState {
 
   /** A notification, new or a newer copy (an older copy changes nothing). */
   private takeNotification(incoming: Notification): void {
+    this.knownNotifications.add(incoming.id);
     const idx = this.notifications.findIndex((n) => n.id === incoming.id);
     if (idx < 0) this.notifications = [incoming, ...this.notifications];
     else if (incoming.version >= this.notifications[idx].version) this.notifications[idx] = incoming;

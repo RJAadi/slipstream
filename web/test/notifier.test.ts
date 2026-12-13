@@ -257,3 +257,68 @@ describe('the badge count in the state', () => {
     expect(app.notifications.map((n) => n.id).sort()).toEqual(['n1', 'n5']);
   });
 });
+
+describe('notifications a reload or reconnect brings', () => {
+  const missedBank = () => note('n1', { createdAt: at(-3) });
+  const missedRent = () =>
+    note('n2', { taskId: 'pay', alarmId: null, level: 3, late: true, createdAt: at(-1), message: 'Missed while offline: Pay rent is overdue (ETA 14:25)' });
+
+  it('a reload returns the unacknowledged ones this tab never had; one it knew is never returned again', () => {
+    setup([note('n0')]);
+    // One that came over the stream is known too
+    app.apply({ type: 'notification', data: note('live'), quiet: false });
+
+    const first = app.reload(bootstrap([note('n0'), note('live'), missedBank(), note('acked', { acknowledgedAt: at(-2) })]));
+    expect(first.map((n) => n.id)).toEqual(['n1']);
+
+    // n0 was acknowledged elsewhere (so the next bootstrap leaves it out), then it shows again: not new
+    expect(app.reload(bootstrap([missedBank()])).map((n) => n.id)).toEqual([]);
+    expect(app.reload(bootstrap([note('n0'), missedBank()])).map((n) => n.id)).toEqual([]);
+  });
+
+  it('announces them once: one snackbar for the newest with “+N more” and Acknowledge, one chime, the leader’s system notification', async () => {
+    const notifier = setup();
+    notifier.announceMissed(app.reload(bootstrap([missedBank(), missedRent()])));
+
+    expect(app.snack?.message).toBe('Missed while offline: Pay rent is overdue (ETA 14:25) +1 more');
+    expect(app.snack?.parts).toContainEqual({ strong: 'Pay rent' });
+    expect(app.snack?.action?.label).toBe('Acknowledge');
+    expect(deps.chime).toHaveBeenCalledTimes(1);
+    expect(deps.systemNotify).toHaveBeenCalledTimes(1);
+    expect(deps.systemNotify).toHaveBeenCalledWith(
+      'Pay rent',
+      { body: 'Missed while offline: Pay rent is overdue (ETA 14:25) +1 more', tag: 'n2' },
+      expect.any(Function)
+    );
+
+    vi.mocked(api.notifications.ack).mockResolvedValue({ ...missedRent(), acknowledgedAt: at(0), version: 2 });
+    vi.mocked(api.tasks.ack).mockResolvedValue(task('pay', { title: 'Pay rent', eta: at(-5), ackLevel: 3, version: 2 }));
+    app.snack!.action!.run();
+    await vi.waitFor(() => expect(api.notifications.ack).toHaveBeenCalledWith('n2'));
+  });
+
+  it('announces nothing when the reload brings nothing new', () => {
+    const notifier = setup([missedBank()]);
+    notifier.announceMissed(app.reload(bootstrap([missedBank()])));
+    expect(app.snack).toBeNull();
+    expect(deps.chime).not.toHaveBeenCalled();
+    expect(deps.systemNotify).not.toHaveBeenCalled();
+  });
+
+  it('inside quiet hours only the snackbar comes, unless an Urgent task is let through', () => {
+    const notifier = setup();
+    const missed = app.reload(bootstrap([missedBank()]));
+    // 14:30 UTC is inside 14:00–15:00
+    app.settings.display.timeZone = 'UTC';
+    app.settings.quietHours = { enabled: true, start: '14:00', end: '15:00', allowUrgent: true };
+    notifier.announceMissed(missed);
+    expect(app.snack?.action?.label).toBe('Acknowledge');
+    expect(deps.chime).not.toHaveBeenCalled();
+    expect(deps.systemNotify).not.toHaveBeenCalled();
+
+    app.tasksById.get('pay')!.priority = 3;
+    notifier.announceMissed([missedRent()]);
+    expect(deps.chime).toHaveBeenCalledTimes(1);
+    expect(deps.systemNotify).toHaveBeenCalledTimes(1);
+  });
+});

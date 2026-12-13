@@ -1,5 +1,7 @@
 /**
- * SSE client with reconnect
+ * SSE client with reconnect. A dropped stream is tried again with a growing
+ * backoff; `onReconnect` runs once it is open again (the tab then
+ * re-bootstraps for what it missed), not on every try while the server is down.
  */
 
 import type { ServerEvent } from '@slipstream/shared';
@@ -12,6 +14,8 @@ export function connectEvents(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let backoffMs = 1000;
   const maxBackoffMs = 30000;
+  /** The stream dropped since it was last open. */
+  let dropped = false;
 
   function connect() {
     eventSource = new EventSource('/api/events');
@@ -26,11 +30,11 @@ export function connectEvents(
     eventSource.onerror = () => {
       eventSource?.close();
       eventSource = null;
+      dropped = true;
 
       // Reconnect with backoff
       reconnectTimer = setTimeout(() => {
         connect();
-        onReconnect();
         backoffMs = Math.min(backoffMs * 1.5, maxBackoffMs);
       }, backoffMs);
     };
@@ -38,6 +42,10 @@ export function connectEvents(
     eventSource.onopen = () => {
       // Reset backoff on successful connection
       backoffMs = 1000;
+      if (dropped) {
+        dropped = false;
+        onReconnect();
+      }
     };
   }
 

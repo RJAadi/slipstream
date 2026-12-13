@@ -1,63 +1,49 @@
 /**
- * Client-side task filtering for search
+ * Client-side search over loaded tasks: the strips it dims and rings, and the
+ * results panel's On boards group.
  */
 
-import type { Task, Sector, FieldDef, FluentColorKey } from '@slipstream/shared';
+import type { FieldDef, FieldType, Sector, Task } from '@slipstream/shared';
 
 export interface FilterContext {
-  sectors: Sector[];
-  fields: FieldDef[];
+  sectors: readonly Sector[];
+  fields: readonly FieldDef[];
+}
+
+/** Field types whose values are text a person typed (dates, times and numbers aren't searched). */
+const TEXT_TYPES: ReadonlySet<FieldType> = new Set(['text', 'longtext', 'url']);
+
+/** The words a task can be found by, lower-cased: title, notes, sector name, text values and option labels. */
+function haystack(task: Task, sectors: ReadonlyMap<string, Sector>, fields: ReadonlyMap<string, FieldDef>): string {
+  const words: string[] = [task.title];
+  if (task.notes) words.push(task.notes);
+  const sector = task.sectorId ? sectors.get(task.sectorId) : undefined;
+  if (sector) words.push(sector.name);
+
+  for (const [fieldId, value] of Object.entries(task.values)) {
+    const field = fields.get(fieldId);
+    if (!field) continue;
+    const label = (id: unknown) => field.config.options?.find((o) => o.id === id)?.label;
+    if (field.type === 'select') {
+      words.push(label(value) ?? '');
+    } else if (field.type === 'multiselect' && Array.isArray(value)) {
+      for (const id of value) words.push(label(id) ?? '');
+    } else if (TEXT_TYPES.has(field.type) && typeof value === 'string') {
+      words.push(value);
+    }
+  }
+  return words.join(' ').toLowerCase();
 }
 
 /**
- * Filter tasks by a search query, matching title, notes, sector name and field
- * text values (including select and multiselect option labels), case-insensitively.
+ * The tasks that match `q`, in their order: case-insensitively, in the title,
+ * notes, sector name or a text field's value, including select and
+ * multiselect option labels. A blank query matches every task.
  */
-export function filterTasks(tasks: Task[], q: string, ctx: FilterContext): Task[] {
+export function filterTasks(tasks: readonly Task[], q: string, ctx: FilterContext): Task[] {
   const query = q.trim().toLowerCase();
-  if (!query) return tasks;
-
-  const sectorsById = new Map(ctx.sectors.map((s) => [s.id, s]));
-  const fieldsById = new Map(ctx.fields.map((f) => [f.id, f]));
-
-  return tasks.filter((task) => {
-    const haystack: string[] = [];
-
-    // Title
-    if (task.title) haystack.push(task.title.toLowerCase());
-
-    // Notes
-    if (task.notes) haystack.push(task.notes.toLowerCase());
-
-    // Sector name
-    if (task.sectorId) {
-      const sector = sectorsById.get(task.sectorId);
-      if (sector) haystack.push(sector.name.toLowerCase());
-    }
-
-    // Field values
-    for (const [fieldId, value] of Object.entries(task.values)) {
-      const field = fieldsById.get(fieldId);
-      if (!field) continue;
-
-      if (field.type === 'select' && typeof value === 'string') {
-        // Select: match option label
-        const option = field.config.options?.find((opt) => opt.id === value);
-        if (option) haystack.push(option.label.toLowerCase());
-      } else if (field.type === 'multiselect' && Array.isArray(value)) {
-        // Multiselect: match all selected option labels
-        for (const optId of value) {
-          const option = field.config.options?.find((opt) => opt.id === optId);
-          if (option) haystack.push(option.label.toLowerCase());
-        }
-      } else if (typeof value === 'string') {
-        // Text fields (text, longtext, url, etc.)
-        haystack.push(value.toLowerCase());
-      }
-    }
-
-    // Check if query matches any part of the haystack
-    const combined = haystack.join(' ');
-    return combined.includes(query);
-  });
+  if (!query) return [...tasks];
+  const sectors = new Map(ctx.sectors.map((s) => [s.id, s]));
+  const fields = new Map(ctx.fields.map((f) => [f.id, f]));
+  return tasks.filter((task) => haystack(task, sectors, fields).includes(query));
 }

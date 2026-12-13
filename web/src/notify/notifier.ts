@@ -7,16 +7,22 @@
  * on it opens the task. Inside quiet hours (the event's `quiet`) there is no
  * system notification and no chime.
  *
+ * What went off while a tab was cut off (a reload or reconnect brings it) is
+ * said once, the same way: one snackbar for the newest, "+N more", one chime
+ * and one system notification.
+ *
  * Acknowledging a notification of a task goes through the task's edit queue
  * and shows what the task's own ack shows (the server acks the task for it).
  */
 
 import type { Id, Notification, Task } from '@slipstream/shared';
 import { api } from '../lib/api.ts';
-import type { Rich } from '../lib/rich.ts';
+import { richParts, type Rich } from '../lib/rich.ts';
 import type { AppState } from '../lib/state.svelte.ts';
 import { acknowledge, errorWords } from '../card/edits.ts';
 import type { LeaderElection } from './browser.ts';
+import { browserZone } from '../board/when.ts';
+import { isQuiet } from './quiet.ts';
 
 /** Alert: an alarm went off. The bell rings while one is waiting. */
 export const ALERT_LEVEL = 2;
@@ -66,6 +72,8 @@ export interface NotifierDeps {
 
 export interface Notifier {
   announce(event: { data: Notification; quiet: boolean }): void;
+  /** The notifications a reload or reconnect brought that this tab never had, said once. */
+  announceMissed(list: readonly Notification[]): void;
   ack(id: Id): Promise<void>;
   ackAll(): Promise<void>;
   openTask(id: Id): void;
@@ -93,6 +101,28 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     if (deps.election.isLeader()) {
       deps.systemNotify(task?.title ?? 'Slipstream', { body: n.message, tag: n.id }, () => {
         if (n.taskId) deps.openTask(n.taskId);
+      });
+    }
+  }
+
+  function announceMissed(list: readonly Notification[]) {
+    const open = newestFirst(list.filter((n) => !n.acknowledgedAt));
+    if (!open.length) return;
+    const [newest] = open;
+    const more = open.length > 1 ? ` +${open.length - 1} more` : '';
+    const text = richParts(notificationText(newest, taskOf(newest)));
+    app.toast(more ? [...text, more] : text, { action: { label: 'Acknowledge', run: () => void ack(newest.id) }, ms: NOTIFY_SNACK_MS });
+
+    // Sound and the system notification come for the newest that quiet hours let through, if any
+    const { attention, quietHours, display } = app.settings;
+    const now = deps.now();
+    const zone = display.timeZone ?? browserZone();
+    const loud = open.find((n) => !isQuiet(now, taskOf(n)?.priority ?? null, quietHours, zone));
+    if (!loud) return;
+    if (attention.chime && chimeHere()) deps.chime(attention.volume);
+    if (deps.election.isLeader()) {
+      deps.systemNotify(taskOf(loud)?.title ?? 'Slipstream', { body: loud.message + more, tag: loud.id }, () => {
+        if (loud.taskId) deps.openTask(loud.taskId);
       });
     }
   }
@@ -143,5 +173,5 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     }
   }
 
-  return { announce, ack, ackAll, openTask: deps.openTask };
+  return { announce, announceMissed, ack, ackAll, openTask: deps.openTask };
 }

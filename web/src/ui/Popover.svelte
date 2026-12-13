@@ -5,6 +5,8 @@
   hangs from the anchor's left edge, or its right (`align="end"`). It renders
   into the nearest overlay (the open task card) or the body, keeps Tab inside
   itself, and closes on Escape or a press outside, returning focus to its anchor.
+  It takes focus when it opens, unless `autofocus` is off (search results,
+  whose field keeps the caret and the keys).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -19,11 +21,13 @@
     align?: 'start' | 'end';
     /** The menu look: 6 px padding and no gap between rows. */
     menu?: boolean;
+    /** Focus its first control on opening (off: focus stays where it is). */
+    autofocus?: boolean;
     onclose: () => void;
     children: Snippet;
   }
 
-  let { anchor, label, width = 320, align = 'start', menu = false, onclose, children }: Props = $props();
+  let { anchor, label, width = 320, align = 'start', menu = false, autofocus = true, onclose, children }: Props = $props();
 
   let panel: HTMLDivElement;
   let pos = $state({ left: 0, top: 0 });
@@ -62,7 +66,7 @@
 
   onMount(() => {
     place();
-    tick().then(() => panel.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true }));
+    if (autofocus) tick().then(() => panel.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true }));
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (!panel.contains(target) && !anchor.contains(target)) onclose();

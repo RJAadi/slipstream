@@ -1,369 +1,275 @@
 <!--
-  Search results panel: shows On boards / Archive / Trash groups, with arrow key
-  navigation and Enter to open. Anchored under the search field.
+  The search results, in a popover under the search field: the matches On
+  boards (loaded tasks, filtered here), then in the Archive and the Trash (the
+  server's, asked 200 ms after the query last changed). The field keeps focus
+  and drives it: `move` steps the highlight, `activate` opens the highlighted
+  board result (or the first one when nothing is highlighted) or restores the
+  highlighted archive or trash result. Archive and trash rows offer Restore;
+  a restored task moves up to On boards.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { onMount } from 'svelte';
-  import type { Task, Id } from '@slipstream/shared';
-  import { filterTasks, type FilterContext } from './filter.ts';
-  import { api } from '../lib/api.ts';
+  import { tick } from 'svelte';
+  import type { Id, Task } from '@slipstream/shared';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TaskActions } from '../lib/actions.ts';
-  import Icon from '../ui/Icon.svelte';
-  import IconButton from '../ui/IconButton.svelte';
+  import Popover from '../ui/Popover.svelte';
+  import { sectorLook } from '../board/sector.ts';
+  import { filterTasks } from './filter.ts';
+  import { remoteSearch, type RemoteResults } from './remote.ts';
 
   interface Props {
+    /** The search pill: the panel hangs from it, as wide as it is. */
     anchor: HTMLElement;
     query: string;
     state: AppState;
     actions: TaskActions;
+    /** The highlighted result's element id, for the field's aria-activedescendant. */
+    activeId?: string | null;
     onopen: (id: Id) => void;
     onclose: () => void;
   }
 
-  let { anchor, query, state: app, actions, onopen, onclose }: Props = $props();
+  let { anchor, query, state: app, actions, activeId = $bindable(null), onopen, onclose }: Props = $props();
 
-  let panel: HTMLDivElement;
-  let pos = $state({ left: 0, top: 0 });
-  let archiveResults = $state<Task[]>([]);
-  let trashResults = $state<Task[]>([]);
-  let highlighted = $state<number>(0);
+  type Group = 'board' | 'archive' | 'trash';
+  interface Row {
+    key: string;
+    group: Group;
+    task: Task;
+  }
 
-  // Debounce archive/trash fetching
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let fetchGen = 0;
+  const GROUPS: { group: Group; label: string }[] = [
+    { group: 'board', label: 'On boards' },
+    { group: 'archive', label: 'Archive' },
+    { group: 'trash', label: 'Trash' },
+  ];
 
-  const ctx = $derived<FilterContext>({ sectors: app.sectors, fields: app.fields });
-  const onBoardResults = $derived(filterTasks(app.tasks.filter((t) => !t.archivedAt && !t.trashedAt), query, ctx));
-  const allResults = $derived([
-    ...onBoardResults.map((t) => ({ task: t, group: 'board' as const })),
-    ...archiveResults.map((t) => ({ task: t, group: 'archive' as const })),
-    ...trashResults.map((t) => ({ task: t, group: 'trash' as const })),
+  const width = $derived(anchor.offsetWidth || 380);
+  let list = $state<HTMLDivElement>();
+
+  let remote = $state<RemoteResults>({ q: '', archive: [], trash: [] });
+  const asker = remoteSearch((results) => (remote = results));
+  $effect(() => {
+    asker.set(query);
+  });
+  $effect(() => () => asker.stop());
+
+  const ctx = $derived({ sectors: app.sectors, fields: app.fields });
+  /** On a board here now: loaded, and not in the archive or trash (a restored one included). */
+  const onBoard = (id: Id) => {
+    const here = app.tasksById.get(id);
+    return !!here && !here.archivedAt && !here.trashedAt;
+  };
+  // The server's answers, less what has come back to a board since, narrowed to the query as it is now
+  const fromServer = (tasks: Task[]) => filterTasks(tasks.filter((t) => !onBoard(t.id)), query, ctx);
+
+  const rows = $derived<Row[]>([
+    ...filterTasks(app.tasks.filter((t) => onBoard(t.id)), query, ctx).map((task) => ({ key: `board-${task.id}`, group: 'board' as const, task })),
+    ...fromServer(remote.archive).map((task) => ({ key: `archive-${task.id}`, group: 'archive' as const, task })),
+    ...fromServer(remote.trash).map((task) => ({ key: `trash-${task.id}`, group: 'trash' as const, task })),
   ]);
+  const answered = $derived(remote.q === query.trim());
 
-  function portal(node: HTMLElement) {
-    (anchor.closest('.xo') ?? document.body).appendChild(node);
-    return { destroy: () => node.remove() };
-  }
-
-  function place() {
-    const r = anchor.getBoundingClientRect();
-    const w = panel.offsetWidth;
-    const h = panel.offsetHeight;
-    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
-    const below = r.bottom + 6;
-    const top = below + h > innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(below, innerHeight - h - 8);
-    pos = { left, top: Math.max(8, top) };
-  }
-
-  async function fetchArchiveTrash(q: string) {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    if (!q.trim()) {
-      archiveResults = [];
-      trashResults = [];
-      return;
-    }
-
-    debounceTimer = setTimeout(async () => {
-      const gen = ++fetchGen;
-      try {
-        const [archive, trash] = await Promise.all([
-          api.tasks.list({ scope: 'archive', q }),
-          api.tasks.list({ scope: 'trash', q }),
-        ]);
-        // Ignore stale responses
-        if (gen === fetchGen) {
-          archiveResults = archive;
-          trashResults = trash;
-        }
-      } catch (error) {
-        if (gen === fetchGen) {
-          archiveResults = [];
-          trashResults = [];
-        }
-      }
-    }, 200);
-  }
+  /** The highlighted row, for the query it was picked under (typing starts over). */
+  let picked = $state<{ key: string; query: string } | null>(null);
+  const active = $derived(picked && picked.query === query ? (rows.find((r) => r.key === picked!.key) ?? null) : null);
+  const rowId = (row: Row) => `sr-${row.key}`;
 
   $effect(() => {
-    fetchArchiveTrash(query);
+    activeId = active ? rowId(active) : null;
   });
 
-  function close() {
-    onclose();
+  let restoring = $state<Id | null>(null);
+
+  /** Step the highlight down (1) or up (-1); from nothing, down starts at the top and up at the bottom. */
+  export function move(delta: 1 | -1): void {
+    if (!rows.length) return;
+    const at = active ? rows.indexOf(active) : -1;
+    const next = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + delta));
+    picked = { key: rows[next].key, query };
+    const id = rowId(rows[next]);
+    void tick().then(() => document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' }));
   }
 
-  function handleOpen(id: Id) {
-    // Clear focus from the search field before opening the card
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    onopen(id);
+  /** Enter: open the highlighted board result, or restore the highlighted archive or trash one; nothing highlighted opens the first board result. */
+  export function activate(): void {
+    const row = active ?? (rows[0]?.group === 'board' ? rows[0] : null);
+    if (!row) return;
+    if (row.group === 'board') onopen(row.task.id);
+    else void restore(row);
   }
 
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-      return;
-    }
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      highlighted = Math.min(allResults.length - 1, highlighted + 1);
-      scrollToHighlighted();
-      return;
-    }
-
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      highlighted = Math.max(0, highlighted - 1);
-      scrollToHighlighted();
-      return;
-    }
-
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const result = allResults[highlighted];
-      if (result) {
-        handleOpen(result.task.id);
-      } else if (allResults.length > 0) {
-        // No highlight: open the first
-        handleOpen(allResults[0].task.id);
-      }
-    }
+  /** Whether a node is inside the panel (focus moving there doesn't close it). */
+  export function contains(node: Node | null): boolean {
+    const panel = list?.closest('[role="dialog"]');
+    return !!node && !!panel?.contains(node);
   }
 
-  function scrollToHighlighted() {
-    const item = panel.querySelector(`[data-index="${highlighted}"]`);
-    if (item) {
-      item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  async function restore(row: Row) {
+    if (restoring) return;
+    restoring = row.task.id;
+    try {
+      await actions.restore(row.task.id);
+    } finally {
+      restoring = null;
     }
+    // The highlight goes with it to On boards
+    if (picked?.key === row.key) picked = { key: `board-${row.task.id}`, query };
   }
 
-  async function handleRestore(id: Id) {
-    await actions.restore(id);
+  function meta(task: Task): string {
+    const sector = task.sectorId ? app.sectorsById.get(task.sectorId) : undefined;
+    const board = app.boards.find((b) => b.id === task.boardId);
+    // A sector named like its board (Finance on Finance) says it once
+    return [...new Set([sector?.name, board?.name].filter(Boolean))].join(' · ');
   }
-
-  onMount(() => {
-    place();
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!panel.contains(target) && !anchor.contains(target)) onclose();
-    };
-    const ro = new ResizeObserver(place);
-    ro.observe(panel);
-    document.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('resize', place);
-    return () => {
-      ro.disconnect();
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('resize', place);
-      if (debounceTimer) clearTimeout(debounceTimer);
-    };
-  });
 </script>
 
-<div class="portal-home" hidden>
-  <div
-    bind:this={panel}
-    use:portal
-    class="search-results"
-    role="dialog"
-    aria-label="Search results"
-    tabindex="-1"
-    style:left="{pos.left}px"
-    style:top="{pos.top}px"
-    {onkeydown}
-  >
-    {#if allResults.length === 0}
-      <div class="empty">No results</div>
-    {:else}
-      {#if onBoardResults.length > 0}
-        <div class="group">
-          <div class="group-label">On boards</div>
-          {#each onBoardResults as task, i}
-            {@const idx = i}
-            <button
-              class="result"
-              class:highlighted={highlighted === idx}
-              data-index={idx}
-              onclick={() => handleOpen(task.id)}
-            >
-              <div class="result-title">{task.title}</div>
-              {#if task.sectorId}
-                {@const sector = app.sectorsById.get(task.sectorId)}
-                {#if sector}
-                  <div class="result-meta">{sector.name}</div>
-                {/if}
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if archiveResults.length > 0}
-        <div class="group">
-          <div class="group-label">Archive</div>
-          {#each archiveResults as task, i}
-            {@const idx = onBoardResults.length + i}
-            <div class="result-row" class:highlighted={highlighted === idx} data-index={idx}>
-              <button class="result" onclick={() => handleOpen(task.id)}>
-                <div class="result-title">{task.title}</div>
-                {#if task.sectorId}
-                  {@const sector = app.sectorsById.get(task.sectorId)}
-                  {#if sector}
-                    <div class="result-meta">{sector.name}</div>
-                  {/if}
-                {/if}
-              </button>
-              <IconButton
-                icon="unarchive"
-                ariaLabel="Restore"
-                onclick={() => handleRestore(task.id)}
-              />
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      {#if trashResults.length > 0}
-        <div class="group">
-          <div class="group-label">Trash</div>
-          {#each trashResults as task, i}
-            {@const idx = onBoardResults.length + archiveResults.length + i}
-            <div class="result-row" class:highlighted={highlighted === idx} data-index={idx}>
-              <button class="result" onclick={() => handleOpen(task.id)}>
-                <div class="result-title">{task.title}</div>
-                {#if task.sectorId}
-                  {@const sector = app.sectorsById.get(task.sectorId)}
-                  {#if sector}
-                    <div class="result-meta">{sector.name}</div>
-                  {/if}
-                {/if}
-              </button>
-              <IconButton
-                icon="restore_from_trash"
-                ariaLabel="Restore"
-                onclick={() => handleRestore(task.id)}
-              />
-            </div>
-          {/each}
-        </div>
-      {/if}
+<Popover {anchor} label="Search results" {width} menu autofocus={false} {onclose}>
+  <!-- A press in here never takes focus from the field -->
+  <div bind:this={list} class="sr" role="listbox" id="search-results" aria-label="Results" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
+    {#if !rows.length}
+      <p class="sr-empty">{answered ? 'No results' : 'Searching…'}</p>
     {/if}
+    {#each GROUPS as { group, label } (group)}
+      {@const inGroup = rows.filter((r) => r.group === group)}
+      {#if inGroup.length}
+        <div class="sr-group" role="group" aria-labelledby="sr-label-{group}">
+          <div class="sr-cap" id="sr-label-{group}">{label}</div>
+          {#each inGroup as row (row.key)}
+            {@const look = sectorLook(row.task.sectorId ? app.sectorsById.get(row.task.sectorId) : undefined)}
+            <!-- The field's arrows and Enter drive the options; a click does what Enter does, short of restoring -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div
+              id={rowId(row)}
+              tabindex="-1"
+              class="sr-row sl"
+              class:is-active={active?.key === row.key}
+              class:opens={row.group === 'board'}
+              role="option"
+              aria-selected={active?.key === row.key}
+              data-sc={look.colorSet}
+              onclick={() => (row.group === 'board' ? onopen(row.task.id) : (picked = { key: row.key, query }))}
+            >
+              <span class="sr-dot" aria-hidden="true"></span>
+              <span class="sr-t">
+                <span class="sr-title">{row.task.title}</span>
+                <span class="sr-meta">{meta(row.task)}</span>
+              </span>
+              {#if row.group !== 'board'}
+                <button
+                  type="button"
+                  class="sr-restore sl"
+                  tabindex="-1"
+                  aria-label="Restore {row.task.title}"
+                  disabled={restoring === row.task.id}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void restore(row);
+                  }}>Restore</button
+                >
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/each}
   </div>
-</div>
+</Popover>
 
 <style>
-  .search-results {
-    position: fixed;
-    z-index: 75;
+  .sr {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    width: 380px;
-    max-width: calc(100vw - 16px);
-    max-height: calc(100vh - 100px);
-    padding: 8px;
-    border-radius: var(--shape-lg);
-    background: var(--menu-bg);
-    color: var(--md-sys-color-on-surface);
-    box-shadow: var(--elev-3);
-    outline: 0;
+    max-height: min(60vh, 520px);
     overflow-y: auto;
-    animation: pop-in var(--dur-short4) var(--ease-emphasized-decel);
+    outline: 0;
   }
 
-  .empty {
-    padding: 24px 16px;
-    text-align: center;
-    color: var(--md-sys-color-on-surface-3);
+  .sr-empty {
+    margin: 0;
+    padding: 12px;
     font: 400 14px/20px var(--font-ui);
+    color: var(--md-sys-color-on-surface-3);
   }
 
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .group + .group {
-    margin-top: 8px;
-    padding-top: 8px;
+  .sr-group + .sr-group {
+    margin-top: 6px;
+    padding-top: 6px;
     border-top: 1px solid var(--md-sys-color-outline-variant);
   }
 
-  .group-label {
-    padding: 4px 12px;
+  /* The menus' caption */
+  .sr-cap {
+    padding: 8px 12px 4px;
     font: 500 12px/16px var(--font-ui);
-    color: var(--md-sys-color-on-surface-variant);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    color: var(--md-sys-color-on-surface-3);
   }
 
-  .result-row {
+  .sr-row {
     display: flex;
     align-items: center;
-    gap: 4px;
-    min-width: 0;
-    border-radius: var(--shape-sm);
-  }
-
-  .result-row.highlighted {
-    background: var(--md-sys-color-surface-container);
-  }
-
-  .result {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 8px 12px;
-    border: 0;
-    border-radius: var(--shape-sm);
-    background: transparent;
+    gap: 12px;
+    min-height: 52px;
+    padding: 6px 8px 6px 12px;
+    border-radius: var(--shape-md);
     color: var(--md-sys-color-on-surface);
-    text-align: left;
+  }
+
+  .sr-row.opens {
     cursor: pointer;
-    transition: background var(--dur-short2) var(--ease-standard);
   }
 
-  .result:hover {
-    background: var(--md-sys-color-surface-container);
+  .sr-row.is-active {
+    --sl: 10%;
   }
 
-  .result-row:not(.highlighted) .result:hover {
-    background: var(--md-sys-color-surface-container);
+  .sr-dot {
+    width: 10px;
+    height: 10px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--sc);
   }
 
-  .result-title {
-    font: 400 14px/20px var(--font-ui);
+  .sr-t {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .sr-title {
     overflow: hidden;
+    font: 400 14px/20px var(--font-ui);
     text-overflow: ellipsis;
     white-space: nowrap;
-    width: 100%;
   }
 
-  .result-meta {
+  .sr-meta {
+    overflow: hidden;
     font: 400 12px/16px var(--font-ui);
     color: var(--md-sys-color-on-surface-variant);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  @keyframes pop-in {
-    from {
-      opacity: 0;
-      transform: scaleY(0.85);
-    }
+  /* A small M3 text button */
+  .sr-restore {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--shape-full);
+    background-color: transparent;
+    color: var(--md-sys-color-primary);
+    font: 500 14px/20px var(--font-ui);
+    cursor: pointer;
+    --sl-c: var(--md-sys-color-primary);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .search-results {
-      animation-duration: 1ms;
-    }
+  .sr-restore:disabled {
+    opacity: 0.38;
+    cursor: default;
   }
 </style>

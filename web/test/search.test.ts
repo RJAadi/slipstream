@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Task, Sector, FieldDef } from '@slipstream/shared';
 import { filterTasks } from '../src/search/filter.ts';
+import { task } from './fixtures/boards.ts';
 
 describe('search › filterTasks', () => {
   it('matches title, notes, sector, select labels case-insensitively', () => {
@@ -227,5 +228,25 @@ describe('search › filterTasks', () => {
     // Empty query returns all
     expect(filterTasks(tasks, '', ctx)).toEqual(tasks);
     expect(filterTasks(tasks, '   ', ctx)).toEqual(tasks);
+  });
+});
+
+describe('search › filterTasks › values that are not text', () => {
+  const field = (id: string, type: FieldDef['type']): FieldDef => ({
+    id, key: id, label: id, type, config: {}, builtin: false, enabled: true, position: 0,
+    owner: 'usr', createdAt: '', updatedAt: '', version: 1,
+  });
+  const fields = [field('due', 'date'), field('when', 'datetime'), field('size', 'number'), field('site', 'url'), field('code', 'text')];
+  const tasks = [
+    task('dated', { title: 'Dated', values: { due: '2026-12-14', when: '2026-12-14T09:30:00.000Z', size: 12 } }),
+    task('linked', { title: 'Linked', values: { site: 'https://status.example.org', code: 'INC-12' } }),
+  ];
+  const ctx = { sectors: [], fields };
+
+  it('matches text, long text and URL values, never dates, times or numbers', () => {
+    expect(filterTasks(tasks, '2026', ctx)).toEqual([]);
+    expect(filterTasks(tasks, '09:30', ctx)).toEqual([]);
+    expect(filterTasks(tasks, '12', ctx).map((t) => t.id)).toEqual(['linked']);
+    expect(filterTasks(tasks, 'STATUS.example', ctx).map((t) => t.id)).toEqual(['linked']);
   });
 });

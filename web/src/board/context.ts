@@ -7,7 +7,6 @@ import type { ClockOpts } from './when.ts';
 
 export interface StripContext {
   sectorsById: ReadonlyMap<Id, Sector>;
-  sectors: Sector[];
   fieldsById: ReadonlyMap<Id, FieldDef>;
   /** The board's face fields, in order. */
   faceFields: Id[];

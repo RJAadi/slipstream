@@ -13,14 +13,13 @@
   import { sectorLook } from './sector.ts';
   import { whenShort, type ClockOpts } from './when.ts';
   import { filterTasks } from '../search/filter.ts';
-  import { searchState } from '../search/search.svelte.ts';
+  import { search } from '../search/search.svelte.ts';
 
   interface Props {
     task: Task;
     sector: Sector | undefined;
     faceFields: Id[];
     fields: ReadonlyMap<Id, FieldDef>;
-    sectors: Sector[];
     now: number;
     level: Level;
     pulsing: boolean;
@@ -28,7 +27,7 @@
     clock: ClockOpts;
   }
 
-  let { task, sector, faceFields, fields, sectors, now, level, pulsing, variant = 'active', clock }: Props = $props();
+  let { task, sector, faceFields, fields, now, level, pulsing, variant = 'active', clock }: Props = $props();
 
   const PRIORITY = ['Low', 'Normal', 'High', 'Urgent'] as const;
   const ATTENTION = ['', 'due soon', 'alert', 'overdue'] as const;
@@ -38,12 +37,11 @@
   const chips = $derived(faceChips(task, faceFields, fields));
   const fieldsId = $derived(`strip-${task.id}-fields`);
 
-  // Search filtering
-  const searchQuery = $derived(searchState.query.trim());
-  const searchMatch = $derived.by(() => {
-    if (!searchQuery) return 'none';
-    const matches = filterTasks([task], searchQuery, { sectors, fields: Array.from(fields.values()) });
-    return matches.length > 0 ? 'hit' : 'miss';
+  // While the search field holds a query, a miss dims and a hit gets a ring
+  const searchMatch = $derived.by((): 'hit' | 'miss' | null => {
+    const q = search.query.trim();
+    if (!q) return null;
+    return filterTasks([task], q, { sectors: sector ? [sector] : [], fields: [...fields.values()] }).length ? 'hit' : 'miss';
   });
 
   const label = $derived.by(() => {
@@ -175,7 +173,7 @@
     grid-template-areas: 'av main pri eta';
   }
 
-  /* Search filtering: misses dim, hits get a 2 px primary ring */
+  /* Search: misses dim, hits get a 2 px primary ring */
   .task.search-miss {
     opacity: 0.3;
   }
@@ -427,6 +425,13 @@
 
   .task[data-level='3'] {
     box-shadow: inset 0 0 0 2px var(--over-ring);
+  }
+
+  /* An overdue search hit keeps its red ring inside the search ring */
+  .task.search-hit[data-level='3'] {
+    box-shadow:
+      0 0 0 2px var(--md-sys-color-primary),
+      inset 0 0 0 2px var(--over-ring);
   }
 
   .task[data-level='3']::after {

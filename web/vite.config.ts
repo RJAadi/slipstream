@@ -13,6 +13,15 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:4780',
         changeOrigin: true,
+        // The API going away mid-response (a restart) ends the browser's side too, as a direct
+        // connection would: the event stream then errors and the tab reconnects and re-bootstraps
+        configure: (proxy) => {
+          proxy.on('proxyRes', (proxyRes, _req, res) => {
+            proxyRes.on('close', () => {
+              if (!res.writableEnded) res.destroy();
+            });
+          });
+        },
       },
     },
   },

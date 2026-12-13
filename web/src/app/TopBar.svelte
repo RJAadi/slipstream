@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Id } from '@slipstream/shared';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import type { TaskActions } from '../lib/actions.ts';
@@ -6,69 +7,29 @@
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import NotificationsPanel from '../notify/NotificationsPanel.svelte';
-  import SearchOverlay from '../search/SearchOverlay.svelte';
-  import { searchState } from '../search/search.svelte.ts';
+  import SearchField from '../search/SearchField.svelte';
   import { bellRings, type Notifier } from '../notify/notifier.ts';
 
   interface Props {
     state: AppState;
     time: TimeStore;
     notifier: Notifier;
+    /** For the search results' Restore. */
     actions: TaskActions;
-    onopen: (id: string) => void;
-    onsearch: () => void;
+    /** Open a task's card (a search result). */
+    onopen: (id: Id) => void;
     /** Settings → Motion or the OS asks for less motion: the bell stays still. */
     reduced: boolean;
   }
 
-  let { state: app, time, notifier, actions, onopen, onsearch, reduced }: Props = $props();
+  let { state: app, time, notifier, actions, onopen, reduced }: Props = $props();
 
   let bell = $state<HTMLButtonElement>();
-  let searchInput = $state<HTMLInputElement>();
-  let searchPill = $state<HTMLDivElement>();
   let panelOpen = $state(false);
-  let searchQuery = $state('');
-  let searchOpen = $state(false);
 
   const waiting = $derived(app.unacknowledged.length);
   // Rings while an alarm that went off is waiting; under reduced motion it only takes the alert colour
   const rings = $derived(bellRings(app.notifications));
-
-  export function focusSearch() {
-    searchInput?.focus();
-  }
-
-  export function setSearchQuery(q: string) {
-    searchQuery = q;
-    searchState.query = q;
-    if (q && searchInput) {
-      searchInput.focus();
-      searchOpen = true;
-    }
-  }
-
-  function handleSearchInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    searchQuery = target.value;
-    searchState.query = searchQuery;
-    searchOpen = !!searchQuery.trim();
-  }
-
-  function handleSearchKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      searchQuery = '';
-      searchState.query = '';
-      searchOpen = false;
-      searchInput?.blur();
-    }
-  }
-
-  function handleSearchFocus() {
-    if (searchQuery.trim()) {
-      searchOpen = true;
-    }
-  }
 </script>
 
 <div class="topbar">
@@ -84,19 +45,7 @@
 
   <div class="spacer"></div>
 
-  <div bind:this={searchPill} class="search">
-    <Icon name="search" size={24} />
-    <input
-      bind:this={searchInput}
-      type="text"
-      placeholder="Search"
-      value={searchQuery}
-      oninput={handleSearchInput}
-      onkeydown={handleSearchKeydown}
-      onfocus={handleSearchFocus}
-    />
-    <kbd>/</kbd>
-  </div>
+  <SearchField state={app} {actions} {onopen} />
 
   <IconButton
     bind:el={bell}
@@ -116,22 +65,6 @@
 
 {#if panelOpen && bell}
   <NotificationsPanel state={app} now={time.now} {notifier} anchor={bell} onclose={() => (panelOpen = false)} />
-{/if}
-
-{#if searchOpen && searchPill && searchQuery.trim()}
-  <SearchOverlay
-    anchor={searchPill}
-    query={searchQuery}
-    state={app}
-    {actions}
-    onopen={(id) => {
-      searchOpen = false;
-      onopen(id);
-    }}
-    onclose={() => {
-      searchOpen = false;
-    }}
-  />
 {/if}
 
 <style>
@@ -163,47 +96,6 @@
 
   .spacer {
     flex: 1 1 auto;
-  }
-
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    height: 48px;
-    width: 380px;
-    min-width: 220px;
-    padding: 0 12px 0 16px;
-    border-radius: var(--shape-full);
-    background: var(--md-sys-color-surface-lowest);
-    color: var(--md-sys-color-on-surface-variant);
-    flex: 0 1 auto;
-  }
-
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font: 400 16px/24px var(--font-ui);
-    color: var(--md-sys-color-on-surface);
-  }
-
-  .search input::placeholder {
-    color: var(--md-sys-color-on-surface-3);
-    opacity: 1;
-  }
-
-  .search kbd {
-    display: grid;
-    place-items: center;
-    min-width: 24px;
-    height: 24px;
-    padding: 0 6px;
-    border-radius: var(--shape-sm);
-    background: var(--md-sys-color-surface-container);
-    color: var(--md-sys-color-on-surface-3);
-    font: 500 11px/16px var(--font-ui);
   }
 
   .bell {
@@ -264,9 +156,5 @@
     .bell.swing {
       animation: none;
     }
-  }
-
-  :global([data-mode='dark']) .search {
-    background: var(--md-sys-color-surface-low);
   }
 </style>
