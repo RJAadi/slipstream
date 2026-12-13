@@ -47,7 +47,7 @@ The sort chip opens the sort menu: **ETA**, **Priority**, **ETA + priority** or 
 3. The sort mode:
    - **ETA:** ETA ascending; equal ETAs by priority, highest first.
    - **Priority:** priority, highest first; then ETA.
-   - **ETA + priority:** each task counts as due earlier by its priority's lead, then by that time ascending. The leads default to Low 0, Normal 2 h, High 8 h, Urgent 24 h (Settings → Notifications → Priority leads). An Urgent task due tomorrow sorts above a Normal one due in an hour.
+   - **ETA + priority:** each task counts as due earlier by its priority's lead, then by that time ascending. The leads default to Low 0, Normal 2 h, High 8 h, Urgent 24 h (Settings → Notifications → Priority leads). An Urgent task due in 20 h counts as due 4 h ago, so it sorts above a Normal one due in an hour, which counts as due an hour ago.
    - **Manual:** the order you drag the tasks into.
 4. In the first three modes, tasks without an ETA come after the tasks with one, oldest first.
 
@@ -72,7 +72,7 @@ Settings → Boards lists every board (drag, or use the arrow keys, to reorder).
 Standby boards wait in the row along the bottom ("Standby · 4 boards"). Each tucked header shows the board's name, code and summary.
 
 - Click a header to open that board as a full board in a split below the main boards. Several can be open side by side; the headers still tucked move to a rail beside them.
-- Click the open board's header again, or use **Tuck away** in its menu, to tuck it.
+- Click the open board's header again, or use **Tuck away** in its menu, to tuck it. **Tuck all**, the arrow next to "Standby" at the top of the rail, tucks every open board at once.
 - Drag the divider above the split to change its height.
 - The **+** after the headers adds a standby board.
 - A tucked header pulses at the highest attention level among its tasks (held tasks aside), so an overdue task in a tucked board is visible.

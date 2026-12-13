@@ -1,6 +1,6 @@
 # Configuration
 
-The server reads a few environment variables at start. Everything else is set in the app, under Settings, and stored in the database; each change saves as it is made and reaches every open tab.
+The server reads a few environment variables at start. Everything else is set in the app, under Settings, and stored in the database; each change saves as it is made and reaches every open tab. Three choices are kept in each browser's storage instead and apply to that browser only: whether it shows [browser notifications](#browser-notifications), which standby boards are open, and the height of the standby split.
 
 - [Environment variables](#environment-variables)
 - [Time zone](#time-zone)
@@ -55,7 +55,7 @@ When the browser and the server are in different zones, choose a time zone in Se
 
 `npm start` listens on `127.0.0.1` only. To accept connections from other devices, set `HOST=0.0.0.0` (or a specific address), and set a passcode.
 
-While `HOST` is not a loopback address and no passcode is set, a banner across the top of the app reads "Slipstream is reachable from other devices and has no passcode", with **Set a passcode** (opens Settings → Security). Dismissing it hides it for the browser session; it returns in a new one, and goes away once a passcode is set. The check looks at `HOST` only: in a container `HOST` is `0.0.0.0`, so the banner shows even when the published port is bound to `127.0.0.1`.
+While `HOST` is not a loopback address and no passcode is set, a banner across the top of the app reads "Slipstream is reachable from other devices and has no passcode", with **Set a passcode** (opens Settings → Security). Dismissing it hides it in this tab, reloads included, since the dismissal is kept in the tab's session storage; a new tab shows it again. It goes away once a passcode is set. The check looks at `HOST` only: in a container `HOST` is `0.0.0.0`, so the banner shows even when the published port is bound to `127.0.0.1`.
 
 ## HTTPS
 
@@ -84,7 +84,7 @@ They are opt-in per browser. Settings → Notifications → **Browser notificati
 - **Send a test** shows a test notification once permission is granted.
 - If the browser has blocked notifications for the site, allow them in the site settings next to the address bar and reload.
 
-With several tabs open, one tab per browser shows each notification: the oldest open tab, and when it closes, the next one. Clicking a notification focuses the tab and opens the task. Inside [quiet hours](#quiet-hours) no browser notification is shown.
+With several tabs open, one tab per browser shows each notification: the oldest open tab, and when it closes, the next one. Clicking a notification focuses the tab and opens the task. Inside [quiet hours](#quiet-hours) no browser notification is shown, except for an Urgent task while **Urgent tasks still notify** is on.
 
 ## ntfy
 
@@ -176,4 +176,4 @@ Restore either a backup from the list (**Restore**) or a file from this or anoth
 Every open tab then reloads the restored data.
 
 - A backup **without secrets** keeps the current passcode, sessions, server secret and ntfy token.
-- A backup **with secrets** signs out every session. If the restored data has a passcode, every browser, this one included, signs in again with the passcode that was set when the backup was taken.
+- A backup **with secrets** signs out every session, this browser's included. If the backup has a passcode, every browser signs in again with the passcode that was set when it was taken. If it has none, the current passcode stays, and signing in again uses that one.

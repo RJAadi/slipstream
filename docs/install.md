@@ -224,10 +224,17 @@ git pull
 docker compose -f deploy/compose.yaml up -d --build
 ```
 
-Kubernetes: build and load the image as in step 1, then restart the Deployment, since the tag `slipstream:local` stays the same:
+Kubernetes with the local image: build and load the image as in step 1, then restart the Deployment, since the tag `slipstream:local` stays the same:
 
 ```bash
 kubectl -n slipstream rollout restart deployment/slipstream
+```
+
+Kubernetes with a registry image: push the new image under a new tag, set `newTag` under `images:` in `deploy/k8s/kustomization.yaml` to that tag, and apply again. The new tag rolls out a new pod; a restart alone keeps the old image.
+
+```bash
+kubectl apply -k deploy/k8s -n slipstream
+kubectl -n slipstream rollout status deployment/slipstream
 ```
 
 The data volume is kept across all of these. A backup made by a newer version than the one running cannot be restored; one made by an older version is upgraded as it is restored.

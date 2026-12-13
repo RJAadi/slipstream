@@ -44,7 +44,7 @@ For Kubernetes, see [Install: Kubernetes](docs/install.md#kubernetes).
 
 ## Vocabulary
 
-The interface uses five aviation terms; everything else is plain language.
+The interface uses five aviation terms.
 
 | Term | Meaning |
 |---|---|
