@@ -336,7 +336,7 @@
       </div>
       <div class="st-toggle">
         <span class="st-cap" id="nt-on-{uid}">Send to ntfy</span>
-        <p class="st-hint">{c.config.topic ? `Alarms go to ${c.config.topic} as they go off.` : 'Set a topic first.'}</p>
+        <p class="st-hint">{c.config.topic ? `Alarms and at-ETA notifications go to ${c.config.topic}.` : 'Set a topic first.'}</p>
         <Switch
           checked={c.enabled}
           labelledby="nt-on-{uid}"

@@ -96,7 +96,7 @@ With several tabs open, one tab per browser shows each notification: the oldest 
 | Topic | empty | Letters, digits, `-` and `_`, up to 64 characters. Needed before the channel can be turned on. On a public server, anyone who knows the topic can read it, so pick one that is hard to guess. |
 | Access token | none | For a server with access control. Write-only: once saved, the field shows that a token is stored, the API returns it as `••••`, and typing a new one replaces it. **Remove token** clears it. |
 | ntfy priority | Low 2, Normal 3, High 4, Urgent 5 | The ntfy priority (1 to 5) sent for each task priority. |
-| Send to ntfy | off | Turns the channel on. |
+| Send to ntfy | off | Turns the channel on. Alarms and the notifications at each ETA (see [Notify at ETA](usage.md#notifications)) then go to the topic. |
 
 **Send test** posts a test message to the configured topic with the priority mapped for Normal.
 
