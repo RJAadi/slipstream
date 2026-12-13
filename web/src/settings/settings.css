@@ -26,7 +26,8 @@
 .st-head p {
   grid-column: 1;
   margin: 0;
-  max-width: 60ch;
+  /* The hints' measure (.st-hint) */
+  max-width: 38em;
   font: 400 calc(14px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
   color: var(--md-sys-color-on-surface-variant);
 }
