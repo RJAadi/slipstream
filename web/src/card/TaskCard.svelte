@@ -140,6 +140,8 @@ import { confirms } from '../ui/confirm.svelte.ts';
     tz: app.settings.display.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     hour12: app.settings.display.clock.hour12,
   });
+  // As the server picks it for a repeat (Settings, else its own zone)
+  const repeatZone = $derived(app.settings.display.timeZone ?? (app.serverTimeZone || clock.tz));
 
   const eff = $derived(effective(task, board, app.settings));
   const level = $derived(
@@ -182,6 +184,9 @@ import { confirms } from '../ui/confirm.svelte.ts';
     },
     get clock() {
       return clock;
+    },
+    get repeatZone() {
+      return repeatZone;
     },
     get level() {
       return level;

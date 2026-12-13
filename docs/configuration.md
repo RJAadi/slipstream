@@ -50,7 +50,7 @@ Times you see and type in the browser (ETAs, quick add, the clock) use Settings 
 
 The server works out wall-clock times for quiet hours, the daily cleanup, scheduled backups, the next ETA of a repeating task and the times in notification messages. It uses the Settings time zone when one is chosen, else `TZ`, else the zone of the host. The image has no zone configured, so a container uses UTC unless `TZ` is set.
 
-When the browser and the server are in different zones, choose a time zone in Settings so that every part uses the same one.
+When the browser and the server are in different zones, choose a time zone in Settings so that every part uses the same one. Until then, the next date a card's Repeat tile shows is worked out in the server's zone, as landing the task will, and shown in the browser's: with the server on UTC, "At a set time 09:00" shows as 10:00 in Amsterdam in winter.
 
 ## Reaching Slipstream from other devices
 

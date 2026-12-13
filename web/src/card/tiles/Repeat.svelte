@@ -41,7 +41,8 @@
       const at = nextOccurrence(r, {
         prevEta: card.task.eta ? Date.parse(card.task.eta) : null,
         landedAt: card.now,
-        tz: card.clock.tz,
+        // In the zone the server will use when the task lands; shown in the display zone
+        tz: card.repeatZone,
       });
       return dayAndTime(Date.parse(at), card.now, card.clock);
     } catch {

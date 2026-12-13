@@ -49,6 +49,11 @@ export interface CardContext {
   readonly fields: ReadonlyMap<Id, FieldDef>;
   readonly now: number;
   readonly clock: ClockOpts;
+  /**
+   * The zone the server works out repeats in when the task lands: the Settings
+   * time zone, else the server's. Times worked out in it still show in `clock.tz`.
+   */
+  readonly repeatZone: string;
   /** Raw attention level of the task right now. */
   readonly level: Level;
   readonly dueSoonWindowMs: number;
