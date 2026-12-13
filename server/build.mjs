@@ -28,5 +28,6 @@ await build({
 });
 
 // Copy migrations next to the bundle so they're found via import.meta.url
-mkdirSync('server/dist/db/migrations', { recursive: true });
-cpSync('server/src/db/migrations', 'server/dist/db/migrations', { recursive: true });
+// When bundled, dirname(import.meta.url) = server/dist/, so copy to server/dist/migrations/
+mkdirSync('server/dist/migrations', { recursive: true });
+cpSync('server/src/db/migrations', 'server/dist/migrations', { recursive: true });
