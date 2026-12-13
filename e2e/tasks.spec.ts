@@ -57,7 +57,7 @@ test('a strip explodes into its card and collapses back on Esc and on the scrim'
   await strip(page, 'Renew the lease').click();
   await expect(card).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`#/task/${task.id}$`));
-  await expect(card.getByLabel('Title', { exact: true })).toHaveValue('Renew the lease');
+  await expect(card.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Renew the lease');
 
   await page.keyboard.press('Escape');
   await expect(page.locator('.xo')).toHaveCount(0);
@@ -80,7 +80,7 @@ test('the card edits the title, priority, notes and checklist', async ({ page, a
   const card = page.locator('.xo');
   await expect(card).toBeVisible();
 
-  const title = card.getByLabel('Title', { exact: true });
+  const title = card.getByRole('textbox', { name: 'Title', exact: true });
   await title.fill('Renew the flat lease');
   await title.press('Enter');
 
