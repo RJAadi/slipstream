@@ -43,6 +43,20 @@ describe('sector tonal sets', () => {
     expect(sectorTones('navy', 'dark').sc).toBe(SHARED_RAMPS.navy.tint30);
   });
 
+  it('a derived light disc stands out from its own container; a derived dark container keeps a trace of its hue', () => {
+    const approved = new Set(['teal', 'lavender', 'magenta', 'lightGreen', 'berry', 'lightTeal', 'brown', 'forest', 'cyan', 'grape', 'green', 'cornflower', 'gold', 'blue', 'purple']);
+    // Relative luminance from the contrast with black: (L + 0.05) / 0.05
+    const luminance = (hex: string) => contrast(hex, '#000000') * 0.05 - 0.05;
+    for (const key of FLUENT_COLOR_KEYS.filter((k) => !approved.has(k))) {
+      const light = sectorTones(key, 'light');
+      expect(contrast(light.sc, light.scC), `${key} light disc on container`).toBeGreaterThanOrEqual(1.5);
+      expect(luminance(sectorTones(key, 'dark').scC), `${key} dark container`).toBeGreaterThanOrEqual(0.012);
+    }
+    // Yellow's disc steps down a shade; dark red's container and chip step up one
+    expect(sectorTones('yellow', 'light').sc).toBe(SHARED_RAMPS.yellow.shade10);
+    expect(sectorTones('darkRed', 'dark')).toMatchObject({ scC: SHARED_RAMPS.darkRed.shade30, scCc: SHARED_RAMPS.darkRed.shade20 });
+  });
+
   it('text on every container and chip meets AA, and the disc icon 3:1, in both modes', () => {
     for (const key of FLUENT_COLOR_KEYS) {
       for (const mode of ['light', 'dark'] as const) {
