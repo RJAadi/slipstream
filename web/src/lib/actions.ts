@@ -15,7 +15,7 @@ import type { AppState, SnackAction } from './state.svelte.ts';
 import { keepFocus } from './keyboard.ts';
 import { errorWords, taskEdits } from '../card/edits.ts';
 import { clockOpts, whenShort } from '../board/when.ts';
-import { confirms } from '../ui/confirm.svelte.ts';
+import { confirms, type ConfirmOptions } from '../ui/confirm.svelte.ts';
 
 export interface TaskActions {
   land(id: Id): Promise<void>;
@@ -38,8 +38,10 @@ export interface TaskActions {
   /**
    * To the trash, with Undo; asks first when confirm before trash is on. `quiet`
    * (the Undo of an add) does neither: it only takes back what was just made.
+   * `confirmed` skips the question when the caller has asked it already (the
+   * open card asks over itself, then closes).
    */
-  trash(id: Id, opts?: { quiet?: boolean }): Promise<void>;
+  trash(id: Id, opts?: { quiet?: boolean; confirmed?: boolean }): Promise<void>;
   /**
    * One step back, as the server does it: out of the trash to where it was (its
    * board, or the archive when cleanup moved it on from there), or out of the
@@ -56,6 +58,11 @@ export interface DropAt {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The question confirm before trash asks, wherever the trash starts (a strip's menu, the open card). */
+export function trashQuestion(title: string): ConfirmOptions {
+  return { title: 'Move to trash?', message: [{ strong: title }, ' goes to the trash.'], confirmLabel: 'Move to trash', danger: true };
+}
 
 /**
  * A rank that sorts strictly between two others (either may be open), for
@@ -243,18 +250,13 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       }
     },
 
-    async trash(id, { quiet = false } = {}) {
+    async trash(id, { quiet = false, confirmed = false } = {}) {
       const t = get(id);
       if (!t || t.trashedAt) return;
       const trash = () => queue(id, (x) => (x.trashedAt = iso(live.now())), () => api.tasks.trash(id));
       if (quiet) return trash();
-      if (app.settings.behaviour.confirmTrash) {
-        const ok = await confirms.ask({
-          title: 'Move to trash?',
-          message: [{ strong: t.title }, ' goes to the trash.'],
-          confirmLabel: 'Move to trash',
-          danger: true,
-        });
+      if (app.settings.behaviour.confirmTrash && !confirmed) {
+        const ok = await confirms.ask(trashQuestion(t.title));
         const current = get(id);
         if (!ok || !current || current.trashedAt) return;
         // The dialog gave focus back to the strip, which is about to go: focus moves on to its neighbour

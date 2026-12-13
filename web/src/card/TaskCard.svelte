@@ -12,7 +12,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import type { Alarm, Board, Id, Priority, Task } from '@slipstream/shared';
   import { effective, rawAttention } from '@slipstream/shared';
-  import { taskActions } from '../lib/actions.ts';
+  import { taskActions, trashQuestion } from '../lib/actions.ts';
   import { keepFocus } from '../lib/keyboard.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
@@ -24,6 +24,7 @@
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
+import { confirms } from '../ui/confirm.svelte.ts';
   import { provideCard, type CardEdits } from './context.ts';
   import {
     alarmBody,
@@ -322,9 +323,26 @@
     requestClose();
   }
 
-  function trash() {
+  let trashBtn = $state<HTMLButtonElement>();
+  // Confirm before trash asks over the open card, so Cancel leaves it as it was
+  let asking = $state(false);
+
+  async function trash() {
     const id = task.id;
-    closeThen(() => actions.trash(id));
+    if (!app.settings.behaviour.confirmTrash) {
+      closeThen(() => actions.trash(id));
+      return;
+    }
+    asking = true;
+    const ok = await confirms.ask(trashQuestion(task.title));
+    asking = false;
+    if (closing || gone) return;
+    if (!ok) {
+      await tick();
+      trashBtn?.focus({ preventScroll: true });
+      return;
+    }
+    closeThen(() => actions.trash(id, { confirmed: true }));
   }
 
   function hold() {
@@ -525,7 +543,7 @@
   }
 
   function onWindowKey(e: KeyboardEvent) {
-    if (closing || pending || e.defaultPrevented || menu) return;
+    if (closing || pending || asking || e.defaultPrevented || menu) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       requestClose();
@@ -658,7 +676,7 @@
           <Button variant="text" onclick={requestClose}>Cancel</Button>
           <Button variant="filled" icon="check" disabled={saving} onclick={save}>Save</Button>
         {:else}
-          <Button variant="danger" icon="delete" onclick={trash}>Trash</Button>
+          <Button variant="danger" icon="delete" bind:el={trashBtn} onclick={trash}>Trash</Button>
           {#if !task.landedAt}
             {#if holding}
               <Button variant="outlined" icon="pause_circle" onclick={() => closeThen(() => edits.op('unhold'))}>Stop holding</Button>
