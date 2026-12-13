@@ -24,6 +24,7 @@ export type {
   ServerEvent,
   Bootstrap,
   Settings,
+  About,
   BackupEntry,
   CleanupCounts,
   RunReport,
@@ -59,6 +60,7 @@ export {
   AlarmCreate,
   AlarmPatch,
   SettingsPatch,
+  SESSION_DAYS,
   NtfyConfigInput,
   BackupFile,
 } from './schemas.ts';

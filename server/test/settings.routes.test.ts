@@ -52,4 +52,19 @@ describe('settings routes', () => {
 
     expect((await patch({ unknown: true })).statusCode).toBe(400);
   });
+
+  it('PATCH /api/settings takes a session length of 1 to 365 whole days only', async () => {
+    for (const sessionDays of [0, -1, 366, 1.5]) {
+      const refused = await patch({ security: { sessionDays } });
+      expect(refused.statusCode, `sessionDays ${sessionDays}`).toBe(400);
+      expect(refused.json().error).toBe('invalid');
+    }
+    expect((await app.inject({ method: 'GET', url: '/api/settings' })).json().security.sessionDays).toBe(30);
+
+    for (const sessionDays of [1, 365]) {
+      const saved = await patch({ security: { sessionDays } });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json().security.sessionDays).toBe(sessionDays);
+    }
+  });
 });

@@ -589,6 +589,50 @@ describe('auth', () => {
     expect(try11.statusCode).toBe(401);
   });
 
+  it('› a 429 says when to try again: retryAfterMs in the body, Retry-After in whole seconds, rounded up', async () => {
+    secretsRepo.put(db, 'passcode_hash', await hashPasscode('correct'));
+    const login = (passcode: string) =>
+      app.inject({ method: 'POST', url: '/api/auth/login', payload: { passcode } });
+
+    for (let i = 0; i < 5; i++) {
+      const wrong = await login('wrong');
+      expect(wrong.statusCode).toBe(401);
+      expect(wrong.headers['retry-after']).toBeUndefined();
+    }
+
+    // The fifth failure locks for 1 s
+    let blocked = await login('wrong');
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toEqual({ error: 'rate_limited', retryAfterMs: 1000 });
+    expect(blocked.headers['retry-after']).toBe('1');
+
+    clock.advance(400);
+    blocked = await login('correct');
+    expect(blocked.json()).toEqual({ error: 'rate_limited', retryAfterMs: 600 });
+    expect(blocked.headers['retry-after']).toBe('1');
+
+    // Past it, one try is checked; it fails and the next lock is 2 s
+    clock.advance(700);
+    expect((await login('wrong')).statusCode).toBe(401);
+    clock.advance(300);
+    blocked = await login('wrong');
+    expect(blocked.json()).toEqual({ error: 'rate_limited', retryAfterMs: 1700 });
+    expect(blocked.headers['retry-after']).toBe('2');
+  });
+
+  it('› a 429 from the cap on attempts in flight says 1 s, the first lock', async () => {
+    secretsRepo.put(db, 'passcode_hash', await hashPasscode('correct'));
+    const burst = await Promise.all(
+      Array.from({ length: 8 }, () => app.inject({ method: 'POST', url: '/api/auth/login', payload: { passcode: 'wrong' } }))
+    );
+    const capped = burst.filter((r) => r.statusCode === 429);
+    expect(capped.length).toBeGreaterThanOrEqual(3);
+    for (const r of capped) {
+      expect(r.json()).toEqual({ error: 'rate_limited', retryAfterMs: 1000 });
+      expect(r.headers['retry-after']).toBe('1');
+    }
+  });
+
   // C2: Back-off tests
   it('› correct passcode during lockout → 429', async () => {
     const hash = await hashPasscode('correct');

@@ -38,6 +38,7 @@ import * as authRoute from './routes/auth.ts';
 import * as securityRoute from './routes/security.ts';
 import * as backupsRoute from './routes/backups.ts';
 import * as cleanupRoute from './routes/cleanup.ts';
+import * as aboutRoute from './routes/about.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -213,6 +214,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   demoRoute.register(app, routeDeps);
   backupsRoute.register(app, routeDeps);
   cleanupRoute.register(app, routeDeps);
+  aboutRoute.register(app, routeDeps);
 
   // Static file serving
   const webRoot = deps.webRoot || getDefaultWebRoot();

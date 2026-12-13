@@ -280,6 +280,9 @@ export const AlarmPatch = z
     repeatEveryMs: z.number().nullable().optional(),
   });
 
+/** How long a sign-in lasts (Settings → Security), in whole days. */
+export const SESSION_DAYS = { min: 1, max: 365 } as const;
+
 // Settings schema (deep partial)
 export const SettingsPatch = z
   .object({
@@ -351,7 +354,7 @@ export const SettingsPatch = z
       .optional(),
     security: z
       .object({
-        sessionDays: z.number().optional(),
+        sessionDays: z.number().int().min(SESSION_DAYS.min).max(SESSION_DAYS.max).optional(),
       })
       .optional(),
     onboarding: z

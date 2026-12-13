@@ -337,6 +337,20 @@ export interface BackupEntry {
   createdAt: ISO;
 }
 
+// Settings → About, as GET /api/about gives it
+export interface About {
+  version: string;
+  /** The data directory, as an absolute path. */
+  dataDir: string;
+  /** The database's size: its pages times the page size. */
+  dbSizeBytes: number;
+  counts: {
+    boards: number;
+    tasks: { onBoards: number; archive: number; trash: number };
+    backups: number;
+  };
+}
+
 // What a cleanup run moved or deleted (or would, for a dry run)
 export interface CleanupCounts {
   archivedToTrash: number;

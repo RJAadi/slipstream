@@ -34,6 +34,16 @@ function getBackoffDelay(failures: number): number {
 }
 
 /**
+ * How long until a try can be checked again: the rest of the lock window, or,
+ * while the first five tries are still being checked (the cap), the first
+ * lock's length, which is the soonest one can follow them.
+ */
+function retryAfterMs(state: BackoffState, now: number): number {
+  const rest = state.lockedUntil !== null ? state.lockedUntil - now : 0;
+  return rest > 0 ? rest : getBackoffDelay(5);
+}
+
+/**
  * Validate a session cookie
  */
 export function validateSession(
@@ -113,9 +123,18 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     // Check if we're in a lock window
     const isLocked = state.lockedUntil && now < state.lockedUntil;
 
+    // A 429 says when to try again: in the body (ms) and as Retry-After (whole seconds, rounded up)
+    const rateLimited = () => {
+      const wait = retryAfterMs(state, now);
+      return reply
+        .status(429)
+        .header('retry-after', String(Math.ceil(wait / 1000)))
+        .send({ error: 'rate_limited', retryAfterMs: wait });
+    };
+
     // If locked and already verified in this window, return 429
     if (isLocked && state.verifiedInWindow) {
-      return reply.status(429).send({ error: 'rate_limited' });
+      return rateLimited();
     }
 
     // If not locked and was locked before, reset verifiedInWindow for new window
@@ -129,7 +148,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     if (state.completedFailures < 5) {
       // Over the cap: 429 without verifying, leaving the state (and its decay) untouched
       if (state.attemptsSinceReset >= 5) {
-        return reply.status(429).send({ error: 'rate_limited' });
+        return rateLimited();
       }
 
       // Count the attempt synchronously, before the await, so parallel requests see it
