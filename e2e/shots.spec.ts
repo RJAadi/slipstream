@@ -79,7 +79,7 @@ test('the board, card, quick add, standby, menu, settings and search', async ({ 
   });
 
   await test.step('search', async () => {
-    await page.getByPlaceholder('Search').fill('renew');
+    await page.getByPlaceholder('Search tasks').fill('renew');
     await expect(page.getByRole('dialog', { name: 'Search results' })).toBeVisible();
     await shot(page, info, '08-search');
     await page.keyboard.press('Escape');

@@ -95,7 +95,7 @@ function mount() {
   });
 }
 
-const field = () => screen.getByPlaceholderText('Search') as HTMLInputElement;
+const field = () => screen.getByPlaceholderText('Search tasks') as HTMLInputElement;
 const panel = () => screen.queryByRole('dialog', { name: 'Search results' });
 const type = (q: string) => fireEvent.input(field(), { target: { value: q } });
 const key = (k: string) => fireEvent.keyDown(field(), { key: k });

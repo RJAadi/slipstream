@@ -65,8 +65,8 @@
   <input
     bind:this={search.field}
     type="text"
-    placeholder="Search"
-    aria-label="Search"
+    placeholder="Search tasks"
+    aria-label="Search tasks"
     role="combobox"
     aria-autocomplete="list"
     aria-expanded={showing}
