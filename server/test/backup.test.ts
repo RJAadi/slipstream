@@ -194,6 +194,33 @@ describe('backup and restore', () => {
     expect(secretsRepo.get(db, 'session_epoch')).toBe('4');
   });
 
+  it.each([
+    ['1e22', '1' + '0'.repeat(22)],
+    ['2^53', '9007199254740992'],
+    ['MAX_SAFE_INTEGER, so the next epoch is not safe', String(Number.MAX_SAFE_INTEGER)],
+  ])('› a backup whose session_epoch is too large (%s) is invalid_backup, and nothing changes', async (_which, epoch) => {
+    secretsRepo.put(db, 'passcode_hash', HASH_A);
+    const cookie = `slipstream_session=${issueSession(secretsRepo.get(db, 'server_secret')!, 3, 30, clock.now())}`;
+    const file = structuredClone(exportAll(db, { includeSecrets: true, now: T0 }));
+    file.data.secrets = { ...file.data.secrets, server_secret: 'another-server-secret-0123456789', session_epoch: epoch };
+    const before = snapshot();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/backups/restore',
+      headers: { ...JSON_HEADERS, cookie },
+      payload: file,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('invalid_backup');
+    expect(snapshot()).toEqual(before);
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+    expect(events).toEqual([]);
+    // The cookie from before still signs in.
+    expect((await app.inject({ method: 'GET', url: '/api/backups', headers: { cookie } })).statusCode).toBe(200);
+  });
+
   it('› a schema-1 backup restores into the current schema, its templates in (name, id) order', async () => {
     // Add templates with names that will be out of order when reversed
     templatesRepo.insert(db, { name: 'Change request', defaults: {} }, iso(T0));

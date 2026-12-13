@@ -345,6 +345,8 @@ const isConstraintError = (error: unknown) =>
  * A file that writes any secret also moves `session_epoch` past both the
  * current epoch and the file's, so no session from before the restore, issued
  * here or on the backup's timeline, stays valid. `secretsWritten` says so.
+ * A file whose epoch would make that move unsafe is invalid_backup, before
+ * anything is written.
  */
 export function restoreAll(
   db: DatabaseSync,
@@ -352,6 +354,7 @@ export function restoreAll(
   { dir, now = Date.now() }: RestoreOptions
 ): { safetyBackup: string; secretsWritten: boolean } {
   const file = parseBackup(input);
+  const epoch = epochAfterRestore(db, file.data);
 
   let safetyBackup: string;
   try {
@@ -363,9 +366,8 @@ export function restoreAll(
     });
   }
 
-  let secretsWritten: boolean;
   try {
-    secretsWritten = tx(db, () => replaceAll(db, file.data));
+    tx(db, () => replaceAll(db, file.data, epoch));
   } catch (error) {
     // The data is as it was, so the safety backup would only count against retention.
     rmSync(join(dir, safetyBackup), { force: true });
@@ -376,11 +378,33 @@ export function restoreAll(
     }
     throw error;
   }
-  return { safetyBackup, secretsWritten };
+  return { safetyBackup, secretsWritten: epoch !== null };
 }
 
-/** Runs inside one transaction: no step may open its own. Returns whether it wrote secrets. */
-function replaceAll(db: DatabaseSync, data: Data): boolean {
+/**
+ * The `session_epoch` restoring `data` stores: max(the current epoch, the
+ * file's) + 1 when the file writes any secret, else null (the epoch stays).
+ * An epoch that isn't a safe integer is refused: past 2^53 the + 1 is lost,
+ * and from 1e21 the stored string becomes `1e+21`, which reads back as 1.
+ */
+function epochAfterRestore(db: DatabaseSync, data: Data): number | null {
+  const secrets = data.secrets ?? {};
+  if (!SECRET_KEYS.some((key) => secrets[key] !== undefined)) return null;
+  const before = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10);
+  const inFile = secrets.session_epoch === undefined ? before : Number(secrets.session_epoch);
+  const next = Math.max(before, inFile) + 1;
+  if (!Number.isSafeInteger(inFile) || !Number.isSafeInteger(next)) {
+    throw new BackupError('invalid_backup', 'The backup\'s session_epoch is too large');
+  }
+  return next;
+}
+
+/**
+ * Runs inside one transaction: no step may open its own. `epoch` is
+ * epochAfterRestore's: when not null, the file's secrets are written and
+ * then the epoch.
+ */
+function replaceAll(db: DatabaseSync, data: Data, epoch: number | null): void {
   const keepToken = currentTokens(db);
 
   for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
@@ -404,16 +428,12 @@ function replaceAll(db: DatabaseSync, data: Data): boolean {
 
   settingsRepo.put(db, settingsRepo.mergeWithDefaults(data.settings));
 
-  const secrets = data.secrets ?? {};
-  if (!SECRET_KEYS.some((key) => secrets[key] !== undefined)) return false;
-  const epochBefore = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10);
+  if (epoch === null) return;
   for (const key of SECRET_KEYS) {
-    const value = secrets[key];
+    const value = data.secrets?.[key];
     if (value !== undefined) secretsRepo.put(db, key, value);
   }
-  const epochInFile = secrets.session_epoch === undefined ? epochBefore : parseInt(secrets.session_epoch, 10);
-  secretsRepo.put(db, 'session_epoch', String(Math.max(epochBefore, epochInFile) + 1));
-  return true;
+  secretsRepo.put(db, 'session_epoch', String(epoch));
 }
 
 /**

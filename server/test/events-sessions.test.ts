@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -331,6 +331,36 @@ describe('event streams and sessions', () => {
     clock.advance(sessionDays * DAY);
     expect(bus.subscriberCount).toBe(0);
     await s.ended;
+  });
+
+  it('› the epoch is never bumped past MAX_SAFE_INTEGER, and a passcode change that needs it changes nothing', async () => {
+    await start();
+    secretsRepo.put(db, 'session_epoch', String(Number.MAX_SAFE_INTEGER - 1));
+    const cookie = await passcode({ next: 'first-pass' });
+    expect(secretsRepo.get(db, 'session_epoch')).toBe(String(Number.MAX_SAFE_INTEGER));
+    const hash = secretsRepo.get(db, 'passcode_hash');
+    const s = await stream(cookie);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const signout = await app.inject({
+      method: 'POST',
+      url: '/api/security/signout-all',
+      headers: { ...JSON_HEADERS, cookie },
+    });
+    const change = await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: { ...JSON_HEADERS, cookie },
+      payload: { current: 'first-pass', next: 'second-pass' },
+    });
+
+    expect([signout.statusCode, change.statusCode]).toEqual([500, 500]);
+    expect(errors).toHaveBeenCalledTimes(2);
+    errors.mockRestore();
+    expect(secretsRepo.get(db, 'session_epoch')).toBe(String(Number.MAX_SAFE_INTEGER));
+    expect(secretsRepo.get(db, 'passcode_hash')).toBe(hash);
+    expect(await statusWith(cookie)).toBe(200);
+    expect(s.closed).toBe(false);
   });
 
   it('› a stream whose session stops passing after the session check gets 401, not a stream', async () => {
