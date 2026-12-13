@@ -23,6 +23,10 @@ const ERRORS: Record<string, string> = {
   invalid: 'That value isn’t valid',
   not_found: 'This task no longer exists',
   invalid_position: 'Couldn’t move the task there',
+  last_main_board: 'This is the only board on main. Show another board on main first.',
+  invalid_move_target: 'Pick another board for its tasks',
+  builtin_field: 'Built-in fields can’t be deleted. Turn it off to hide it.',
+  invalid_order: 'Couldn’t save the new order',
 };
 
 const NOT_FOUND: Record<string, string> = {

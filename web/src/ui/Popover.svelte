@@ -5,6 +5,7 @@
   hangs from the anchor's left edge, or its right (`align="end"`). It renders
   into the nearest overlay (the open task card) or the body, keeps Tab inside
   itself, and closes on Escape or a press outside, returning focus to its anchor.
+  Inside a dialog it renders into the dialog, so it shows above it.
   It takes focus when it opens, unless `autofocus` is off (search results,
   whose field keeps the caret and the keys).
 -->
@@ -35,7 +36,7 @@
   const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex="0"]';
 
   function portal(node: HTMLElement) {
-    (anchor.closest('.xo') ?? document.body).appendChild(node);
+    (anchor.closest('.xo') ?? anchor.closest('.dialog') ?? document.body).appendChild(node);
     return { destroy: () => node.remove() };
   }
 

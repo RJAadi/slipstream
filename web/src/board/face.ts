@@ -54,12 +54,22 @@ const BUILTIN_PREFIX = 'builtin:';
  * contract, but a library may store them under generated ids, so a `builtin:` id
  * also matches the built-in with that key.
  */
-function resolveField(id: Id, fields: ReadonlyMap<Id, FieldDef>): FieldDef | undefined {
+export function resolveField(id: Id, fields: ReadonlyMap<Id, FieldDef>): FieldDef | undefined {
   const direct = fields.get(id);
   if (direct || !id.startsWith(BUILTIN_PREFIX)) return direct;
   const key = id.slice(BUILTIN_PREFIX.length);
   for (const field of fields.values()) if (field.builtin && field.key === key) return field;
   return undefined;
+}
+
+/** The field types a strip can show as a chip (with Link, which is no library field). */
+const CHIP_TYPES = new Set<FieldDef['type']>(['checklist', 'progress', 'repeat', 'select', 'multiselect']);
+
+/** Whether a board can show this field on its strips: Link, or an enabled field of a type that makes a chip. */
+export function canShowOnStrip(id: Id, fields: ReadonlyMap<Id, FieldDef>): boolean {
+  if (id === LINK_FACE_ID) return true;
+  const field = resolveField(id, fields);
+  return !!field && field.enabled && CHIP_TYPES.has(field.type);
 }
 
 /** Built-in Progress keeps its value under the contract key; other fields under their id. */

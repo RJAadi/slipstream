@@ -257,3 +257,9 @@ export const FLUENT_PRIMARY = Object.fromEntries(
 export const FLUENT_DOT_DARK: Partial<Record<FluentColorKey, string>> = {
   platinum: '#89989d',
 };
+
+/** A shared colour's name in words: `hotPink` → "Hot pink". */
+export function colourName(key: FluentColorKey): string {
+  const words = key.replace(/([A-Z])/g, ' $1').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

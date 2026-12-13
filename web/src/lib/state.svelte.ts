@@ -42,6 +42,36 @@ export interface Snack {
   action: SnackAction | null;
 }
 
+/** The rows Settings edits as you go: each change is a versioned PATCH, one at a time per row. */
+export type CatalogEntity = 'board' | 'sector' | 'field' | 'template';
+type CatalogRow = Board | Sector | FieldDef | Template;
+export type CatalogRowOf<E extends CatalogEntity> = {
+  board: Board;
+  sector: Sector;
+  field: FieldDef;
+  template: Template;
+}[E];
+
+/** A catalog row's changes the server hasn't answered yet, on its last copy from the server. */
+interface CatalogQueue {
+  entity: CatalogEntity;
+  base: CatalogRow;
+  changes: { patch: Record<string, unknown>; done: (ok: boolean) => void; fail: (error: unknown) => void }[];
+}
+
+function catalogApi(entity: CatalogEntity) {
+  switch (entity) {
+    case 'board':
+      return api.boards;
+    case 'sector':
+      return api.sectors;
+    case 'field':
+      return api.fields;
+    case 'template':
+      return api.templates;
+  }
+}
+
 interface PendingEdit {
   apply: (task: Task) => void;
   send: (target: Task) => Promise<unknown>;
@@ -196,22 +226,109 @@ export class AppState {
    * put the board back if the server refuses.
    */
   async patchBoard(id: Id, patch: Partial<Pick<Board, 'sortMode' | 'placement'>>): Promise<void> {
-    const idx = this.boards.findIndex((b) => b.id === id);
-    if (idx < 0) return;
-    const original = this.boards[idx];
-    this.boards[idx] = { ...original, ...patch };
+    await this.patchCatalog('board', id, patch).catch(() => this.toast('Couldn’t save that change'));
+  }
 
+  /** The changes on their way per catalog row, by `entity:id`. */
+  private catalogPending = new Map<string, CatalogQueue>();
+
+  private catalogList(entity: CatalogEntity): CatalogRow[] {
+    return this.getCollection(entity) as CatalogRow[];
+  }
+
+  /** Put a catalog row's last server copy, with its waiting changes on top, on screen. */
+  private showCatalog(id: Id, queue: CatalogQueue): void {
+    const shown = { ...($state.snapshot(queue.base) as CatalogRow) };
+    for (const change of queue.changes) Object.assign(shown, change.patch);
+    const list = this.catalogList(queue.entity);
+    const idx = list.findIndex((row) => row.id === id);
+    if (idx >= 0) list[idx] = shown;
+  }
+
+  /**
+   * A change to a board, sector, field or template (Settings saves as you go):
+   * shown at once, sent as a PATCH with the row's version, one change at a time
+   * per row, each with the version the one before came back with. A pushed copy
+   * meanwhile becomes the base and the waiting changes stay on top of it.
+   * Resolves true once saved. On a 409 the row is refreshed from the server (and
+   * the snackbar says so), the change gives way, and it resolves false; any other
+   * refusal takes the change back off and rejects with the error.
+   */
+  patchCatalog<E extends CatalogEntity>(entity: E, id: Id, patch: Partial<CatalogRowOf<E>>): Promise<boolean> {
+    const key = `${entity}:${id}`;
+    let queue = this.catalogPending.get(key);
+    if (!queue) {
+      const row = this.catalogList(entity).find((r) => r.id === id);
+      if (!row) return Promise.resolve(false);
+      queue = { entity, base: $state.snapshot(row) as CatalogRow, changes: [] };
+      this.catalogPending.set(key, queue);
+    }
+    const q = queue;
+    const done = new Promise<boolean>((resolve, reject) => {
+      q.changes.push({ patch: patch as Record<string, unknown>, done: resolve, fail: reject });
+    });
+    this.showCatalog(id, q);
+    if (q.changes.length === 1) void this.sendCatalog(key, id, q);
+    return done;
+  }
+
+  private async sendCatalog(key: string, id: Id, queue: CatalogQueue): Promise<void> {
+    const rows = catalogApi(queue.entity);
+    while (queue.changes.length) {
+      const change = queue.changes[0];
+      let ok = true;
+      let failure: unknown = null;
+      try {
+        const updated = (await rows.patch(id, { ...change.patch, version: queue.base.version })) as CatalogRow;
+        if (updated.version >= queue.base.version) queue.base = updated;
+      } catch (error) {
+        ok = false;
+        if (error instanceof ApiError && error.status === 409) {
+          try {
+            const fresh = (await rows.get(id)) as CatalogRow;
+            if (fresh.version >= queue.base.version) queue.base = fresh;
+          } catch {
+            // The refresh failed too: the change is dropped on the last copy known
+          }
+          this.toast('Updated elsewhere — refreshed');
+        } else {
+          failure = error ?? new Error('Request failed');
+        }
+      }
+      queue.changes.shift();
+      this.showCatalog(id, queue);
+      if (failure) change.fail(failure);
+      else change.done(ok);
+    }
+    if (this.catalogPending.get(key) === queue) this.catalogPending.delete(key);
+  }
+
+  /**
+   * A new order for every board, sector, field or template (`ids`, all of them,
+   * first to last): shown at once, saved with one reorder call, and put back as
+   * it was if the server refuses. Whether it was saved.
+   */
+  async reorderCatalog(entity: CatalogEntity, ids: Id[]): Promise<boolean> {
+    const list = this.catalogList(entity);
+    const before = new Map(list.map((row) => [row.id, row.position]));
+    const place = (position: (id: Id) => number | undefined) => {
+      list.forEach((row, i) => {
+        const p = position(row.id);
+        if (p !== undefined && p !== row.position) list[i] = { ...row, position: p } as CatalogRow;
+      });
+      for (const [key, queue] of this.catalogPending) {
+        const p = key.startsWith(`${entity}:`) ? position(queue.base.id) : undefined;
+        if (p !== undefined) queue.base = { ...queue.base, position: p } as CatalogRow;
+      }
+    };
+    place((id) => (ids.includes(id) ? ids.indexOf(id) : undefined));
     try {
-      const updated = await api.boards.patch(id, { ...patch, version: original.version });
-      const i = this.boards.findIndex((b) => b.id === id);
-      // The SSE upsert may already have delivered this (or a newer) version
-      if (i >= 0 && this.boards[i].version <= updated.version) this.boards[i] = updated;
-    } catch (error) {
-      const conflict = error instanceof ApiError && error.status === 409;
-      const latest = conflict ? await api.boards.get(id).catch(() => original) : original;
-      const i = this.boards.findIndex((b) => b.id === id);
-      if (i >= 0) this.boards[i] = latest;
-      this.toast(conflict ? 'Updated elsewhere — refreshed' : 'Couldn’t save that change');
+      await catalogApi(entity).reorder(ids);
+      return true;
+    } catch {
+      place((id) => before.get(id));
+      this.toast('Couldn’t save the new order');
+      return false;
     }
   }
 
@@ -284,6 +401,17 @@ export class AppState {
       const { entity, data } = event;
       const collection = this.getCollection(entity);
       const idx = collection.findIndex((item) => item.id === (data as any).id);
+
+      const waiting = this.catalogPending.get(`${entity}:${(data as any).id}`);
+      if (waiting && idx >= 0) {
+        // Settings changes are on their way: the pushed copy becomes their base, they stay on top
+        const incoming = data as CatalogRow;
+        if (incoming.version > waiting.base.version) {
+          waiting.base = incoming;
+          this.showCatalog(incoming.id, waiting);
+        }
+        return;
+      }
 
       if (idx >= 0 && entity === 'task') {
         const incoming = data as Task;

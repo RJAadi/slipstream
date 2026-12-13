@@ -9,6 +9,7 @@
   import NotificationsPanel from '../notify/NotificationsPanel.svelte';
   import SearchField from '../search/SearchField.svelte';
   import { bellRings, type Notifier } from '../notify/notifier.ts';
+  import { router } from '../lib/router.svelte.ts';
 
   interface Props {
     state: AppState;
@@ -20,9 +21,11 @@
     onopen: (id: Id) => void;
     /** Settings → Motion or the OS asks for less motion: the bell stays still. */
     reduced: boolean;
+    /** The Settings button, where focus goes back to when Settings closes. */
+    settingsEl?: HTMLButtonElement;
   }
 
-  let { state: app, time, notifier, actions, onopen, reduced }: Props = $props();
+  let { state: app, time, notifier, actions, onopen, reduced, settingsEl = $bindable() }: Props = $props();
 
   let bell = $state<HTMLButtonElement>();
   let panelOpen = $state(false);
@@ -60,7 +63,14 @@
     {#if waiting}<span class="badge" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>{/if}
   </IconButton>
   <IconButton icon="palette" ariaLabel="Themes" />
-  <IconButton icon="settings" ariaLabel="Settings" />
+  <IconButton
+    bind:el={settingsEl}
+    icon="settings"
+    ariaLabel="Settings"
+    ariaHaspopup="dialog"
+    ariaExpanded={router.route.name === 'settings'}
+    onclick={() => router.navigate({ name: 'settings', section: 'boards' })}
+  />
 </div>
 
 {#if panelOpen && bell}

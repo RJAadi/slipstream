@@ -165,4 +165,12 @@ describe('error words', () => {
     expect(errorWords(new ApiError(500, 'internal_error'))).toBe('Couldn’t save that change');
     expect(errorWords(new Error('offline'), 'Couldn’t add the task')).toBe('Couldn’t add the task');
   });
+
+  it('says in plain words what Settings’ deletes and reorders run into', () => {
+    expect(errorWords(new ApiError(400, 'last_main_board'))).toBe('This is the only board on main. Show another board on main first.');
+    expect(errorWords(new ApiError(400, 'invalid_move_target'))).toBe('Pick another board for its tasks');
+    expect(errorWords(new ApiError(400, 'builtin_field'))).toBe('Built-in fields can’t be deleted. Turn it off to hide it.');
+    expect(errorWords(new ApiError(400, 'invalid_order'))).toBe('Couldn’t save the new order');
+    expect(errorWords(new ApiError(404, 'not_found', undefined, 'Sector not found: s1'))).toBe('That sector no longer exists');
+  });
 });

@@ -26,6 +26,12 @@ export type AlarmInput =
   | { kind: 'before_eta'; offsetMs: number; repeatEveryMs?: number | null }
   | { kind: 'at'; at: string; repeatEveryMs?: number | null };
 
+/** One thing a 400 `invalid` found wrong: where in the body, and the server's words. */
+export interface ApiIssue {
+  path: (string | number)[];
+  message: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -33,7 +39,9 @@ export class ApiError extends Error {
     public code: string,
     public current?: number,
     /** The server's explanation, when it sends one. */
-    public detail?: string
+    public detail?: string,
+    /** With `invalid`: what was wrong, and where. */
+    public issues: ApiIssue[] = []
   ) {
     super(`API Error ${status}: ${code}`);
   }
@@ -44,7 +52,8 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: 'unknown' }));
-    throw new ApiError(response.status, body.error || 'unknown', body.current, body.message);
+    const issues = Array.isArray(body.issues) ? body.issues : [];
+    throw new ApiError(response.status, body.error || 'unknown', body.current, body.message, issues);
   }
 
   return response.json();

@@ -1,0 +1,270 @@
+/*
+ * Settings: the look the sections share (the sheet itself is in
+ * SettingsSheet.svelte). A section is a heading, a short intro and a list of
+ * tonal rows; a row opens into its editor below it.
+ */
+
+.st-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.st-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 16px;
+}
+
+.st-head h2 {
+  margin: 0;
+  font: 500 22px/28px var(--font-ui);
+  color: var(--md-sys-color-on-surface);
+}
+
+.st-head p {
+  grid-column: 1;
+  margin: 0;
+  max-width: 60ch;
+  font: 400 14px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.st-head > :is(.btn, .st-head-actions) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.st-empty {
+  margin: 0;
+  padding: 20px;
+  border-radius: var(--shape-lg);
+  background: var(--md-sys-color-surface-low);
+  font: 400 14px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* A row: what it is at a glance; pressing it opens its editor */
+.st-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto 24px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 16px 10px 4px;
+  border: 0;
+  border-radius: var(--shape-lg);
+  background-color: transparent;
+  color: var(--md-sys-color-on-surface);
+  text-align: left;
+}
+
+.st-row.has-switch {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding-right: 4px;
+}
+
+.st-row-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+}
+
+.st-row-line .st-row {
+  padding-right: 4px;
+}
+
+.st-lead {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.st-lead[data-sc] {
+  background: var(--sc);
+  color: var(--sc-on);
+}
+
+.st-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.st-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: 500 15px/20px var(--font-ui);
+}
+
+.st-title > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-sub {
+  overflow: hidden;
+  font: 400 13px/18px var(--font-ui);
+  color: var(--md-sys-color-on-surface-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-code {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--shape-full);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font: 600 11px/18px var(--font-ui);
+  letter-spacing: 0.06em;
+}
+
+.st-tag {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--shape-sm);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-outline);
+  font: 500 12px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.st-chev {
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--dur-medium2) var(--ease-emphasized);
+}
+
+[aria-expanded='true'] .st-chev {
+  transform: rotate(180deg);
+}
+
+/* The editor under an open row */
+.st-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 8px 20px 20px 4px;
+  animation: st-open var(--dur-medium2) var(--ease-emphasized-decel);
+}
+
+.st-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.st-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.st-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.st-cap {
+  margin: 0;
+  padding: 0;
+  font: 500 14px/20px var(--font-ui);
+  color: var(--md-sys-color-on-surface);
+}
+
+.st-hint {
+  margin: 0;
+  font: 400 13px/18px var(--font-ui);
+  color: var(--md-sys-color-on-surface-3);
+}
+
+.st-hint.err {
+  color: var(--over-text);
+}
+
+.st-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* A list inside an editor (card fields, options, alarms): rows on the sheet's own surface */
+.st-sublist {
+  --rl-bg: var(--card-bg);
+}
+
+.st-subrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 4px 4px 0;
+}
+
+.st-subrow .st-title {
+  font: 500 14px/20px var(--font-ui);
+}
+
+.st-subrow-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.st-plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-plain-list > li {
+  border-radius: var(--shape-md);
+  background: var(--card-bg);
+  --tf-bg: var(--card-bg);
+  padding-left: 14px;
+}
+
+@keyframes st-open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-editor {
+    animation: none;
+  }
+
+  .st-chev {
+    transition: none;
+  }
+}

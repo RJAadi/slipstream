@@ -30,6 +30,7 @@
   import { setBadge } from '../notify/badge.ts';
   import { router } from '../lib/router.svelte.ts';
   import { search } from '../search/search.svelte.ts';
+  import SettingsSheet from '../settings/SettingsSheet.svelte';
 
   interface AppContext {
     appState: AppState;
@@ -102,6 +103,7 @@
   // ---- Quick add: from the FAB, or `n` (on the board that has focus) ----
 
   let fab = $state<HTMLButtonElement>();
+  let settingsButton = $state<HTMLButtonElement>();
 
   function openQuickAdd() {
     const active = document.activeElement;
@@ -120,8 +122,8 @@
     const { appState: app, timeStore: time } = ctx;
     const actions = taskActions(app, { now: () => time.now });
     return installShortcuts({
-      // A task card or quick add is open (or on its way in or out)
-      cardOpen: () => !!document.querySelector('.xo, .qa'),
+      // A task card, quick add or Settings is open (or on its way in or out)
+      cardOpen: () => !!document.querySelector('.xo, .qa, .st-layer'),
       newTask: openQuickAdd,
       search: () => search.focus(),
       help: () => (helpOpen = true),
@@ -171,7 +173,7 @@
   {@const app = ctx.appState}
   {@const time = ctx.timeStore}
   {@const actions = taskActions(app, { now: () => time.now })}
-  <TopBar state={app} {time} notifier={ctx.notifier} {actions} onopen={(id) => void openTask(app, id)} {reduced} />
+  <TopBar state={app} {time} notifier={ctx.notifier} {actions} onopen={(id) => void openTask(app, id)} {reduced} bind:settingsEl={settingsButton} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
 
@@ -195,6 +197,8 @@
   <CardHost state={ctx.appState} time={ctx.timeStore} />
 
   <ContextMenu state={ctx.appState} time={ctx.timeStore} />
+
+  <SettingsSheet state={ctx.appState} time={ctx.timeStore} {reduced} returnFocus={settingsButton ?? null} />
 
   {#if helpOpen}
     <ShortcutSheet {reduced} onclose={() => (helpOpen = false)} />

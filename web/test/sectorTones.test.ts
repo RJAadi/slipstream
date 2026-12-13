@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { FLUENT_COLOR_KEYS } from '@slipstream/shared';
 import { sectorTones, sectorToneCss } from '../src/theme/sectors.ts';
-import { SHARED_RAMPS } from '../src/theme/fluent.ts';
+import { colourName, SHARED_RAMPS } from '../src/theme/fluent.ts';
 import { contrast } from '../src/theme/ramp.ts';
 import { sectorLook } from '../src/board/sector.ts';
 
@@ -71,5 +71,12 @@ describe('sector tonal sets', () => {
       const look = sectorLook({ id: 's', owner: 'local', createdAt: '', updatedAt: '', version: 1, name: 'S', color, icon: null, position: 0 });
       expect(look.colorSet).toBe(color);
     }
+  });
+
+  it('names each colour in words', () => {
+    expect(colourName('hotPink')).toBe('Hot pink');
+    expect(colourName('darkRed')).toBe('Dark red');
+    expect(colourName('teal')).toBe('Teal');
+    expect(new Set(FLUENT_COLOR_KEYS.map(colourName)).size).toBe(49);
   });
 });
