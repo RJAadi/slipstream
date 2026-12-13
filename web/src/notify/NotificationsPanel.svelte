@@ -3,7 +3,8 @@
   edge, in the menu's look. Under the header ("N waiting for you" or "all
   clear") the newest notifications come first (at most 50): the message with
   its task's title in bold, then a Late tag when it went off while nobody was
-  there, when it went off and the board. A waiting one leads with its level's
+  there, when it went off (for an overdue notice, since when the task is
+  overdue) and the board. A waiting one leads with its level's
   icon and has its own Acknowledge; an acknowledged one is muted. A row opens
   its task's card; Acknowledge all acks everything waiting. Opening it loads
   the history, so acknowledged notifications show too.
@@ -19,7 +20,7 @@
   import Icon from '../ui/Icon.svelte';
   import RichText from '../ui/RichText.svelte';
   import type { Rich } from '../lib/rich.ts';
-  import { ALERT_LEVEL, newestFirst, notificationText, PANEL_LIMIT, type Notifier } from './notifier.ts';
+  import { ALERT_LEVEL, newestFirst, notificationText, OVERDUE_LEVEL, overdueSince, PANEL_LIMIT, type Notifier } from './notifier.ts';
 
   interface Props {
     state: AppState;
@@ -52,7 +53,12 @@
       const task = n.taskId ? app.tasksById.get(n.taskId) : undefined;
       const board = task ? app.boards.find((b) => b.id === task.boardId) : undefined;
       const acked = !!n.acknowledgedAt;
-      const meta = [`went off ${whenShort(Date.parse(n.createdAt), now, clock)}`, board?.name ?? null, acked ? 'acknowledged' : null];
+      // An alarm went off; an overdue notice says since when its task is overdue
+      const when =
+        n.level === OVERDUE_LEVEL && !n.alarmId
+          ? `overdue since ${whenShort(overdueSince(n, task), now, clock)}`
+          : `went off ${whenShort(Date.parse(n.createdAt), now, clock)}`;
+      const meta = [when, board?.name ?? null, acked ? 'acknowledged' : null];
       return {
         n,
         name: task?.title ?? n.message,
