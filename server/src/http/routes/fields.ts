@@ -48,13 +48,6 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   app.delete<{ Params: { id: string } }>('/api/fields/:id', async (request) => {
     const { id } = request.params;
 
-    const field = fieldsRepo.get(db, id);
-    if (field.builtin) {
-      const error = new Error('Cannot delete built-in field') as any;
-      error.statusCode = 400;
-      throw error;
-    }
-
     catalogService.deleteField({ db, bus, clock, scheduler }, id);
 
     return { ok: true };

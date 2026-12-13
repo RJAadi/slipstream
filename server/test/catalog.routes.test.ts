@@ -113,6 +113,7 @@ describe('catalog routes', () => {
       headers: { 'content-type': 'application/json' },
     });
     expect(deleteResponse.statusCode).toBe(400);
+    expect(deleteResponse.json()).toEqual({ error: 'builtin_field' });
 
     // Disable should work
     const disableResponse = await app.inject({

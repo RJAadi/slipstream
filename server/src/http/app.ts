@@ -145,17 +145,20 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // The cause (a filesystem error) is logged, never the backup's contents.
       if (error.statusCode >= 500) console.error(`Backup error: ${error.message}:`, error.cause);
       reply.status(error.statusCode).send({ error: error.code, message: error.message, issues: error.issues });
-    } else if (error && typeof error === 'object' && 'code' in error && error.code === 'last_main_board') {
-      reply.status(400).send({ error: 'last_main_board' });
     } else if (error && typeof error === 'object' && 'validation' in error) {
       // Fastify validation error
       reply.status(400).send({ error: 'invalid', message: error instanceof Error ? error.message : 'Validation failed' });
     } else if (error && typeof error === 'object' && 'statusCode' in error && typeof (error as any).statusCode === 'number') {
-      // Error with custom status code: the service's stable code, else a generic one
-      reply.status((error as any).statusCode).send({
-        error: stableCode(error) ?? 'error',
-        message: error instanceof Error ? error.message : 'An error occurred',
-      });
+      // Error with custom status code: service errors with stable codes send only the code
+      const code = stableCode(error);
+      if (code) {
+        reply.status((error as any).statusCode).send({ error: code });
+      } else {
+        reply.status((error as any).statusCode).send({
+          error: 'error',
+          message: error instanceof Error ? error.message : 'An error occurred',
+        });
+      }
     } else {
       console.error('Unhandled error:', error);
       reply.status(500).send({ error: 'internal_error' });

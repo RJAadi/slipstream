@@ -63,6 +63,15 @@ export function deleteSector(deps: CatalogDeps, id: Id): void {
  */
 export function deleteField(deps: CatalogDeps, id: Id): void {
   const { db, clock } = deps;
+
+  const field = fieldsRepo.get(db, id);
+  if (field.builtin) {
+    const error = new Error('Cannot delete built-in field') as any;
+    error.statusCode = 400;
+    error.code = 'builtin_field';
+    throw error;
+  }
+
   const now = iso(clock);
 
   const changed = tx(db, () => {
@@ -120,6 +129,7 @@ export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): 
     const mainBoards = boards.filter((b) => b.placement === 'main');
     if (mainBoards.length === 1) {
       const error = new Error('Cannot delete last main board') as any;
+      error.statusCode = 400;
       error.code = 'last_main_board';
       throw error;
     }
