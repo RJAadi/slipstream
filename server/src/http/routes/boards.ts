@@ -9,6 +9,7 @@ import { BoardCreate, BoardManualOrder, BoardPatch } from '../../../../shared/sr
 import { z } from 'zod';
 import { tx } from '../../db/db.ts';
 import * as boardsRepo from '../../repo/boards.ts';
+import * as settingsRepo from '../../repo/settings.ts';
 import * as boardsService from '../../services/boards.ts';
 import * as catalogService from '../../services/catalog.ts';
 import { isValidReorder, reorderRows } from '../reorder.ts';
@@ -42,7 +43,13 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     catalogService.assertKeepsMainBoard(db, id, rest.placement);
 
     const now = new Date(clock.now()).toISOString();
-    const board = boardsRepo.update(db, id, rest, version, now);
+    const board = tx(db, () => {
+      const before = boardsRepo.get(db, id);
+      const updated = boardsRepo.update(db, id, rest, version, now);
+      // As in Settings: a board's Notify at ETA turned on doesn't announce its tasks already overdue
+      if (updated.notifyAtEta !== before.notifyAtEta) settingsRepo.putEtaRulesChangedAt(db, clock.now());
+      return updated;
+    });
 
     bus.emit({ type: 'upsert', entity: 'board', data: board });
 

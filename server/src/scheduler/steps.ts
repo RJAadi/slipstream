@@ -46,6 +46,8 @@ export interface RunContext {
   settings: Settings;
   tz: string;
   boards: Map<Id, Board>;
+  /** When the ETA notification rules last changed, or null (settingsRepo.getEtaRulesChangedAt). */
+  etaRulesChangedAt: number | null;
   report: RunReport;
   outbox: Array<{ notification: Notification; task: Task }>;
 }
@@ -60,6 +62,7 @@ export function createRunContext(db: DatabaseSync, now: number, serverZone: stri
     settings,
     tz: effectiveTimeZone(settings, serverZone),
     boards: new Map(boardsRepo.list(db).map((b) => [b.id, b])),
+    etaRulesChangedAt: settingsRepo.getEtaRulesChangedAt(db),
     report: { fired: 0, reNotified: 0, woke: 0, archived: 0, cleanedUp: false, backedUp: false },
     outbox: [],
   };
@@ -165,6 +168,11 @@ export const fireEtaNotifications: Step = ({ db }, ctx) => {
       // Older than the notification retention: its row may have been cleaned up,
       // and re-firing it would announce a stale overdue as new.
       if (ctx.now - etaMs > ctx.settings.cleanup.notificationRetentionMs) return false;
+      // Overdue before Notify at ETA or the retention last changed: turning the rule on
+      // or keeping notifications longer would otherwise announce every such task at once.
+      // A hold that ends after the change still announces its task.
+      const dueSince = Math.max(etaMs, task.holdUntil ? Date.parse(task.holdUntil) : -Infinity);
+      if (ctx.etaRulesChangedAt !== null && dueSince < ctx.etaRulesChangedAt) return false;
 
       const dedupeKey = `eta:${task.id}:${etaMs}`;
       if (notificationsRepo.hasDedupeKey(db, dedupeKey)) return false;

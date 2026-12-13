@@ -14,6 +14,8 @@ import * as tasksRepo from '../src/repo/tasks.ts';
 import * as alarmsRepo from '../src/repo/alarms.ts';
 import * as notificationsRepo from '../src/repo/notifications.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
+import { buildApp } from '../src/http/app.ts';
+import { loadConfig } from '../src/config.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { Alarm, Board, ServerEvent, Task } from '../../shared/src/types.ts';
 
@@ -438,6 +440,80 @@ describe('scheduler', () => {
 
     await scheduler.stop();
   });
+
+  describe('a change of the ETA rules announces no task that was already overdue', () => {
+    const DAY = 24 * HOUR;
+    async function api() {
+      const app = buildApp({ db, bus, config: loadConfig({ HOST: '127.0.0.1' }), clock, tz: 'UTC' });
+      await app.ready();
+      const send = async (method: 'PATCH', url: string, payload: object) => {
+        const res = await app.inject({ method, url, payload, headers: { 'content-type': 'application/json' } });
+        expect(res.statusCode, res.payload).toBe(200);
+        return res.json();
+      };
+      return { app, send };
+    }
+
+    it('turning Notify at ETA on, globally or per board', async () => {
+      const { app, send } = await api();
+      const scheduler = makeScheduler();
+      clock.set(T0);
+      await send('PATCH', '/api/settings', { attention: { notifyAtEta: false } });
+      const before = addTask({ title: 'Overdue before', eta: iso(T0 + 5 * MIN) });
+      expect((await runAt(scheduler, T0 + 10 * MIN)).fired).toBe(0);
+
+      clock.set(T0 + 20 * MIN);
+      await send('PATCH', '/api/settings', { attention: { notifyAtEta: true } });
+      expect((await runAt(scheduler, T0 + 21 * MIN)).fired).toBe(0);
+      expect(rowsFor(before.id)).toEqual([]);
+
+      // A task that goes overdue after the change is announced, on time
+      const after = addTask({ title: 'Overdue after', eta: iso(T0 + 30 * MIN) });
+      expect((await runAt(scheduler, T0 + 30 * MIN)).fired).toBe(1);
+      expect(rowsFor(after.id)).toMatchObject([{ level: 3, late: false }]);
+
+      // The same per board
+      const muted = boardsRepo.get(db, board.id);
+      clock.set(T0 + 31 * MIN);
+      await send('PATCH', `/api/boards/${board.id}`, { version: muted.version, notifyAtEta: false });
+      const quiet = addTask({ title: 'On a quiet board', eta: iso(T0 + 35 * MIN) });
+      expect((await runAt(scheduler, T0 + 40 * MIN)).fired).toBe(0);
+      clock.set(T0 + 45 * MIN);
+      await send('PATCH', `/api/boards/${board.id}`, { version: muted.version + 1, notifyAtEta: null });
+      expect((await runAt(scheduler, T0 + 46 * MIN)).fired).toBe(0);
+      expect(rowsFor(quiet.id)).toEqual([]);
+      await app.close();
+    });
+
+    it('keeping notifications longer', async () => {
+      const { app, send } = await api();
+      const scheduler = makeScheduler();
+      // Overdue for 40 days: past the 30-day log, so not announced
+      const old = addTask({ title: 'Long overdue', eta: iso(T0 - 40 * DAY) });
+      expect((await runAt(scheduler, T0)).fired).toBe(0);
+
+      clock.set(T0 + MIN);
+      await send('PATCH', '/api/settings', { cleanup: { notificationRetentionMs: 60 * DAY } });
+      expect((await runAt(scheduler, T0 + 2 * MIN)).fired).toBe(0);
+      expect(rowsFor(old.id)).toEqual([]);
+      await app.close();
+    });
+
+    it('a hold that ends after the change still announces its task', async () => {
+      const { app, send } = await api();
+      const scheduler = makeScheduler();
+      clock.set(T0);
+      await send('PATCH', '/api/settings', { attention: { notifyAtEta: false } });
+      const held = addTask({ title: 'Held', eta: iso(T0 + 5 * MIN), holdUntil: iso(T0 + 60 * MIN) });
+
+      clock.set(T0 + 20 * MIN);
+      await send('PATCH', '/api/settings', { attention: { notifyAtEta: true } });
+      expect((await runAt(scheduler, T0 + 30 * MIN)).fired).toBe(0);
+      expect((await runAt(scheduler, T0 + 60 * MIN)).fired).toBe(1);
+      expect(rowsFor(held.id)).toMatchObject([{ level: 3, late: false }]);
+      await app.close();
+    });
+  });
 });
 
 describe('serverTimeZone', () => {
@@ -453,4 +529,5 @@ describe('serverTimeZone', () => {
       warn.mockRestore();
     }
   });
+
 });

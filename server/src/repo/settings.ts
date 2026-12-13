@@ -66,9 +66,30 @@ const lastRunKey = (job: Job) => `last_run:${job}`;
  * don't carry it and a restore leaves it in place.
  */
 export function getLastRun(db: DatabaseSync, job: Job): number | null {
-  const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(lastRunKey(job)) as
-    | { value: string }
-    | undefined;
+  return getInstant(db, lastRunKey(job));
+}
+
+export function putLastRun(db: DatabaseSync, job: Job, now: number): void {
+  putInstant(db, lastRunKey(job), now);
+}
+
+const ETA_RULES_KEY = 'eta_rules_changed_at';
+
+/**
+ * When the rules for ETA notifications last changed (epoch ms): Notify at ETA,
+ * globally or on a board, or the notification retention. Null if they never
+ * have. A row beside the settings row, like the last-run markers.
+ */
+export function getEtaRulesChangedAt(db: DatabaseSync): number | null {
+  return getInstant(db, ETA_RULES_KEY);
+}
+
+export function putEtaRulesChangedAt(db: DatabaseSync, now: number): void {
+  putInstant(db, ETA_RULES_KEY, now);
+}
+
+function getInstant(db: DatabaseSync, key: string): number | null {
+  const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined;
   if (!row) return null;
   try {
     const ms = Date.parse(JSON.parse(row.value));
@@ -78,8 +99,8 @@ export function getLastRun(db: DatabaseSync, job: Job): number | null {
   }
 }
 
-export function putLastRun(db: DatabaseSync, job: Job, now: number): void {
+function putInstant(db: DatabaseSync, key: string, now: number): void {
   db.prepare(
     'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-  ).run(lastRunKey(job), JSON.stringify(new Date(now).toISOString()));
+  ).run(key, JSON.stringify(new Date(now).toISOString()));
 }
