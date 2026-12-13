@@ -391,4 +391,4 @@ Settings opens as a sheet from the right; the board stays live behind it. Each c
 | Backup & restore | See [Backups](configuration.md#backups) |
 | Security | See [Passcode and sessions](configuration.md#passcode-and-sessions) |
 | Archive & Trash | See [above](#archive-trash-and-cleanup) |
-| About | Version, data directory, database size, counts of boards, tasks and backups, links |
+| About | Version, data directory, database size, counts of boards, tasks and backups; links to the project repository, the licence, the ntfy documentation, Material Symbols and Fluent 2 colour |

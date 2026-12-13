@@ -17,6 +17,7 @@
   let { state: app }: Props = $props();
 
   const LINKS = [
+    { href: 'https://github.com/RJAadi/slipstream', label: 'Project repository' },
     { href: 'https://www.apache.org/licenses/LICENSE-2.0', label: 'Licence: Apache 2.0' },
     { href: 'https://docs.ntfy.sh/', label: 'ntfy documentation' },
     { href: 'https://fonts.google.com/icons', label: 'Material Symbols' },
