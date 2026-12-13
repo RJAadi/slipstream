@@ -13,8 +13,8 @@ services:
       # PORT: "4780"
       # HOST: "0.0.0.0"
       # DATA_DIR: "/data"
-      # PUBLIC_URL: the address Slipstream is opened at; it turns on the Host check
-      # (DNS rebinding), which is off in a container without it.
+      # The address the app is reached at; the Host check accepts it, and without
+      # it the check is off in a container (DNS rebinding).
       # PUBLIC_URL: "http://localhost:4780"
       # SLIPSTREAM_PASSCODE: "your-passcode-here"
       # TZ: "America/New_York"
