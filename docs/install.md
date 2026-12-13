@@ -163,7 +163,7 @@ kubectl -n slipstream create secret generic slipstream --from-literal=passcode='
 kubectl -n slipstream rollout restart deployment/slipstream
 ```
 
-Or copy `deploy/k8s/secret.example.yaml` to `deploy/k8s/secret.yaml`, set the passcode in it, and add it to `resources:` in `kustomization.yaml`. `secret.yaml` is not git-ignored; keep it out of commits.
+Or copy `deploy/k8s/secret.example.yaml` to `deploy/k8s/secret.yaml`, set the passcode in it, and add it to `resources:` in `kustomization.yaml`. `deploy/k8s/secret.yaml` is git-ignored, so it stays out of commits.
 
 The variable sets the passcode only when none is stored yet; see [Passcode and sessions](configuration.md#passcode-and-sessions).
 

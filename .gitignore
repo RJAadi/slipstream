@@ -35,3 +35,6 @@ Thumbs.db
 # Environment
 .env
 .env.local
+
+# Kubernetes Secret with the passcode (copied from deploy/k8s/secret.example.yaml)
+deploy/k8s/secret.yaml
