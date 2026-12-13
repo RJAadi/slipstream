@@ -58,3 +58,10 @@ export {
   SettingsPatch,
   NtfyConfigInput,
 } from './schemas.ts';
+
+// Re-export quick-add parser
+export { parseQuickAdd } from './quickadd.ts';
+export type { QuickAddResult, QuickAddToken } from './quickadd.ts';
+
+// Re-export repeat rules
+export { nextOccurrence } from './repeat.ts';
