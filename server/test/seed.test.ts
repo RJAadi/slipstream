@@ -193,6 +193,41 @@ describe('demo over HTTP', () => {
       db.close();
     }
   });
+
+  it('wakes the scheduler: the tasks it loads overdue are notified at once, not on the next tick', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
+    await seed(db, clock);
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data', TZ: 'Europe/Amsterdam' });
+    const bus = new EventBus();
+    const dispatcher = createDispatcher({ db, bus, clock, publicUrl: null, tz: 'Europe/Amsterdam' });
+    const scheduler = createScheduler({ db, bus, clock, dispatcher, tz: 'Europe/Amsterdam' });
+    const app = buildApp({ db, bus, config, clock, scheduler, dispatcher });
+    await app.ready();
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+    try {
+      // Nothing is due on the first-run boards, so the scheduler waits a whole tick
+      await scheduler.start();
+      expect((await app.inject({ method: 'POST', url: '/api/demo', payload: {} })).statusCode).toBe(200);
+      clock.advance(0);
+      await flush();
+
+      const overdue = tasksRepo
+        .list(db)
+        .filter((t) => t.eta && Date.parse(t.eta) < clock.now() && !t.landedAt)
+        .map((t) => t.title)
+        .sort();
+      expect(overdue).toEqual(['Check in for the flight', 'Renew infra certificates']);
+      const notified = notificationsRepo.list(db).map((n) => tasksRepo.get(db, n.taskId!).title);
+      expect(notified).toEqual(expect.arrayContaining(overdue));
+    } finally {
+      await scheduler.stop();
+      await app.close();
+      db.close();
+    }
+  });
 });
 
 describe('demo content', () => {
