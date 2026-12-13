@@ -12,6 +12,7 @@ import * as boardsRepo from '../src/repo/boards.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import type { Task } from '../../shared/src/types.ts';
 import { TaskCreate } from '../../shared/src/schemas.ts';
+import { failingSync } from './helpers.ts';
 
 describe('tasks service', () => {
   let db: DatabaseSync;
@@ -415,23 +416,10 @@ describe('tasks service', () => {
     const beforeLand = tasksRepo.get(db, task.id);
     const tasksBefore = tasksRepo.list(db, { scope: 'all' });
 
-    // Create a trigger that fails on insert of spawned next task
-    db.exec(`
-      CREATE TRIGGER fail_spawn
-      BEFORE INSERT ON task
-      WHEN NEW.repeat_parent_id IS NOT NULL
-      BEGIN
-        SELECT RAISE(ABORT, 'forced failure');
-      END
-    `);
-
     // Try to land - should fail during spawn
     expect(() => {
-      service.land(task.id);
+      failingSync(db, 'INSERT ON task', () => service.land(task.id), 'NEW.repeat_parent_id IS NOT NULL');
     }).toThrow(/forced failure|ABORT/);
-
-    // Drop the trigger
-    db.exec('DROP TRIGGER fail_spawn');
 
     // Verify original task is unchanged (transaction rolled back)
     const afterFailedLand = tasksRepo.get(db, task.id);

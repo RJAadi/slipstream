@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
-import { createTestDb } from './helpers.ts';
+import { createTestDb, failing } from './helpers.ts';
 import { seed } from '../src/seed.ts';
 import { buildApp } from '../src/http/app.ts';
 import { EventBus } from '../src/events.ts';
@@ -147,16 +147,13 @@ describe('notification and channel routes', () => {
       const before = rows();
 
       // The last write fails: the one for the notification without a task.
-      db.exec(`CREATE TRIGGER forced_failure BEFORE UPDATE ON notification WHEN OLD.task_id IS NULL
-               BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const res = await app.inject({ method: 'POST', url: '/api/notifications/ack-all', headers: { 'content-type': 'application/json' } });
-        expect(res.statusCode).toBe(500);
-      } finally {
-        errors.mockRestore();
-        db.exec('DROP TRIGGER forced_failure');
-      }
+      const res = await failing(
+        db,
+        'UPDATE ON notification',
+        () => app.inject({ method: 'POST', url: '/api/notifications/ack-all', headers: { 'content-type': 'application/json' } }),
+        'OLD.task_id IS NULL'
+      );
+      expect(res.statusCode).toBe(500);
 
       expect(rows()).toEqual(before);
       expect(events).toEqual([]);

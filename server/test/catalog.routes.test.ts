@@ -12,6 +12,7 @@ import * as boardsRepo from '../src/repo/boards.ts';
 import * as fieldsRepo from '../src/repo/fields.ts';
 import * as sectorsRepo from '../src/repo/sectors.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
+import { failing } from './helpers.ts';
 
 describe('catalog routes', () => {
   let db: DatabaseSync;
@@ -316,18 +317,6 @@ describe('catalog routes', () => {
       expect(events.slice(0, -1)).toEqual(expect.arrayContaining(upserts));
     };
 
-    /** Runs `fn` while a trigger aborts every `statement` (e.g. 'DELETE ON board'). */
-    async function failing<T>(statement: string, fn: () => Promise<T>): Promise<T> {
-      db.exec(`CREATE TRIGGER forced_failure BEFORE ${statement} BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        return await fn();
-      } finally {
-        errors.mockRestore();
-        db.exec('DROP TRIGGER forced_failure');
-      }
-    }
-
     /** A second main board with an open, an archived and a trashed task. */
     function boardWithTasks() {
       const board = boardsRepo.insert(db, { name: 'Work', placement: 'main', position: 2 }, now());
@@ -346,7 +335,7 @@ describe('catalog routes', () => {
       events.length = 0;
 
       for (const url of [`/api/boards/${board.id}?moveTasksTo=${target.id}`, `/api/boards/${board.id}`]) {
-        const res = await failing('DELETE ON board', () => del(url));
+        const res = await failing(db, 'DELETE ON board', () => del(url));
         expect(res.statusCode, url).toBe(500);
         expect(rows(), url).toEqual(before);
       }
@@ -361,7 +350,7 @@ describe('catalog routes', () => {
       const before = rows();
       events.length = 0;
 
-      const res = await failing('DELETE ON field', () => del(`/api/fields/${field.id}`));
+      const res = await failing(db, 'DELETE ON field', () => del(`/api/fields/${field.id}`));
       expect(res.statusCode).toBe(500);
       expect(rows()).toEqual(before);
       expect(events).toEqual([]);
@@ -374,7 +363,7 @@ describe('catalog routes', () => {
       const before = rows();
       events.length = 0;
 
-      const res = await failing('DELETE ON sector', () => del(`/api/sectors/${sector.id}`));
+      const res = await failing(db, 'DELETE ON sector', () => del(`/api/sectors/${sector.id}`));
       expect(res.statusCode).toBe(500);
       expect(rows()).toEqual(before);
       expect(events).toEqual([]);

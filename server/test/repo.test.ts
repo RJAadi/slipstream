@@ -45,12 +45,11 @@ describe('Database and repositories', () => {
       old.close();
 
       const db2 = openDb(file);
-      expect(SCHEMA_VERSION).toBe(2);
-      expect(migrate(db2)).toBe(2);
-      expect(db2.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([
-        { version: 1 },
-        { version: 2 },
-      ]);
+      expect(migrate(db2)).toBe(SCHEMA_VERSION);
+      const versions = db2.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as Array<{ version: number }>;
+      expect(versions.map((v) => v.version)).toEqual(
+        Array.from({ length: SCHEMA_VERSION }, (_, i) => i + 1)
+      );
       expect(templates.list(db2).map((t) => [t.name, t.position])).toEqual([
         ['Change request', 0],
         ['Standup', 1],
