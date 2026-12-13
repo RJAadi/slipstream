@@ -196,6 +196,13 @@ describe('catalog routes', () => {
     expect(taskAfter.trashedAt).not.toBeNull();
   });
 
+  it('deleting a board that does not exist → 404', async () => {
+    const res = await app.inject({ method: 'DELETE', url: '/api/boards/no-such-board', headers: { 'content-type': 'application/json' } });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toMatchObject({ error: 'not_found' });
+    expect(events).toEqual([]);
+  });
+
   it('last main board → 400', async () => {
     // Create an additional main board (seed only creates 1 main board)
     const createResponse = await app.inject({
