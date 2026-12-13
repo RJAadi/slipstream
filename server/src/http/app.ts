@@ -151,8 +151,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // Fastify validation error
       reply.status(400).send({ error: 'invalid', message: error instanceof Error ? error.message : 'Validation failed' });
     } else if (error && typeof error === 'object' && 'statusCode' in error && typeof (error as any).statusCode === 'number') {
-      // Error with custom status code
-      reply.status((error as any).statusCode).send({ error: 'error', message: error instanceof Error ? error.message : 'An error occurred' });
+      // Error with custom status code: the service's stable code, else a generic one
+      reply.status((error as any).statusCode).send({
+        error: stableCode(error) ?? 'error',
+        message: error instanceof Error ? error.message : 'An error occurred',
+      });
     } else {
       console.error('Unhandled error:', error);
       reply.status(500).send({ error: 'internal_error' });
@@ -210,6 +213,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   return app;
+}
+
+/**
+ * The error's own code when it is one of ours (lowercase snake case, such as
+ * `hold_in_past`). Node and Fastify codes (`ERR_…`, `FST_…`, `ENOENT`) are
+ * upper case, so they never reach the client as a code.
+ */
+function stableCode(error: object): string | null {
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && /^[a-z][a-z0-9_]*$/.test(code) ? code : null;
 }
 
 function getDefaultWebRoot(): string {

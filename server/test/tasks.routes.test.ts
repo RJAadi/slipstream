@@ -107,4 +107,42 @@ describe('tasks routes', () => {
     expect(patched.notes).toBe('Important notes');
     expect(patched.values).toEqual({ test: 'value' });
   });
+
+  describe('errors carry the stable code of the rule they broke', () => {
+    const JSON_HEADERS = { 'content-type': 'application/json' };
+    const post = (url: string, payload: object = {}) =>
+      app.inject({ method: 'POST', url, headers: JSON_HEADERS, payload });
+    const newTask = async (boardId: string, title: string) => (await post('/api/tasks', { boardId, title })).json();
+    const mainBoardId = async () =>
+      (await app.inject({ method: 'GET', url: '/api/boards' })).json().find((b: any) => b.placement === 'main').id;
+
+    it('hold in the past → 400 hold_in_past', async () => {
+      const task = await newTask(await mainBoardId(), 'Hold me');
+      const res = await post(`/api/tasks/${task.id}/hold`, { until: new Date(Date.now() - 60_000).toISOString() });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'hold_in_past', message: expect.any(String) });
+    });
+
+    it('a move next to a task on another board → 400 invalid_position', async () => {
+      const here = await newTask(await mainBoardId(), 'On the main board');
+      const other = (await post('/api/boards', { name: 'Other', placement: 'main', sortMode: 'manual', position: 2 })).json();
+      const moving = await newTask(other.id, 'Moving');
+      const res = await post(`/api/tasks/${moving.id}/move`, { boardId: other.id, afterId: here.id });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'invalid_position', message: expect.any(String) });
+    });
+
+    it('destroying a task that is not in the trash → 400 not_trashed', async () => {
+      const task = await newTask(await mainBoardId(), 'Not trashed');
+      const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${task.id}`, headers: JSON_HEADERS });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'not_trashed', message: expect.any(String) });
+    });
+
+    it('a Fastify error keeps the generic code', async () => {
+      const res = await app.inject({ method: 'POST', url: '/api/tasks', headers: JSON_HEADERS, payload: '{not json' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'error' });
+    });
+  });
 });

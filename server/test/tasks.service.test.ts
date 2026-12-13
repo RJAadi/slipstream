@@ -142,7 +142,7 @@ describe('tasks service', () => {
     // Try to hold until a time in the past
     expect(() => {
       service.hold(task.id, '2026-12-13T11:00:00Z');
-    }).toThrow();
+    }).toThrow(expect.objectContaining({ statusCode: 400, code: 'hold_in_past' }));
   });
 
   it('eta change resets ackLevel and re-arms future alarms', () => {
