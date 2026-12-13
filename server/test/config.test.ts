@@ -9,9 +9,15 @@ import { ConfigError, loadConfig } from '../src/config.ts';
 const publicUrl = (value: string | undefined) => loadConfig({ PUBLIC_URL: value }).publicUrl;
 
 describe('PUBLIC_URL', () => {
-  it('unset or empty is null', () => {
+  it('unset, empty or blank is null', () => {
     expect(publicUrl(undefined)).toBeNull();
     expect(publicUrl('')).toBeNull();
+    expect(publicUrl('   ')).toBeNull();
+  });
+
+  it('is trimmed, so no whitespace reaches the ntfy links', () => {
+    expect(publicUrl('https://tasks.example.com  ')).toBe('https://tasks.example.com');
+    expect(publicUrl(' https://tasks.example.com\n')).toBe('https://tasks.example.com');
   });
 
   it('an http or https URL with a host passes as given', () => {

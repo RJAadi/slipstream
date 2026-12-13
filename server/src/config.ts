@@ -75,8 +75,12 @@ function parseTrustProxy(raw: string | undefined): TrustProxy {
   );
 }
 
-/** PUBLIC_URL: an http:// or https:// URL with a host, or null when unset or empty. */
-function parsePublicUrl(raw: string | undefined): string | null {
+/**
+ * PUBLIC_URL, trimmed: an http:// or https:// URL with a host, or null when
+ * unset or blank. The value goes into ntfy links as it is, so no whitespace stays.
+ */
+function parsePublicUrl(value: string | undefined): string | null {
+  const raw = (value ?? '').trim();
   if (!raw) return null;
   let hostname = '';
   if (/^https?:\/\//i.test(raw)) {
