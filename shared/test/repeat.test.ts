@@ -25,6 +25,28 @@ describe('nextOccurrence', () => {
     expect(result).toBe('2026-03-30T07:00:00.000Z');
   });
 
+  test('keeps 09:00 across fall-back DST', () => {
+    // Daily, interval 1, anchor eta
+    // prevEta: 2026-10-24T07:00Z (09:00 CEST in Amsterdam)
+    // Next day: 2026-10-25 09:00 CET = 2026-10-25T08:00Z (DST ends)
+    const rule: RepeatRule = {
+      freq: 'day',
+      interval: 1,
+      anchor: 'eta',
+    };
+
+    const prevEta = Date.UTC(2026, 9, 24, 7, 0, 0); // 2026-10-24T07:00Z
+    const landedAt = Date.UTC(2026, 9, 24, 7, 1, 0); // Just after prevEta
+
+    const result = nextOccurrence(rule, {
+      prevEta,
+      landedAt,
+      tz: 'Europe/Amsterdam',
+    });
+
+    expect(result).toBe('2026-10-25T08:00:00.000Z');
+  });
+
   test('every weekday skips weekend', () => {
     // Weekly with weekdays [1, 2, 3, 4, 5] (Mon-Fri)
     // Starting from Friday 2026-12-19, next should be Monday 2026-12-22

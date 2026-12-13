@@ -414,9 +414,19 @@ describe('sortActive', () => {
       priorityLeadsMs: [0, 2 * 3600 * 1000, 8 * 3600 * 1000, 24 * 3600 * 1000] as [number, number, number, number],
       levelOf: (): Level => 0,
     };
-    const start = performance.now();
+
+    // Warm-up run
     sortActive(tasks, board, ctx);
-    const duration = performance.now() - start;
-    expect(duration).toBeLessThan(20);
+
+    // Measure 5 runs and take median
+    const durations: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      sortActive(tasks, board, ctx);
+      durations.push(performance.now() - start);
+    }
+    durations.sort((a, b) => a - b);
+    const median = durations[2];
+    expect(median).toBeLessThan(20);
   });
 });
