@@ -9,7 +9,7 @@ import { boardsBootstrap } from './fixtures/boards.ts';
 describe('the time zone hint', () => {
   it('on System with different zones, names both and what each one times', () => {
     expect(zoneHint(null, 'Europe/Amsterdam', 'America/New_York')).toBe(
-      'Board times use this browser’s zone (Europe/Amsterdam). Quiet hours, cleanup and backups use the server’s zone (America/New\u00a0York).'
+      'Board times use this browser’s zone (Europe/Amsterdam). Repeat times, the times in notification messages, quiet hours, cleanup and backups use the server’s zone (America/New\u00a0York).'
     );
   });
 
