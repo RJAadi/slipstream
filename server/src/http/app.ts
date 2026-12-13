@@ -14,6 +14,7 @@ import type { EventBus } from '../events.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
+import { BackupError } from '../backup/backup.ts';
 import * as secretsRepo from '../repo/secrets.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import { validateSession } from './routes/auth.ts';
@@ -33,6 +34,8 @@ import * as settingsRoute from './routes/settings.ts';
 import * as demoRoute from './routes/demo.ts';
 import * as authRoute from './routes/auth.ts';
 import * as securityRoute from './routes/security.ts';
+import * as backupsRoute from './routes/backups.ts';
+import * as cleanupRoute from './routes/cleanup.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -138,6 +141,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       reply.status(409).send({ error: 'version_conflict', current: error.currentVersion });
     } else if (error instanceof ZodError) {
       reply.status(400).send({ error: 'invalid', issues: error.issues });
+    } else if (error instanceof BackupError) {
+      // The cause (a filesystem error) is logged, never the backup's contents.
+      if (error.statusCode >= 500) console.error(`Backup error: ${error.message}:`, error.cause);
+      reply.status(error.statusCode).send({ error: error.code, message: error.message });
     } else if (error && typeof error === 'object' && 'code' in error && error.code === 'last_main_board') {
       reply.status(400).send({ error: 'last_main_board' });
     } else if (error && typeof error === 'object' && 'validation' in error) {
@@ -172,6 +179,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   channelsRoute.register(app, deps);
   settingsRoute.register(app, deps);
   demoRoute.register(app, deps);
+  backupsRoute.register(app, deps);
+  cleanupRoute.register(app, deps);
 
   // Static file serving
   const webRoot = deps.webRoot || getDefaultWebRoot();

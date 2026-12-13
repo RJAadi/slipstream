@@ -121,29 +121,31 @@ export const SectorPatch = SectorCreate.partial().extend({
 });
 
 // Field schemas
+const FieldTypeSchema = z.enum([
+  'priority',
+  'alarms',
+  'notes',
+  'checklist',
+  'repeat',
+  'time_tracked',
+  'progress',
+  'text',
+  'longtext',
+  'number',
+  'select',
+  'multiselect',
+  'checkbox',
+  'date',
+  'datetime',
+  'duration',
+  'url',
+  'rating',
+]);
+
 export const FieldCreate = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
-  type: z.enum([
-    'priority',
-    'alarms',
-    'notes',
-    'checklist',
-    'repeat',
-    'time_tracked',
-    'progress',
-    'text',
-    'longtext',
-    'number',
-    'select',
-    'multiselect',
-    'checkbox',
-    'date',
-    'datetime',
-    'duration',
-    'url',
-    'rating',
-  ]),
+  type: FieldTypeSchema,
   config: FieldConfigSchema.optional(),
   enabled: z.boolean().optional(),
   position: z.number(),
@@ -340,3 +342,152 @@ export const NtfyConfigInput = z.object({
 // Export draft types
 export type TaskDraft = z.infer<typeof TaskCreate>;
 export type AlarmDraft = Omit<z.infer<typeof AlarmCreate>, 'taskId'>;
+
+// ---- Backup file ------------------------------------------------------------
+// The rows mirror the stored columns, so every export restores. Times stay
+// plain strings, as the input schemas store them. Nested JSON reuses the
+// schemas its values were written through.
+
+const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+const RowBase = z.object({
+  id: z.string().min(1),
+  owner: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  version: z.number().int(),
+});
+
+const BoardRow = RowBase.extend({
+  name: z.string(),
+  code: z.string().nullable(),
+  position: z.number(),
+  placement: z.enum(['main', 'standby']),
+  sortMode: z.enum(['eta', 'priority', 'blend', 'manual']),
+  faceFields: z.array(z.string()),
+  cardFields: z.array(z.string()),
+  overdueFirst: z.boolean(),
+  landedLingerMs: z.number().nullable(),
+  dueSoonWindowMs: z.number().nullable(),
+  notifyAtEta: z.boolean().nullable(),
+});
+
+const SectorRow = RowBase.extend({
+  name: z.string(),
+  color: z.enum(FLUENT_COLOR_KEYS),
+  icon: z.string().nullable(),
+  position: z.number(),
+});
+
+const FieldRow = RowBase.extend({
+  key: z.string(),
+  label: z.string(),
+  type: FieldTypeSchema,
+  config: FieldConfigSchema,
+  builtin: z.boolean(),
+  enabled: z.boolean(),
+  position: z.number(),
+});
+
+const TaskRow = RowBase.extend({
+  boardId: z.string(),
+  title: z.string(),
+  sectorId: z.string().nullable(),
+  link: z.string().nullable(),
+  notes: z.string().nullable(),
+  eta: z.string().nullable(),
+  etaMode: z.enum(['eta', 'timer']),
+  timerDurationMs: z.number().nullable(),
+  dueSoonWindowMs: z.number().nullable(),
+  notifyAtEta: z.boolean().nullable(),
+  priority: LevelSchema,
+  status: z.enum(['todo', 'in_progress', 'landed']),
+  pinned: z.boolean(),
+  holdUntil: z.string().nullable(),
+  manualRank: z.string(),
+  ackLevel: LevelSchema,
+  ackAt: z.string().nullable(),
+  landedAt: z.string().nullable(),
+  archivedAt: z.string().nullable(),
+  trashedAt: z.string().nullable(),
+  values: z.record(z.unknown()),
+  checklist: z.array(z.object({ id: z.string(), text: z.string(), done: z.boolean() })),
+  repeat: RepeatRuleSchema.nullable(),
+  repeatParentId: z.string().nullable(),
+  timeTracked: z.object({ runningSince: z.string().nullable(), accumulatedMs: z.number() }),
+});
+
+const AlarmRow = RowBase.extend({
+  taskId: z.string(),
+  kind: z.enum(['before_eta', 'at']),
+  offsetMs: z.number().nullable(),
+  at: z.string().nullable(),
+  firedAt: z.string().nullable(),
+  acknowledgedAt: z.string().nullable(),
+  repeatEveryMs: z.number().nullable(),
+});
+
+const NotificationRow = RowBase.extend({
+  taskId: z.string().nullable(),
+  alarmId: z.string().nullable(),
+  level: LevelSchema,
+  message: z.string(),
+  late: z.boolean(),
+  acknowledgedAt: z.string().nullable(),
+  deliveries: z.record(z.object({ ok: z.boolean(), at: z.string(), error: z.string().optional() })),
+  // The scheduler's dedupe key; restoring it keeps fired notifications from firing again.
+  dedupeKey: z.string().nullable().optional(),
+});
+
+const TemplateRow = RowBase.extend({
+  name: z.string(),
+  boardId: z.string().nullable(),
+  titlePattern: z.string().nullable(),
+  defaults: z.record(z.unknown()),
+});
+
+const ChannelRow = RowBase.extend({
+  type: z.literal('ntfy'),
+  enabled: z.boolean(),
+  config: z.object({
+    server: z.string(),
+    topic: z.string(),
+    // Absent when the backup leaves secrets out; restore then keeps the current token.
+    token: z.string().nullable().optional(),
+    priorityMap: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  }),
+});
+
+/** The `secret` table. Each one present replaces the stored value; absent ones keep it. */
+const BackupSecrets = z.object({
+  server_secret: z.string().min(16).optional(),
+  passcode_hash: z
+    .string()
+    .regex(/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/, 'not a passcode hash')
+    .optional(),
+  session_epoch: z.string().regex(/^\d+$/).optional(),
+});
+
+export const BackupFile = z.object({
+  format: z.literal('slipstream-backup'),
+  schemaVersion: z.number().int().positive(),
+  exportedAt: z.string(),
+  appVersion: z.string(),
+  data: z.object({
+    boards: z
+      .array(BoardRow)
+      .refine((boards) => boards.some((b) => b.placement === 'main'), 'a backup has at least one main board'),
+    sectors: z.array(SectorRow),
+    fields: z.array(FieldRow),
+    tasks: z.array(TaskRow),
+    alarms: z.array(AlarmRow),
+    notifications: z.array(NotificationRow),
+    templates: z.array(TemplateRow),
+    channels: z.array(ChannelRow),
+    // Stored settings, merged over the defaults on restore; unknown keys are dropped.
+    settings: SettingsPatch.strip(),
+    secrets: BackupSecrets.optional(),
+  }),
+});
+
+export type BackupFile = z.infer<typeof BackupFile>;

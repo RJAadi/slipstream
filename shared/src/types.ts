@@ -328,6 +328,20 @@ export interface Settings {
   };
 }
 
+// A backup file in $DATA_DIR/backups, as GET /api/backups lists it (newest first)
+export interface BackupEntry {
+  name: string;
+  size: number;
+  createdAt: ISO;
+}
+
+// What a cleanup run moved or deleted (or would, for a dry run)
+export interface CleanupCounts {
+  archivedToTrash: number;
+  deleted: number;
+  notificationsDeleted: number;
+}
+
 // Run report
 export interface RunReport {
   fired: number;

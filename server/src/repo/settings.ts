@@ -46,3 +46,32 @@ export function put(db: DatabaseSync, settings: Settings): void {
   );
   stmt.run(SETTINGS_KEY, value);
 }
+
+/** A periodic scheduler job: the daily cleanup or the scheduled backup. */
+export type Job = 'cleanup' | 'backup';
+
+const lastRunKey = (job: Job) => `last_run:${job}`;
+
+/**
+ * When `job` last ran (epoch ms), or null if it never has. The marker is a row
+ * of its own beside the settings row: it isn't part of Settings, so backups
+ * don't carry it and a restore leaves it in place.
+ */
+export function getLastRun(db: DatabaseSync, job: Job): number | null {
+  const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(lastRunKey(job)) as
+    | { value: string }
+    | undefined;
+  if (!row) return null;
+  try {
+    const ms = Date.parse(JSON.parse(row.value));
+    return Number.isNaN(ms) ? null : ms;
+  } catch {
+    return null;
+  }
+}
+
+export function putLastRun(db: DatabaseSync, job: Job, now: number): void {
+  db.prepare(
+    'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(lastRunKey(job), JSON.stringify(new Date(now).toISOString()));
+}

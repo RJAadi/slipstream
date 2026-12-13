@@ -1,0 +1,69 @@
+/**
+ * Backup routes (Settings → Backup & restore).
+ *
+ * Names in URLs and in `{ name }` bodies must match BACKUP_NAME and resolve
+ * inside $DATA_DIR/backups; anything else is 400 invalid_name. A restore
+ * replaces all data, then emits `reset` so every client re-bootstraps.
+ */
+
+import { createReadStream } from 'node:fs';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppDeps } from '../app.ts';
+import * as settingsRepo from '../../repo/settings.ts';
+import {
+  backupDirFor,
+  deleteBackup,
+  existingBackup,
+  exportAll,
+  listBackups,
+  readBackup,
+  restoreAll,
+  writeBackup,
+} from '../../backup/backup.ts';
+
+/** An uploaded backup may be larger than the 1 MB the other routes accept. */
+const RESTORE_BODY_LIMIT = 50 * 1024 * 1024;
+
+const RestoreByName = z.object({ name: z.string() }).strict();
+
+export function register(app: FastifyInstance, deps: AppDeps): void {
+  const { db, bus, clock, config } = deps;
+  const dir = backupDirFor(config.dataDir);
+
+  app.get('/api/backups', async () => listBackups(dir));
+
+  /** Back up now, following the "include secrets" setting. */
+  app.post('/api/backups', async () => {
+    const { includeSecrets } = settingsRepo.get(db).backup;
+    const name = writeBackup(dir, exportAll(db, { includeSecrets, now: clock.now() }));
+    return listBackups(dir).find((b) => b.name === name);
+  });
+
+  app.get<{ Params: { name: string } }>('/api/backups/:name', async (request, reply) => {
+    const { name } = request.params;
+    const path = existingBackup(dir, name);
+    return reply
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .header('cache-control', 'no-store')
+      .type('application/json')
+      .send(createReadStream(path));
+  });
+
+  app.delete<{ Params: { name: string } }>('/api/backups/:name', async (request) => {
+    deleteBackup(dir, request.params.name);
+    return { ok: true };
+  });
+
+  /** The body is a backup file, or `{ name }` of one in the backups directory. */
+  app.post('/api/backups/restore', { bodyLimit: RESTORE_BODY_LIMIT }, async (request) => {
+    const byName = RestoreByName.safeParse(request.body);
+    const input = byName.success ? readBackup(dir, byName.data.name) : request.body;
+
+    const { safetyBackup } = restoreAll(db, input, { dir, now: clock.now() });
+
+    bus.emit({ type: 'reset' });
+    deps.scheduler?.poke();
+    return { ok: true, safetyBackup };
+  });
+}
