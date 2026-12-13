@@ -367,7 +367,7 @@ export function restoreAll(
   }
 
   try {
-    tx(db, () => replaceAll(db, file.data, epoch));
+    tx(db, () => replaceAll(db, file.data, epoch, now));
   } catch (error) {
     // The data is as it was, so the safety backup would only count against retention.
     rmSync(join(dir, safetyBackup), { force: true });
@@ -402,9 +402,11 @@ function epochAfterRestore(db: DatabaseSync, data: Data): number | null {
 /**
  * Runs inside one transaction: no step may open its own. `epoch` is
  * epochAfterRestore's: when not null, the file's secrets are written and
- * then the epoch.
+ * then the epoch. The restored settings count as a change of the ETA rules
+ * at `now`, so a restore that turns Notify at ETA on announces no task that
+ * was already overdue.
  */
-function replaceAll(db: DatabaseSync, data: Data, epoch: number | null): void {
+function replaceAll(db: DatabaseSync, data: Data, epoch: number | null, now: number): void {
   const keepToken = currentTokens(db);
 
   for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
@@ -427,6 +429,7 @@ function replaceAll(db: DatabaseSync, data: Data, epoch: number | null): void {
   );
 
   settingsRepo.put(db, settingsRepo.mergeWithDefaults(data.settings));
+  settingsRepo.putEtaRulesChangedAt(db, now);
 
   if (epoch === null) return;
   for (const key of SECRET_KEYS) {

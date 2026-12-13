@@ -16,6 +16,7 @@ import * as notificationsRepo from '../src/repo/notifications.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import { buildApp } from '../src/http/app.ts';
 import { loadConfig } from '../src/config.ts';
+import { exportAll, restoreAll } from '../src/backup/backup.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { Alarm, Board, ServerEvent, Task } from '../../shared/src/types.ts';
 
@@ -547,6 +548,32 @@ describe('scheduler', () => {
       expect((await runAt(scheduler, T0 + 2 * MIN)).fired).toBe(0);
       expect(rowsFor(old.id)).toEqual([]);
       await app.close();
+    });
+
+    it('restoring a backup that turns Notify at ETA on', async () => {
+      const scheduler = makeScheduler();
+      const settings = settingsRepo.get(db);
+      settingsRepo.put(db, { ...settings, attention: { ...settings.attention, notifyAtEta: false } });
+      const before = addTask({ title: 'Overdue before', eta: iso(T0 + 5 * MIN) });
+      expect((await runAt(scheduler, T0 + 10 * MIN)).fired).toBe(0);
+
+      // A backup of this data, with Notify at ETA on
+      const file = JSON.parse(JSON.stringify(exportAll(db, { includeSecrets: false, now: T0 + 15 * MIN })));
+      file.data.settings.attention.notifyAtEta = true;
+      const dir = mkdtempSync(join(tmpdir(), 'slipstream-restore-'));
+      try {
+        clock.set(T0 + 20 * MIN);
+        restoreAll(db, file, { dir, now: clock.now() });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      expect(settingsRepo.get(db).attention.notifyAtEta).toBe(true);
+
+      expect((await runAt(scheduler, T0 + 21 * MIN)).fired).toBe(0);
+      expect(rowsFor(before.id)).toEqual([]);
+      const after = addTask({ title: 'Overdue after', eta: iso(T0 + 30 * MIN) });
+      expect((await runAt(scheduler, T0 + 30 * MIN)).fired).toBe(1);
+      expect(rowsFor(after.id)).toMatchObject([{ level: 3, late: false }]);
     });
 
     it('a hold that ends after the change still announces its task', async () => {
