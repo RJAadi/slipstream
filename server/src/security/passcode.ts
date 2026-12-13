@@ -3,9 +3,21 @@
  */
 
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
 
-const scryptAsync = promisify(scrypt);
+// Typed wrapper for scrypt to avoid incorrect promisify types
+function scryptAsync(
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number,
+  options: { N: number; r: number; p: number }
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keylen, options, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
 
 const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
@@ -19,12 +31,11 @@ const KEY_LENGTH = 64;
  */
 export async function hashPasscode(passcode: string): Promise<string> {
   const salt = randomBytes(SALT_LENGTH);
-  // TypeScript has incorrect types for promisified scrypt, need to cast
-  const hash = await (scryptAsync as any)(passcode, salt, KEY_LENGTH, {
+  const hash = await scryptAsync(passcode, salt, KEY_LENGTH, {
     N: SCRYPT_N,
     r: SCRYPT_R,
     p: SCRYPT_P,
-  }) as Buffer;
+  });
 
   const saltB64 = salt.toString('base64');
   const hashB64 = hash.toString('base64');
@@ -53,7 +64,7 @@ export async function verifyPasscode(passcode: string, stored: string): Promise<
   }
 
   try {
-    const hash = await (scryptAsync as any)(passcode, salt, KEY_LENGTH, { N: n, r, p }) as Buffer;
+    const hash = await scryptAsync(passcode, salt, KEY_LENGTH, { N: n, r, p });
 
     // Guard against length mismatch for timing-safe compare
     if (hash.length !== storedHash.length) {

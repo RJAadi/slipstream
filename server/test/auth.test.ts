@@ -7,8 +7,9 @@ import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import * as secretsRepo from '../src/repo/secrets.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
+import * as notificationsRepo from '../src/repo/notifications.ts';
 import { hashPasscode } from '../src/security/passcode.ts';
-import { clearBackoff } from '../src/http/routes/auth.ts';
+import { issueSession } from '../src/security/session.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { FastifyInstance } from 'fastify';
 
@@ -32,7 +33,6 @@ describe('auth', () => {
   afterEach(async () => {
     if (app) await app.close();
     if (db) db.close();
-    clearBackoff(); // Clear back-off state between tests
   });
 
   it('› no passcode → api open', async () => {
@@ -487,5 +487,550 @@ describe('auth', () => {
       payload: '', // Empty body
     });
     expect(landResponse.statusCode).toBe(200);
+  });
+
+  // C1: Auth bypass tests
+  it('› percent-encoded /api prefix → 401', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Try percent-encoded /api
+    const response1 = await app.inject({
+      method: 'GET',
+      url: '/%61pi/bootstrap',
+    });
+    expect(response1.statusCode).toBe(401);
+
+    const response2 = await app.inject({
+      method: 'GET',
+      url: '/%61%70%69/settings',
+    });
+    expect(response2.statusCode).toBe(401);
+  });
+
+  it('› absolute-form URL → 401', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: 'http://x/api/bootstrap',
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('› /api/health with query string works', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/health?x=1',
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  // C2: Back-off tests
+  it('› correct passcode during lockout → 429', async () => {
+    const hash = await hashPasscode('correct');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // 5 wrong attempts to trigger lockout
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      });
+    }
+
+    // Now locked - even correct passcode should get 429
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'correct' },
+    });
+    expect(response.statusCode).toBe(429);
+  });
+
+  it('› parallel burst → at most 5 reach verification', async () => {
+    const hash = await hashPasscode('correct');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // 20 parallel wrong attempts
+    const promises = Array.from({ length: 20 }, () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      })
+    );
+
+    const responses = await Promise.all(promises);
+    const got401 = responses.filter((r) => r.statusCode === 401).length;
+    const got429 = responses.filter((r) => r.statusCode === 429).length;
+
+    // At most 5 should get 401 (reached verification), rest get 429
+    expect(got401).toBeLessThanOrEqual(5);
+    expect(got429).toBeGreaterThanOrEqual(15);
+  });
+
+  // I1: CSRF content-type tests
+  it('› CSRF bypass with quoted param → 415', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'test1234' },
+    });
+    const setCookie = loginResponse.headers['set-cookie'] as string;
+    const cookie = setCookie.split(';')[0];
+
+    // Try with quoted parameter
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/security/signout-all',
+      headers: {
+        cookie,
+        'content-type': 'text/plain; x="application/json"',
+      },
+    });
+    expect(response.statusCode).toBe(415);
+  });
+
+  it('› application/json with charset passes', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'test1234' },
+    });
+    const setCookie = loginResponse.headers['set-cookie'] as string;
+    const cookie = setCookie.split(';')[0];
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/security/signout-all',
+      headers: {
+        cookie,
+        'content-type': 'application/json; charset=utf-8',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+  });
+
+  // I2: Session expiry tests
+  it('› expired session → 401', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    const secret = secretsRepo.get(db, 'server_secret')!;
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Create an expired session (issued 31 days ago)
+    const oldTime = clock.now() - 31 * 86400 * 1000;
+    const expiredSession = issueSession(secret, 0, 30, oldTime);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: {
+        cookie: `slipstream_session=${expiredSession}`,
+      },
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('› future-iat session → 401', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    const secret = secretsRepo.get(db, 'server_secret')!;
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Create a session issued 1 hour in the future
+    const futureTime = clock.now() + 3600 * 1000;
+    const futureSession = issueSession(secret, 0, 30, futureTime);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: {
+        cookie: `slipstream_session=${futureSession}`,
+      },
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('› malformed session cookie → 401', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: {
+        cookie: 'slipstream_session=malformed',
+      },
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  // I3: Passcode change invalidation tests
+  it('› another session invalid after passcode change', async () => {
+    const hash = await hashPasscode('old123');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Login with first session
+    const login1 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'old123' },
+    });
+    const cookie1 = (login1.headers['set-cookie'] as string).split(';')[0];
+
+    // Login with second session
+    const login2 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'old123' },
+    });
+    const cookie2 = (login2.headers['set-cookie'] as string).split(';')[0];
+
+    // Change passcode using session 1
+    const changeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: {
+        cookie: cookie1,
+        'content-type': 'application/json',
+      },
+      payload: { current: 'old123', next: 'new456' },
+    });
+    expect(changeResponse.statusCode).toBe(200);
+
+    // Session 2 should now be invalid
+    const test2 = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { cookie: cookie2 },
+    });
+    expect(test2.statusCode).toBe(401);
+  });
+
+  it('› requester stays logged in after passcode change', async () => {
+    const hash = await hashPasscode('old123');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'old123' },
+    });
+    const oldCookie = (loginResponse.headers['set-cookie'] as string).split(';')[0];
+
+    // Change passcode
+    const changeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: {
+        cookie: oldCookie,
+        'content-type': 'application/json',
+      },
+      payload: { current: 'old123', next: 'new456' },
+    });
+    expect(changeResponse.statusCode).toBe(200);
+
+    // Should get a new cookie in response
+    const newCookie = (changeResponse.headers['set-cookie'] as string).split(';')[0];
+    expect(newCookie).toBeTruthy();
+    expect(newCookie).not.toBe(oldCookie);
+
+    // New cookie should work
+    const testResponse = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { cookie: newCookie },
+    });
+    expect(testResponse.statusCode).toBe(200);
+  });
+
+  it('› old cookie fails after remove and re-set', async () => {
+    const hash = await hashPasscode('pass123');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'pass123' },
+    });
+    const oldCookie = (loginResponse.headers['set-cookie'] as string).split(';')[0];
+
+    // Remove passcode
+    await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: {
+        cookie: oldCookie,
+        'content-type': 'application/json',
+      },
+      payload: { current: 'pass123', next: null },
+    });
+
+    // Set new passcode (without current since removed)
+    await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: {
+        'content-type': 'application/json',
+      },
+      payload: { next: 'pass123' },
+    });
+
+    // Old cookie should not work
+    const testResponse = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { cookie: oldCookie },
+    });
+    expect(testResponse.statusCode).toBe(401);
+  });
+
+  // I4: exposedWithoutPasscode test
+  it('› exposedWithoutPasscode true for non-loopback host', async () => {
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '0.0.0.0', DATA_DIR: './data' });
+    await seed(db, clock, config.passcode);
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+    });
+    expect(response.statusCode).toBe(200);
+    const bootstrap = JSON.parse(response.payload);
+    expect(bootstrap.auth.exposedWithoutPasscode).toBe(true);
+  });
+
+  // Ride-along: CSRF always applies
+  it('› CSRF applies without passcode', async () => {
+    // No passcode set, but CSRF should still apply
+    const boardsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/boards',
+    });
+    const boards = JSON.parse(boardsResponse.payload);
+
+    // Try form-encoded POST
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      payload: `boardId=${boards[0].id}&title=Test`,
+    });
+    expect(response.statusCode).toBe(415);
+  });
+
+  // Ride-along: __proto__ protection
+  it('› __proto__ in body → 400', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'test1234' },
+    });
+    const setCookie = loginResponse.headers['set-cookie'] as string;
+    const cookie = setCookie.split(';')[0];
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/security/passcode',
+      headers: {
+        cookie,
+        'content-type': 'application/json',
+      },
+      payload: '{"__proto__":{"polluted":true},"next":"test"}',
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  // Ride-along: ack test must verify acknowledgement
+  it('› /api/ack/:token actually acknowledges', async () => {
+    const hash = await hashPasscode('test1234');
+    secretsRepo.put(db, 'passcode_hash', hash);
+
+    await app.close();
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Create a notification
+    const { ulid } = await import('ulid');
+    const notificationId = ulid();
+    const now = new Date(clock.now()).toISOString();
+
+    db.prepare(`
+      INSERT INTO notification (id, owner, created_at, updated_at, version, task_id, alarm_id, level, message, late, acknowledged_at, deliveries)
+      VALUES (?, 'system', ?, ?, 1, NULL, NULL, 2, 'Test notification', 0, NULL, '{}')
+    `).run(notificationId, now, now);
+
+    // Generate ack token
+    const { signAck } = await import('../src/notify/acktoken.ts');
+    const secret = secretsRepo.get(db, 'server_secret');
+    const token = signAck(notificationId, secret!);
+
+    // POST to /api/ack/:token
+    const ackResponse = await app.inject({
+      method: 'POST',
+      url: `/api/ack/${token}`,
+    });
+    expect(ackResponse.statusCode).toBe(200);
+
+    // Verify notification was acknowledged
+    const notification = notificationsRepo.get(db, notificationId);
+    expect(notification).toBeTruthy();
+    expect(notification!.acknowledgedAt).toBeTruthy();
+  });
+
+  // Ride-along: env passcode test leak fix
+  it('› env passcode seeded once (fixed leak)', async () => {
+    // Close existing instances first
+    await app.close();
+    db.close();
+
+    // Fresh DB with env passcode
+    db = openDb(':memory:');
+    migrate(db);
+
+    const bus = new EventBus();
+    const config = loadConfig({
+      PORT: '4780',
+      HOST: '127.0.0.1',
+      DATA_DIR: './data',
+      SLIPSTREAM_PASSCODE: 'env-secret',
+    });
+
+    // Seed should hash and store the env passcode
+    await seed(db, clock, config.passcode);
+
+    const hash = secretsRepo.get(db, 'passcode_hash');
+    expect(hash).toBeTruthy();
+    expect(hash).toContain('scrypt$');
+
+    // Build app with passcode
+    app = buildApp({ db, bus, config, clock });
+    await app.ready();
+
+    // Should require auth
+    const bootstrapResponse = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+    });
+    expect(bootstrapResponse.statusCode).toBe(401);
+
+    // Can login with env passcode
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'env-secret' },
+    });
+    expect(loginResponse.statusCode).toBe(200);
+
+    // Seed again should not replace hash
+    const originalHash = hash;
+    await seed(db, clock, config.passcode);
+    const hashAfter = secretsRepo.get(db, 'passcode_hash');
+    expect(hashAfter).toBe(originalHash);
   });
 });

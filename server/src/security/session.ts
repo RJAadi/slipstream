@@ -12,10 +12,11 @@ const SESSION_COOKIE_NAME = 'slipstream_session';
  * @param secret - HMAC secret (server_secret)
  * @param epoch - Session epoch (bumped on signout-all)
  * @param days - Session duration in days
+ * @param currentTime - Current time in ms (from clock)
  * @returns Cookie value: base64url({iat,epoch}).hmac
  */
-export function issueSession(secret: string, epoch: number, days: number): string {
-  const iat = Math.floor(Date.now() / 1000);
+export function issueSession(secret: string, epoch: number, days: number, currentTime?: number): string {
+  const iat = Math.floor((currentTime ?? Date.now()) / 1000);
   const payload = JSON.stringify({ iat, epoch });
   const payloadB64 = Buffer.from(payload).toString('base64url');
 
@@ -31,9 +32,17 @@ export function issueSession(secret: string, epoch: number, days: number): strin
  * @param cookie - Cookie value to validate
  * @param secret - HMAC secret (server_secret)
  * @param currentEpoch - Current session epoch
+ * @param currentTime - Current time in ms (from clock)
+ * @param sessionDays - Session duration in days
  * @returns true if valid, false otherwise
  */
-export function readSession(cookie: string | undefined, secret: string, currentEpoch: number): boolean {
+export function readSession(
+  cookie: string | undefined,
+  secret: string,
+  currentEpoch: number,
+  currentTime: number,
+  sessionDays: number
+): boolean {
   if (!cookie) return false;
 
   const parts = cookie.split('.');
@@ -69,6 +78,19 @@ export function readSession(cookie: string | undefined, secret: string, currentE
 
     // Check epoch matches
     if (epoch !== currentEpoch) {
+      return false;
+    }
+
+    const iatMs = iat * 1000;
+    const expiresAt = iatMs + sessionDays * 86400 * 1000;
+
+    // Reject expired sessions
+    if (expiresAt <= currentTime) {
+      return false;
+    }
+
+    // Reject future-dated sessions (more than 5 min in future)
+    if (iatMs > currentTime + 5 * 60 * 1000) {
       return false;
     }
 

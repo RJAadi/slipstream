@@ -2,7 +2,7 @@
  * Fastify app builder
  */
 
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyCookie from '@fastify/cookie';
 import { ZodError } from 'zod';
@@ -15,7 +15,8 @@ import type { Config } from '../config.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
 import * as secretsRepo from '../repo/secrets.ts';
-import { readSession, SESSION_COOKIE_NAME } from '../security/session.ts';
+import * as settingsRepo from '../repo/settings.ts';
+import { validateSession } from './routes/auth.ts';
 
 // Route modules
 import * as bootstrapRoute from './routes/bootstrap.ts';
@@ -52,19 +53,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Cookie support
   app.register(fastifyCookie);
 
-  // Override JSON parser to treat empty body as {}
+  // Override JSON parser to treat empty body as {}, while preserving prototype-poisoning protection
+  const defaultParser = app.getDefaultJsonParser('error', 'error');
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
     if (body === '') {
       done(null, {});
     } else {
-      try {
-        const json = JSON.parse(body as string);
-        done(null, json);
-      } catch (err: any) {
-        err.statusCode = 400;
-        done(err);
-      }
+      defaultParser(request, body as string, done);
     }
   });
 
@@ -72,71 +68,65 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.after(() => {
     // Auth hook: check session for protected routes when passcode is set
     app.addHook('onRequest', async (request, reply) => {
-    const { db } = deps;
-    const passcodeHash = secretsRepo.get(db, 'passcode_hash');
+      const { db, clock } = deps;
 
-    // If no passcode, skip auth
-    if (!passcodeHash) return;
+      // Read passcode hash once
+      const passcodeHash = secretsRepo.get(db, 'passcode_hash');
 
-    // Exempt routes
-    const exemptPaths = [
-      '/api/health',
-      '/api/auth/status',
-      '/api/auth/login',
-      '/api/auth/logout',
-    ];
+      // If no passcode, skip auth
+      if (!passcodeHash) return;
 
-    // Exempt /api/ack/:token
-    if (request.url.startsWith('/api/ack/')) return;
+      // Decide on the matched route pattern, not the raw URL
+      const routeUrl = request.routeOptions.url;
 
-    // Exempt /api/auth/* routes
-    if (request.url.startsWith('/api/auth/')) return;
+      // undefined (404) or static /* is unprotected
+      if (!routeUrl || routeUrl === '/*') return;
 
-    // Exempt static files (non-/api routes)
-    if (!request.url.startsWith('/api')) return;
+      // Exempt specific routes
+      const exemptRoutes = new Set([
+        '/api/health',
+        '/api/auth/status',
+        '/api/auth/login',
+        '/api/auth/logout',
+        '/api/ack/:token',
+      ]);
 
-    // Exempt specific paths
-    if (exemptPaths.includes(request.url)) return;
+      if (exemptRoutes.has(routeUrl)) return;
 
-    // Check session cookie
-    const cookie = request.cookies[SESSION_COOKIE_NAME];
-    const secret = secretsRepo.get(db, 'server_secret');
-    if (!secret) {
-      return reply.status(500).send({ error: 'internal_error' });
-    }
+      // Require session for all other /api* routes
+      if (!routeUrl.startsWith('/api')) return;
 
-    const epochStr = secretsRepo.get(db, 'session_epoch') || '0';
-    const epoch = parseInt(epochStr, 10);
+      // Validate session
+      const cookie = request.cookies.slipstream_session;
+      const settings = settingsRepo.get(db);
+      const isValid = validateSession(db, cookie, clock.now(), settings.security.sessionDays);
 
-    if (!cookie || !readSession(cookie, secret, epoch)) {
-      return reply.status(401).send({ error: 'unauthorized' });
-    }
-  });
+      if (!isValid) {
+        return reply.status(401).send({ error: 'unauthorized' });
+      }
+    });
 
-  // CSRF guard: mutations require application/json content-type
-  app.addHook('onRequest', async (request, reply) => {
-    const { db } = deps;
-    const passcodeHash = secretsRepo.get(db, 'passcode_hash');
+    // CSRF guard: mutations require application/json content-type (always, per ruling R16)
+    app.addHook('onRequest', async (request, reply) => {
+      const method = request.method;
+      const isMutation = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method);
 
-    // If no passcode, skip CSRF check
-    if (!passcodeHash) return;
+      if (!isMutation) return;
 
-    const method = request.method;
-    const isMutation = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method);
+      // Exempt /api/ack/:token only (R12)
+      const routeUrl = request.routeOptions.url;
+      if (routeUrl === '/api/ack/:token') return;
 
-    if (!isMutation) return;
+      // Check content-type for mutations (exact match)
+      const contentType = request.headers['content-type'];
+      if (!contentType) {
+        return reply.status(415).send({ error: 'unsupported_media_type' });
+      }
 
-    // Exempt /api/ack/:token (ntfy sends POST with no body/content-type)
-    if (request.url.startsWith('/api/ack/')) return;
-
-    // Exempt /api/auth/login (needs to work before session)
-    if (request.url === '/api/auth/login') return;
-
-    // Check content-type for mutations
-    const contentType = request.headers['content-type'];
-    if (!contentType || !contentType.includes('application/json')) {
-      return reply.status(415).send({ error: 'unsupported_media_type' });
-    }
+      const essence = contentType.split(';')[0].trim().toLowerCase();
+      if (essence !== 'application/json') {
+        return reply.status(415).send({ error: 'unsupported_media_type' });
+      }
     });
   });
 

@@ -82,7 +82,7 @@ describe('notification and channel routes', () => {
       );
       const note = addNotification({ taskId: task.id, alarmId: alarm.id });
 
-      const res = await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack` });
+      const res = await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack`, headers: { 'content-type': 'application/json' } });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ id: note.id, acknowledgedAt: iso(T0) });
 
@@ -92,7 +92,7 @@ describe('notification and channel routes', () => {
         { type: 'upsert', entity: 'notification', data: expect.objectContaining({ id: note.id, acknowledgedAt: iso(T0) }) },
       ]);
 
-      const missing = await app.inject({ method: 'POST', url: '/api/notifications/nope/ack' });
+      const missing = await app.inject({ method: 'POST', url: '/api/notifications/nope/ack' , headers: { 'content-type': 'application/json' } });
       expect(missing.statusCode).toBe(404);
     });
 
@@ -101,12 +101,12 @@ describe('notification and channel routes', () => {
       const note = addNotification({ taskId: task.id });
       const token = signAck(note.id, secretsRepo.get(db, 'server_secret')!);
 
-      await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack` });
+      await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack`, headers: { 'content-type': 'application/json' } });
       const acked = tasksRepo.get(db, task.id);
       const eventCount = events.length;
       clock.advance(60_000);
 
-      const again = await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack` });
+      const again = await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack`, headers: { 'content-type': 'application/json' } });
       expect(again.statusCode).toBe(200);
       expect(again.json()).toMatchObject({ id: note.id, acknowledgedAt: iso(T0) });
       // An ntfy double tap on the Acknowledge action.
@@ -129,7 +129,7 @@ describe('notification and channel routes', () => {
       addNotification({ taskId: null, message: 'No task' });
       addNotification({ taskId: null, acknowledgedAt: iso(T0 - 1000) });
 
-      const res = await app.inject({ method: 'POST', url: '/api/notifications/ack-all' });
+      const res = await app.inject({ method: 'POST', url: '/api/notifications/ack-all' , headers: { 'content-type': 'application/json' } });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ acknowledged: 4 });
 
@@ -187,7 +187,7 @@ describe('notification and channel routes', () => {
       const task = addTask({ trashedAt: iso(T0) });
       const note = addNotification({ taskId: task.id });
 
-      const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${task.id}` });
+      const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${task.id}`, headers: { 'content-type': 'application/json' } });
       expect(res.statusCode).toBe(200);
       expect(events).toContainEqual({ type: 'delete', entity: 'notification', id: note.id });
     });
@@ -196,7 +196,7 @@ describe('notification and channel routes', () => {
       const task = addTask();
       const note = addNotification({ taskId: task.id });
 
-      const res = await app.inject({ method: 'POST', url: `/api/tasks/${task.id}/ack` });
+      const res = await app.inject({ method: 'POST', url: `/api/tasks/${task.id}/ack`, headers: { 'content-type': 'application/json' } });
       expect(res.statusCode).toBe(200);
       expect(notificationUpserts()).toEqual([
         { type: 'upsert', entity: 'notification', data: expect.objectContaining({ id: note.id, acknowledgedAt: iso(T0) }) },
@@ -212,7 +212,7 @@ describe('notification and channel routes', () => {
       priorityMap: [2, 3, 4, 5],
       ...extra,
     });
-    const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/channels/ntfy', payload });
+    const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/channels/ntfy', payload , headers: { 'content-type': 'application/json' } });
     const storedToken = () => channelsRepo.findByType(db, 'ntfy')!.config.token;
 
     it('GET /api/channels/ntfy returns a disabled default before it is configured', async () => {
@@ -285,11 +285,11 @@ describe('notification and channel routes', () => {
       const port = (stub.address() as AddressInfo).port;
 
       try {
-        const unconfigured = await app.inject({ method: 'POST', url: '/api/channels/ntfy/test' });
+        const unconfigured = await app.inject({ method: 'POST', url: '/api/channels/ntfy/test' , headers: { 'content-type': 'application/json' } });
         expect(unconfigured.statusCode).toBe(400);
 
         await put({ enabled: false, config: config({ server: `http://127.0.0.1:${port}` }) });
-        const res = await app.inject({ method: 'POST', url: '/api/channels/ntfy/test' });
+        const res = await app.inject({ method: 'POST', url: '/api/channels/ntfy/test' , headers: { 'content-type': 'application/json' } });
         expect(res.statusCode).toBe(200);
         expect(res.json()).toEqual({ ok: true });
         expect(JSON.parse(bodies[0])).toMatchObject({ topic: 'ss-test', title: 'Slipstream', priority: 3 });

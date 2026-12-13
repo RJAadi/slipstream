@@ -48,7 +48,7 @@ describe('catalog routes', () => {
     const task = JSON.parse(taskResponse.payload);
 
     // Delete the sector
-    await app.inject({ method: 'DELETE', url: `/api/sectors/${sector.id}` });
+    await app.inject({ method: 'DELETE', url: `/api/sectors/${sector.id}`, headers: { 'content-type': 'application/json' } });
 
     // Check the task's sectorId is now null
     const taskAfter = JSON.parse(
@@ -84,7 +84,7 @@ describe('catalog routes', () => {
     const task = JSON.parse(taskResponse.payload);
 
     // Delete the field
-    await app.inject({ method: 'DELETE', url: `/api/fields/${field.id}` });
+    await app.inject({ method: 'DELETE', url: `/api/fields/${field.id}`, headers: { 'content-type': 'application/json' } });
 
     // Check the field is removed from task.values
     const taskAfter = JSON.parse(
@@ -101,6 +101,7 @@ describe('catalog routes', () => {
     const deleteResponse = await app.inject({
       method: 'DELETE',
       url: `/api/fields/${builtinField.id}`,
+      headers: { 'content-type': 'application/json' },
     });
     expect(deleteResponse.statusCode).toBe(400);
 
@@ -139,6 +140,7 @@ describe('catalog routes', () => {
     await app.inject({
       method: 'DELETE',
       url: `/api/boards/${sourceBoard.id}?moveTasksTo=${targetBoard.id}`,
+      headers: { 'content-type': 'application/json' },
     });
 
     // Check task is on target board
@@ -167,7 +169,7 @@ describe('catalog routes', () => {
     const task = JSON.parse(taskResponse.payload);
 
     // Delete board without moveTasksTo
-    await app.inject({ method: 'DELETE', url: `/api/boards/${sourceBoard.id}` });
+    await app.inject({ method: 'DELETE', url: `/api/boards/${sourceBoard.id}`, headers: { 'content-type': 'application/json' } });
 
     // Check task is trashed and moved to remaining board
     const taskAfter = JSON.parse(
@@ -192,7 +194,7 @@ describe('catalog routes', () => {
 
     // Delete all but one main board
     for (let i = 0; i < mainBoards.length - 1; i++) {
-      await app.inject({ method: 'DELETE', url: `/api/boards/${mainBoards[i].id}` });
+      await app.inject({ method: 'DELETE', url: `/api/boards/${mainBoards[i].id}`, headers: { 'content-type': 'application/json' } });
     }
 
     // Try to delete the last main board
@@ -200,6 +202,7 @@ describe('catalog routes', () => {
     const response = await app.inject({
       method: 'DELETE',
       url: `/api/boards/${lastMain.id}`,
+      headers: { 'content-type': 'application/json' },
     });
 
     expect(response.statusCode).toBe(400);

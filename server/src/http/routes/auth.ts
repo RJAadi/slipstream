@@ -8,19 +8,18 @@ import type { AppDeps } from '../app.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import { verifyPasscode } from '../../security/passcode.ts';
-import { issueSession, getSessionCookieOptions, SESSION_COOKIE_NAME } from '../../security/session.ts';
+import { issueSession, readSession, getSessionCookieOptions, SESSION_COOKIE_NAME } from '../../security/session.ts';
 
 const LoginBody = z.object({
-  passcode: z.string(),
+  passcode: z.string().max(128),
 });
 
 // Per-IP back-off state
 interface BackoffState {
   failures: number;
   lockedUntil: number | null;
+  lastFailure: number;
 }
-
-const backoffMap = new Map<string, BackoffState>();
 
 function getBackoffDelay(failures: number): number {
   if (failures < 5) return 0;
@@ -30,14 +29,50 @@ function getBackoffDelay(failures: number): number {
 }
 
 /**
- * Clear back-off state (for testing)
+ * Validate a session cookie
  */
-export function clearBackoff(): void {
-  backoffMap.clear();
+export function validateSession(
+  db: any,
+  cookie: string | undefined,
+  now: number,
+  sessionDays: number
+): boolean {
+  if (!cookie) return false;
+
+  const secret = secretsRepo.get(db, 'server_secret');
+  if (!secret) return false;
+
+  const epochStr = secretsRepo.get(db, 'session_epoch') || '0';
+  const epoch = parseInt(epochStr, 10);
+
+  return readSession(cookie, secret, epoch, now, sessionDays);
 }
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, clock } = deps;
+
+  // Back-off map inside register, not at module level
+  const backoffMap = new Map<string, BackoffState>();
+  const BACKOFF_DECAY_MS = 15 * 60 * 1000; // 15 min
+  const MAX_BACKOFF_ENTRIES = 1000;
+
+  function cleanupBackoff(now: number) {
+    // Remove entries older than 15 min
+    for (const [ip, state] of backoffMap.entries()) {
+      if (now - state.lastFailure > BACKOFF_DECAY_MS) {
+        backoffMap.delete(ip);
+      }
+    }
+
+    // Cap at 1000 entries, evict oldest
+    if (backoffMap.size > MAX_BACKOFF_ENTRIES) {
+      const sorted = Array.from(backoffMap.entries()).sort((a, b) => a[1].lastFailure - b[1].lastFailure);
+      const toRemove = sorted.slice(0, backoffMap.size - MAX_BACKOFF_ENTRIES);
+      for (const [ip] of toRemove) {
+        backoffMap.delete(ip);
+      }
+    }
+  }
 
   app.get('/api/auth/status', async (request) => {
     const passcodeHash = secretsRepo.get(db, 'passcode_hash');
@@ -47,14 +82,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     let authenticated = false;
     if (required) {
       const cookie = request.cookies[SESSION_COOKIE_NAME];
-      const secret = secretsRepo.get(db, 'server_secret');
-      const epochStr = secretsRepo.get(db, 'session_epoch') || '0';
-      const epoch = parseInt(epochStr, 10);
-
-      if (secret && cookie) {
-        const { readSession } = await import('../../security/session.ts');
-        authenticated = readSession(cookie, secret, epoch);
-      }
+      const settings = settingsRepo.get(db);
+      authenticated = validateSession(db, cookie, clock.now(), settings.security.sessionDays);
     }
 
     return { required, authenticated };
@@ -63,13 +92,36 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   app.post('/api/auth/login', async (request, reply) => {
     const { passcode } = LoginBody.parse(request.body);
     const ip = request.ip;
-
-    // Check back-off
-    const state = backoffMap.get(ip) || { failures: 0, lockedUntil: null };
     const now = clock.now();
-    const isLocked = state.lockedUntil && now < state.lockedUntil;
 
-    // Verify passcode (always verify, even if locked)
+    cleanupBackoff(now);
+
+    // Get or create back-off state
+    const state = backoffMap.get(ip) || { failures: 0, lockedUntil: null, lastFailure: 0 };
+
+    // Check if currently locked from previous attempts
+    if (state.lockedUntil && now < state.lockedUntil) {
+      return reply.status(429).send({ error: 'rate_limited' });
+    }
+
+    // If lockout expired, reset the counter
+    if (state.lockedUntil && now >= state.lockedUntil) {
+      state.failures = 0;
+      state.lockedUntil = null;
+    }
+
+    // Count attempt synchronously BEFORE the await (so concurrent requests see it)
+    state.failures += 1;
+    state.lastFailure = now;
+    backoffMap.set(ip, state);
+
+    // If this pushes us over the threshold, return 429 without verifying
+    // (at most 5 attempts reach verification)
+    if (state.failures > 5) {
+      return reply.status(429).send({ error: 'rate_limited' });
+    }
+
+    // Verify passcode
     const passcodeHash = secretsRepo.get(db, 'passcode_hash');
     if (!passcodeHash) {
       return reply.status(401).send({ error: 'invalid_passcode' });
@@ -78,18 +130,12 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const valid = await verifyPasscode(passcode, passcodeHash);
 
     if (!valid) {
-      // If currently locked, return 429
-      if (isLocked) {
-        return reply.status(429).send({ error: 'rate_limited' });
-      }
-
-      // Record failure and apply back-off
-      state.failures += 1;
+      // Set lockout after failed verification
       const delay = getBackoffDelay(state.failures);
       if (delay > 0) {
         state.lockedUntil = now + delay;
+        backoffMap.set(ip, state);
       }
-      backoffMap.set(ip, state);
 
       return reply.status(401).send({ error: 'invalid_passcode' });
     }
@@ -107,7 +153,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const settings = settingsRepo.get(db);
     const sessionDays = settings.security.sessionDays;
 
-    const sessionValue = issueSession(secret, epoch, sessionDays);
+    const sessionValue = issueSession(secret, epoch, sessionDays, now);
     const cookieOptions = getSessionCookieOptions(sessionDays);
 
     reply.setCookie(SESSION_COOKIE_NAME, sessionValue, cookieOptions);

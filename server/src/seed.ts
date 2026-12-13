@@ -13,6 +13,7 @@ import * as fieldsRepo from './repo/fields.ts';
 import * as tasksRepo from './repo/tasks.ts';
 import * as settingsRepo from './repo/settings.ts';
 import * as secretsRepo from './repo/secrets.ts';
+import { hashPasscode } from './security/passcode.ts';
 
 /**
  * First-run seed: creates initial boards, sectors, fields, and secrets if database is empty
@@ -100,13 +101,18 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
  * Hash and store the env passcode if no hash exists
  */
 async function seedEnvPasscode(db: DatabaseSync, passcode: string): Promise<void> {
+  // Validate passcode length
+  if (passcode.length < 4 || passcode.length > 128) {
+    console.error(`Error: SLIPSTREAM_PASSCODE must be between 4 and 128 characters (got ${passcode.length})`);
+    process.exit(1);
+  }
+
   const existingHash = secretsRepo.get(db, 'passcode_hash');
   if (existingHash) {
     // Hash already exists, don't replace it
     return;
   }
 
-  const { hashPasscode } = await import('./security/passcode.ts');
   const hash = await hashPasscode(passcode);
   secretsRepo.put(db, 'passcode_hash', hash);
 }
