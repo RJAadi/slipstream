@@ -1,7 +1,8 @@
 /**
  * Values of url-type fields are links, under the rule `task.link` follows
- * (http, https or mailto). The API checks them on every write, and restore
- * checks a backup's rows the same way (shared BackupFile).
+ * (http, https or mailto). Task and template create and PATCH check them, a
+ * field becomes url-type only when its values pass, and restore checks a
+ * backup's rows the same way (shared BackupFile).
  */
 
 import { ZodError } from 'zod';
