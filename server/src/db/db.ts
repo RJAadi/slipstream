@@ -10,6 +10,17 @@ export type { DB as DatabaseSync };
 
 export const SCHEMA_VERSION = 2;
 
+/** The database was written by a newer Slipstream. Its message is one line, meant for the log as it is. */
+export class SchemaTooNewError extends Error {
+  constructor(version: number) {
+    super(
+      `The database is at schema version ${version}; this version of Slipstream knows up to ${SCHEMA_VERSION}. ` +
+        'Run the newer version again, or start this one with another DATA_DIR.'
+    );
+    this.name = 'SchemaTooNewError';
+  }
+}
+
 export function openDb(file: string | ':memory:'): DB {
   const db = new DatabaseSync(file);
 
@@ -39,6 +50,9 @@ export function migrate(db: DB): number {
     .prepare('SELECT MAX(version) as version FROM schema_migrations')
     .get() as { version: number | null };
   const currentVersion = currentVersionRow.version ?? 0;
+
+  // A newer schema can't be read safely by older code, and there is no way back
+  if (currentVersion > SCHEMA_VERSION) throw new SchemaTooNewError(currentVersion);
 
   // Apply migrations in order
   const migrations = [

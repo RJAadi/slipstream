@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestDb, createISOTimestamp } from './helpers.ts';
-import { openDb, migrate, SCHEMA_VERSION, type DatabaseSync } from '../src/db/db.ts';
+import { openDb, migrate, SchemaTooNewError, SCHEMA_VERSION, type DatabaseSync } from '../src/db/db.ts';
 import * as boards from '../src/repo/boards.ts';
 import * as tasks from '../src/repo/tasks.ts';
 import * as notifications from '../src/repo/notifications.ts';
@@ -25,6 +25,19 @@ describe('Database and repositories', () => {
     const v2 = migrate(db2);
     expect(v1).toBe(SCHEMA_VERSION);
     expect(v2).toBe(v1);
+  });
+
+  test('a database from a newer version is refused, untouched, with a message that says so', () => {
+    const newer = openDb(':memory:');
+    migrate(newer);
+    newer.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION + 1, createISOTimestamp());
+
+    expect(() => migrate(newer)).toThrow(SchemaTooNewError);
+    expect(() => migrate(newer)).toThrow(
+      `The database is at schema version ${SCHEMA_VERSION + 1}; this version of Slipstream knows up to ${SCHEMA_VERSION}.`
+    );
+    const versions = newer.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
+    expect(versions.map((r: any) => r.version)).toEqual([...Array(SCHEMA_VERSION + 1)].map((_, i) => i + 1));
   });
 
   test('a schema-1 database file migrates to 2, its templates in list order', () => {

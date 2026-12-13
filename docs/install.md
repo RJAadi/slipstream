@@ -239,6 +239,8 @@ kubectl -n slipstream rollout status deployment/slipstream
 
 The data volume is kept across all of these. A backup made by a newer version than the one running cannot be restored; one made by an older version is upgraded as it is restored.
 
+Going back to an older version is not supported once a newer one has migrated the database. The older server then stops at start with "The database is at schema version N; this version of Slipstream knows up to M" and leaves the database as it is.
+
 ## Data location
 
 Everything is in the data directory (`DATA_DIR`):

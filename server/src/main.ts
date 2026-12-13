@@ -5,7 +5,7 @@
 import { mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConfigError, loadConfig } from './config.ts';
-import { openDb, migrate } from './db/db.ts';
+import { openDb, migrate, SchemaTooNewError } from './db/db.ts';
 import { seed } from './seed.ts';
 import { buildApp } from './http/app.ts';
 import { EventBus } from './events.ts';
@@ -73,8 +73,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  // A bad setting is reported as its one-line message, without a stack trace
-  if (error instanceof ConfigError) console.error(`Fatal error: ${error.message}`);
+  // A bad setting or a database from a newer version is reported as its one-line message, without a stack trace
+  if (error instanceof ConfigError || error instanceof SchemaTooNewError) console.error(`Fatal error: ${error.message}`);
   else console.error('Fatal error:', error);
   process.exit(1);
 });
