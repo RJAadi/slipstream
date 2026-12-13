@@ -39,6 +39,8 @@ export class AppState {
 
   // Maps for fast lookup
   tasksById = $derived(new Map(this.tasks.map((t) => [t.id, t])));
+  sectorsById = $derived(new Map(this.sectors.map((s) => [s.id, s])));
+  fieldsById = $derived(new Map(this.fields.map((f) => [f.id, f])));
   alarmsById = $derived(new Map(this.alarms.map((a) => [a.id, a])));
   alarmsByTask = $derived(
     this.alarms.reduce((acc, a) => {
@@ -52,8 +54,50 @@ export class AppState {
   needsBootstrap = $state(false);
   snackbarMessage = $state<string | null>(null);
 
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+
   constructor(bootstrap: Bootstrap) {
     this.loadBootstrap(bootstrap);
+  }
+
+  /** Replace everything with a fresh bootstrap (after a `reset` event or a reconnect). */
+  reload(bootstrap: Bootstrap): void {
+    this.loadBootstrap(bootstrap);
+  }
+
+  /** Show a short message in the snackbar. */
+  toast(message: string, ms = 4000): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.snackbarMessage = message;
+    this.toastTimer = setTimeout(() => {
+      this.snackbarMessage = null;
+      this.toastTimer = null;
+    }, ms);
+  }
+
+  /**
+   * Optimistic board change: apply it locally so the board reacts at once (a new
+   * sort re-sorts and animates immediately), send it with the board's version, and
+   * put the board back if the server refuses.
+   */
+  async patchBoard(id: Id, patch: Partial<Pick<Board, 'sortMode' | 'placement'>>): Promise<void> {
+    const idx = this.boards.findIndex((b) => b.id === id);
+    if (idx < 0) return;
+    const original = this.boards[idx];
+    this.boards[idx] = { ...original, ...patch };
+
+    try {
+      const updated = await api.boards.patch(id, { ...patch, version: original.version });
+      const i = this.boards.findIndex((b) => b.id === id);
+      // The SSE upsert may already have delivered this (or a newer) version
+      if (i >= 0 && this.boards[i].version <= updated.version) this.boards[i] = updated;
+    } catch (error) {
+      const conflict = error instanceof ApiError && error.status === 409;
+      const latest = conflict ? await api.boards.get(id).catch(() => original) : original;
+      const i = this.boards.findIndex((b) => b.id === id);
+      if (i >= 0) this.boards[i] = latest;
+      this.toast(conflict ? 'Updated elsewhere — refreshed' : 'Couldn’t save that change');
+    }
   }
 
   private loadBootstrap(data: Bootstrap): void {

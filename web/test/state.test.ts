@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AppState } from '../src/lib/state.svelte.ts';
-import type { Bootstrap, ServerEvent, Task } from '@slipstream/shared';
+import type { Board, Bootstrap, ServerEvent, Task } from '@slipstream/shared';
 
 // Mock the API module
 vi.mock('../src/lib/api.ts', async (importOriginal) => {
@@ -9,6 +9,10 @@ vi.mock('../src/lib/api.ts', async (importOriginal) => {
     ...actual,
     api: {
       tasks: {
+        get: vi.fn(),
+        patch: vi.fn(),
+      },
+      boards: {
         get: vi.fn(),
         patch: vi.fn(),
       },
@@ -156,4 +160,60 @@ describe('state.test.ts', () => {
     expect(state.tasksById.get('task1')?.title).toBe('Server Version');
     expect(state.snackbarMessage).toBe('Updated elsewhere — refreshed');
   });
+
+  it('reload replaces the data and clears the re-bootstrap flag', () => {
+    state.apply({ type: 'reset' });
+    expect(state.needsBootstrap).toBe(true);
+
+    state.reload({ ...mockBootstrap, boards: [board()], version: '0.2.0' });
+
+    expect(state.needsBootstrap).toBe(false);
+    expect(state.version).toBe('0.2.0');
+    expect(state.boards.map((b) => b.id)).toEqual(['board1']);
+  });
+
+  it('patchBoard applies the change at once and sends the version', async () => {
+    state.boards.push(board());
+    let settle!: (b: Board) => void;
+    vi.mocked(api.boards.patch).mockReturnValueOnce(new Promise((r) => (settle = r)));
+
+    const done = state.patchBoard('board1', { sortMode: 'eta' });
+
+    expect(state.boards[0].sortMode).toBe('eta');
+    expect(api.boards.patch).toHaveBeenCalledWith('board1', { sortMode: 'eta', version: 3 });
+    settle({ ...board(), sortMode: 'eta', version: 4 });
+    await done;
+    expect(state.boards[0].version).toBe(4);
+  });
+
+  it('patchBoard puts the board back when the server refuses', async () => {
+    state.boards.push(board());
+    vi.mocked(api.boards.patch).mockRejectedValueOnce(new Error('offline'));
+
+    await state.patchBoard('board1', { placement: 'standby' });
+
+    expect(state.boards[0].placement).toBe('main');
+    expect(state.snackbarMessage).toBe('Couldn’t save that change');
+  });
 });
+
+function board(): Board {
+  return {
+    id: 'board1',
+    owner: 'test',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    version: 3,
+    name: 'Operations',
+    code: 'OPS',
+    position: 0,
+    placement: 'main',
+    sortMode: 'blend',
+    faceFields: [],
+    cardFields: [],
+    overdueFirst: true,
+    landedLingerMs: null,
+    dueSoonWindowMs: null,
+    notifyAtEta: null,
+  };
+}

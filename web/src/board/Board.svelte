@@ -1,118 +1,241 @@
+<!--
+  One main board: header, holding stack, the sorted task list, landed tasks.
+  The list scrolls inside the board; edge markers point at tasks that need
+  attention and are scrolled out of view.
+-->
 <script lang="ts">
-  import type { Board as BoardType, Sector, FieldDef, Task, Settings, Level } from '@slipstream/shared';
-  import { rawAttention, displayAttention, effective } from '@slipstream/shared';
+  import type { Board, Id, Level, SortMode, Task } from '@slipstream/shared';
+  import { displayAttention, effective, rawAttention } from '@slipstream/shared';
+  import type { AppState } from '../lib/state.svelte.ts';
+  import { api } from '../lib/api.ts';
+  import { reorder } from '../motion/flip.ts';
+  import Icon from '../ui/Icon.svelte';
   import BoardHeader from './BoardHeader.svelte';
   import HoldingStack from './HoldingStack.svelte';
-  import TaskStrip from './TaskStrip.svelte';
   import LandedSection from './LandedSection.svelte';
+  import TaskStrip from './TaskStrip.svelte';
+  import type { StripContext } from './context.ts';
+  import { boardSummary, type ClockOpts } from './when.ts';
 
   interface Props {
-    board: BoardType;
-    holding: Task[];
-    active: Task[];
-    landed: Task[];
-    sectors: Sector[];
-    fields: FieldDef[];
-    alarmsByTask: Map<string, any[]>;
+    board: Board;
+    state: AppState;
     now: number;
-    settings: Settings;
+    clock: ClockOpts;
+    reduced: boolean;
   }
 
-  let {
-    board,
-    holding,
-    active,
-    landed,
-    sectors,
-    fields,
-    alarmsByTask,
-    now,
-    settings,
-  }: Props = $props();
+  let { board, state: app, now, clock, reduced }: Props = $props();
 
-  const faceFields = $derived(
-    board.faceFields
-      .map((id) => fields.find((f) => f.id === id))
-      .filter((f): f is FieldDef => f !== undefined)
+  const SORT_WORDS: Record<SortMode, string> = {
+    eta: 'ETA',
+    priority: 'priority',
+    blend: 'ETA + priority',
+    manual: 'manual order',
+  };
+  const ATTENTION_WORDS = ['', 'due soon', 'alert', 'overdue'] as const;
+  const SIDES = ['above', 'below'] as const;
+
+  const view = $derived(app.boardView(board.id, now));
+  const landed = $derived(
+    [...view.landed].sort((a, b) => Date.parse(b.landedAt ?? '') - Date.parse(a.landedAt ?? ''))
   );
+  const isEmpty = $derived(!view.active.length && !view.holding.length && !view.landed.length);
+  const lingerMs = $derived(board.landedLingerMs ?? app.settings.cleanup.landedLingerMs);
 
-  const allTasks = $derived([...holding, ...active, ...landed]);
+  function dueSoonWindow(task: Task): number {
+    return effective(task, board, app.settings).dueSoonWindowMs;
+  }
 
-  const timeZone = $derived(
-    settings.display.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
-  );
-
-  function getLevelAndPulsing(task: Task): { level: Level; pulsing: boolean } {
-    const taskAlarms = alarmsByTask.get(task.id) || [];
-    const eff = effective(task, board, settings);
-    const raw = rawAttention(task, taskAlarms, {
+  function attention(task: Task): { level: Level; pulsing: boolean } {
+    const raw = rawAttention(task, app.alarmsByTask.get(task.id) ?? [], {
       now,
-      dueSoonWindowMs: eff.dueSoonWindowMs,
-      alarmLeadMs: settings.attention.alarmLeadMs,
+      dueSoonWindowMs: dueSoonWindow(task),
+      alarmLeadMs: app.settings.attention.alarmLeadMs,
     });
     return displayAttention(task, raw);
   }
 
-  const landedLingerMs = $derived(
-    effective(landed[0] || ({} as Task), board, settings).landedLingerMs
-  );
+  const levels = $derived(new Map(view.active.map((t) => [t.id, attention(t)])));
+  const summary = $derived(boardSummary(view.active, now, dueSoonWindow));
+
+  const ctx = $derived<StripContext>({
+    sectorsById: app.sectorsById,
+    fieldsById: app.fieldsById,
+    faceFields: board.faceFields,
+    now,
+    clock,
+    reduced,
+  });
+
+  function sort(mode: SortMode) {
+    if (mode === board.sortMode) return;
+    app.patchBoard(board.id, { sortMode: mode });
+    app.toast(`${board.name} now sorts by ${SORT_WORDS[mode]}`);
+  }
+
+  function place(placement: Board['placement']) {
+    app.patchBoard(board.id, { placement });
+    app.toast(placement === 'standby' ? `${board.name} moved to standby` : `${board.name} is on main`);
+  }
+
+  let loadingDemo = $state(false);
+  async function loadDemo() {
+    loadingDemo = true;
+    try {
+      await api.demo.load();
+      // The server also announces a reset; reloading here keeps the board right if that is missed
+      app.reload(await api.bootstrap.get());
+    } catch {
+      app.toast('Couldn’t load the demo tasks');
+    } finally {
+      loadingDemo = false;
+    }
+  }
+
+  // ---- Scroll edges: fades on the clipped side, markers for attention scrolled out of view ----
+
+  let body = $state<HTMLElement>();
+  let content = $state<HTMLElement>();
+  let fadeTop = $state(false);
+  let fadeBottom = $state(false);
+  /** Active strips that are mostly out of view, and on which side. */
+  let hidden = $state<Record<Id, 'above' | 'below'>>({});
+
+  function updateFades() {
+    if (!body) return;
+    fadeTop = body.scrollTop > 2;
+    fadeBottom = body.scrollTop + body.clientHeight < body.scrollHeight - 2;
+  }
+
+  $effect(() => {
+    if (!body || !content) return;
+    const ro = new ResizeObserver(updateFades);
+    ro.observe(body);
+    ro.observe(content);
+    return () => ro.disconnect();
+  });
+
+  let observer: IntersectionObserver | null = null;
+
+  function onEntries(entries: IntersectionObserverEntry[]) {
+    for (const entry of entries) {
+      const id = (entry.target as HTMLElement).dataset.taskId!;
+      if (entry.intersectionRatio >= 0.5) delete hidden[id];
+      else hidden[id] = entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) ? 'above' : 'below';
+    }
+  }
+
+  /** Watch one active strip; the observer's root is the board's scroll area, minus the fades. */
+  function watch(node: HTMLElement, id: Id) {
+    observer ??= new IntersectionObserver(onEntries, {
+      root: node.closest('.board-body'),
+      rootMargin: '-28px 0px -36px 0px',
+      threshold: [0, 0.5, 1],
+    });
+    node.dataset.taskId = id;
+    observer.observe(node);
+    return {
+      destroy() {
+        observer?.unobserve(node);
+        delete hidden[id];
+      },
+    };
+  }
+
+  $effect(() => () => observer?.disconnect());
+
+  /** A side's marker names its most urgent level and how many hidden tasks are at it. */
+  type Marker = { count: number; level: Level; pulsing: boolean; target: Id };
+  const markers = $derived.by(() => {
+    const out: { above: Marker | null; below: Marker | null } = { above: null, below: null };
+    for (const task of view.active) {
+      const side = hidden[task.id];
+      const att = levels.get(task.id);
+      if (!side || !att || att.level < 1) continue;
+      const m = out[side];
+      if (!m || att.level > m.level) {
+        out[side] = { count: 1, level: att.level, pulsing: att.pulsing, target: task.id };
+      } else if (att.level === m.level) {
+        m.count++;
+        m.pulsing ||= att.pulsing;
+        // Above, the nearest task is the last one in list order; below, the first
+        if (side === 'above') m.target = task.id;
+      }
+    }
+    return out;
+  });
+
+  function reveal(id: Id) {
+    body
+      ?.querySelector(`[data-task-id="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  }
 </script>
 
-<section
-  class="board"
-  data-board={board.code || board.id}
-  aria-labelledby="bh-{board.code || board.id}"
->
-  <BoardHeader
-    {board}
-    tasks={allTasks}
-    {now}
-    {timeZone}
-    hour12={settings.display.clock.hour12}
-  />
+<section class="board" aria-labelledby="bh-{board.id}">
+  <BoardHeader {board} {summary} {now} {clock} {reduced} onsort={sort} onplacement={place} />
 
-  <div class="board-body">
-    <HoldingStack
-      tasks={holding}
-      {sectors}
-      {faceFields}
-      {now}
-      {settings}
-      {getLevelAndPulsing}
-    />
+  <div class="board-scroll">
+    <div
+      bind:this={body}
+      class="board-body"
+      class:fade-t={fadeTop}
+      class:fade-b={fadeBottom}
+      onscroll={updateFades}
+    >
+      <div class="board-content" bind:this={content}>
+        <HoldingStack tasks={view.holding} boardId={board.id} {ctx} />
 
-    <ol class="task-list" data-list="strips" role="list" aria-label="{board.name} tasks">
-      {#each active as task (task.id)}
-        {@const sector = sectors.find((s) => s.id === task.sectorId)}
-        {@const { level, pulsing } = getLevelAndPulsing(task)}
-        <TaskStrip
-          {task}
-          {sector}
-          {faceFields}
-          {now}
-          {level}
-          {pulsing}
-          {settings}
-        />
-      {/each}
-    </ol>
+        {#if isEmpty}
+          <div class="empty-note">
+            <p>No tasks yet — press <kbd>N</kbd> or use <b>New task</b></p>
+            {#if !app.settings.onboarding?.demoLoaded}
+              <button type="button" class="btn-text" disabled={loadingDemo} onclick={loadDemo}>Load demo tasks</button>
+            {/if}
+          </div>
+        {:else}
+          <ol class="task-list" role="list" aria-label="{board.name} tasks">
+            {#each view.active as task (task.id)}
+              {@const att = levels.get(task.id) ?? { level: 0 as Level, pulsing: false }}
+              <li animate:reorder={{ reduced }} use:watch={task.id}>
+                <TaskStrip
+                  {task}
+                  sector={task.sectorId ? app.sectorsById.get(task.sectorId) : undefined}
+                  faceFields={board.faceFields}
+                  fields={app.fieldsById}
+                  {now}
+                  level={att.level}
+                  pulsing={att.pulsing}
+                  {clock}
+                />
+              </li>
+            {/each}
+          </ol>
+        {/if}
 
-    {#if active.length === 0 && holding.length === 0 && landed.length === 0}
-      <div class="empty-note">
-        <p>No tasks yet — press <kbd>N</kbd> or use <b>New task</b></p>
-        <button class="btn-text" type="button">Load demo tasks</button>
+        <LandedSection tasks={landed} {lingerMs} {ctx} />
       </div>
-    {/if}
+    </div>
 
-    <LandedSection
-      tasks={landed}
-      {sectors}
-      {faceFields}
-      {now}
-      {settings}
-      {getLevelAndPulsing}
-      {landedLingerMs}
-    />
+    {#each SIDES as side (side)}
+      {@const m = markers[side]}
+      {#if m}
+        <button
+          type="button"
+          class="edge"
+          data-side={side}
+          data-level={m.level}
+          data-pulsing={m.pulsing && !reduced ? '' : null}
+          aria-label="Show {m.count} {ATTENTION_WORDS[m.level]} {m.count === 1 ? 'task' : 'tasks'} {side}"
+          onclick={() => reveal(m.target)}
+        >
+          <Icon name={side === 'above' ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} size={18} />
+          {m.count}
+          {ATTENTION_WORDS[m.level]}
+        </button>
+      {/if}
+    {/each}
   </div>
 </section>
 
@@ -122,47 +245,78 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 0;
     min-width: 0;
-    background: var(--md-sys-color-surface);
+    min-height: 0;
     border-radius: var(--shape-xl);
-    transition: background-color var(--dur-medium2) var(--ease-standard),
-      box-shadow var(--dur-short4) var(--ease-standard);
+    background: var(--board-bg);
+    scroll-snap-align: start;
+    transition: background-color var(--dur-medium2) var(--ease-standard);
+  }
+
+  .board-scroll {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   .board-body {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
     overflow-x: hidden;
-    display: flex;
-    flex-direction: column;
+    overflow-y: auto;
     padding: 2px 10px 12px;
     border-radius: 0 0 var(--shape-xl) var(--shape-xl);
-    transition: background-color var(--dur-short4) var(--ease-standard);
+    overscroll-behavior: contain;
+  }
+
+  /* Clipped lists fade at the edge, so they read as scrollable */
+  .board-body.fade-b {
+    mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
+  }
+
+  .board-body.fade-t {
+    mask-image: linear-gradient(transparent, #000 28px);
+  }
+
+  .board-body.fade-t.fade-b {
+    mask-image: linear-gradient(transparent, #000 28px, #000 calc(100% - 36px), transparent);
+  }
+
+  .board-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
   }
 
   .task-list {
     position: relative;
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 0;
-    margin: 0;
-    list-style: none;
     flex: 1 0 auto;
+    flex-direction: column;
+    gap: var(--list-gap, 8px);
     min-height: 84px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .task-list > li {
+    flex: none;
   }
 
   .empty-note {
-    padding: 18px 12px;
-    text-align: center;
-    color: var(--md-sys-color-on-surface-3);
-    font: 400 13px/18px var(--font-ui);
     display: flex;
+    flex: 1 0 auto;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 8px;
+    padding: 18px 12px;
+    color: var(--md-sys-color-on-surface-3);
+    font: 400 13px/18px var(--font-ui);
+    text-align: center;
   }
 
   .empty-note p {
@@ -170,39 +324,111 @@
   }
 
   .empty-note kbd {
-    font: 500 11px/16px var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    padding: 2px 6px;
+    padding: 1px 6px;
     border-radius: var(--shape-xs);
     background: var(--md-sys-color-surface-container);
+    font: 500 11px/16px var(--font-ui);
   }
 
   .empty-note b {
     font-weight: 600;
+    color: var(--md-sys-color-on-surface-variant);
   }
 
   .btn-text {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
     height: 40px;
     padding: 0 12px;
-    border-radius: var(--shape-full);
     border: 0;
-    font: 500 14px/20px var(--font-ui);
-    background-color: transparent;
+    border-radius: var(--shape-full);
+    background: transparent;
     color: var(--md-sys-color-primary);
-    white-space: nowrap;
-    flex: none;
-    cursor: pointer;
+    font: 500 14px/20px var(--font-ui);
+    transition: border-radius var(--dur-short4) var(--ease-standard);
   }
 
   .btn-text:hover {
-    background: color-mix(
-      in srgb,
-      var(--md-sys-color-primary) 8%,
-      transparent
-    );
+    background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+  }
+
+  .btn-text:active {
+    border-radius: var(--shape-md);
+  }
+
+  .btn-text:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+
+  /* Edge markers: a floating time-state pill on the side where attention is scrolled out */
+  .edge {
+    position: absolute;
+    left: 50%;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 26px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: var(--shape-full);
+    box-shadow: var(--elev-3);
+    font: 600 12px/16px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+
+  .edge[data-side='above'] {
+    top: 4px;
+  }
+
+  .edge[data-side='below'] {
+    bottom: 10px;
+  }
+
+  .edge[data-level='1'] {
+    background: var(--due-bg);
+    color: var(--due-fg);
+    --edge-ring: var(--due-ring);
+  }
+
+  .edge[data-level='2'] {
+    background: var(--rem-bg);
+    color: var(--rem-fg);
+    --edge-ring: var(--due-ring);
+  }
+
+  .edge[data-level='3'] {
+    background: var(--over-bg);
+    color: var(--over-fg);
+    --edge-ring: var(--over-ring);
+  }
+
+  .edge::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 2px solid var(--edge-ring);
+    border-radius: var(--shape-full);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .edge[data-pulsing]::after {
+    animation: edge-pulse 2.2s var(--ease-standard) infinite;
+  }
+
+  @keyframes edge-pulse {
+    0%,
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.9;
+      transform: scale(1.04, 1.15);
+    }
   }
 </style>

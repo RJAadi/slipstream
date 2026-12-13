@@ -1,62 +1,54 @@
+<!--
+  Finished tasks at the foot of a board, on neutral grey, until they move to the archive.
+-->
 <script lang="ts">
-  import type { Task, Sector, FieldDef, Settings, Level } from '@slipstream/shared';
-  import { formatCountdown } from '@slipstream/shared';
+  import type { Task } from '@slipstream/shared';
+  import { reorder } from '../motion/flip.ts';
   import Icon from '../ui/Icon.svelte';
   import TaskStrip from './TaskStrip.svelte';
+  import type { StripContext } from './context.ts';
+  import { formatLinger } from './when.ts';
 
   interface Props {
+    /** Landed tasks, most recent first. */
     tasks: Task[];
-    sectors: Sector[];
-    faceFields: FieldDef[];
-    now: number;
-    settings: Settings;
-    getLevelAndPulsing: (task: Task) => { level: Level; pulsing: boolean };
-    landedLingerMs: number;
+    lingerMs: number;
+    ctx: StripContext;
   }
 
-  let {
-    tasks,
-    sectors,
-    faceFields,
-    now,
-    settings,
-    getLevelAndPulsing,
-    landedLingerMs,
-  }: Props = $props();
+  let { tasks, lingerMs, ctx }: Props = $props();
 
-  const oldestLandedTime = $derived(() => {
-    if (tasks.length === 0) return 0;
-    return Math.min(...tasks.map((t) => Date.parse(t.landedAt!)));
-  });
-
-  const archiveIn = $derived(() => {
-    const remaining = oldestLandedTime() + landedLingerMs - now;
-    return formatCountdown(remaining);
+  const sweep = $derived.by(() => {
+    const oldest = Math.min(...tasks.map((t) => Date.parse(t.landedAt!)));
+    const left = oldest + lingerMs - ctx.now;
+    return left < 60000 ? 'to archive soon' : `to archive in ${formatLinger(left)}`;
   });
 </script>
 
-{#if tasks.length > 0}
+{#if tasks.length}
   <div class="landed">
     <div class="ld-head">
-      <Icon name="check_circle" size={18} />
+      <span class="ld-icon"><Icon name="check_circle" size={18} /></span>
       <b>Landed</b>
-      <span class="tnum">{tasks.length}</span>
-      <span class="ld-sweep">to archive in {archiveIn()}</span>
+      <span class="ld-n">{tasks.length}</span>
+      <span class="ld-sweep">{sweep}</span>
     </div>
 
-    <ol class="task-list" data-list="landed" role="list">
+    <ol class="landed-list" role="list" aria-label="Landed">
       {#each tasks as task (task.id)}
-        {@const sector = sectors.find((s) => s.id === task.sectorId)}
-        {@const { level, pulsing } = getLevelAndPulsing(task)}
-        <TaskStrip
-          {task}
-          {sector}
-          {faceFields}
-          {now}
-          {level}
-          {pulsing}
-          {settings}
-        />
+        <li animate:reorder={{ reduced: ctx.reduced }}>
+          <TaskStrip
+            {task}
+            sector={task.sectorId ? ctx.sectorsById.get(task.sectorId) : undefined}
+            faceFields={ctx.faceFields}
+            fields={ctx.fieldsById}
+            now={ctx.now}
+            level={0}
+            pulsing={false}
+            variant="landed"
+            clock={ctx.clock}
+          />
+        </li>
       {/each}
     </ol>
   </div>
@@ -64,9 +56,9 @@
 
 <style>
   .landed {
+    flex: none;
     margin-top: auto;
     padding: 14px 0 0;
-    flex: none;
   }
 
   .ld-head {
@@ -79,7 +71,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .ld-head :global(.i) {
+  .ld-icon {
+    display: grid;
     color: var(--ok-fg);
   }
 
@@ -92,12 +85,12 @@
     margin-left: auto;
   }
 
-  .task-list {
+  .landed-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 0;
+    gap: var(--list-gap, 8px);
     margin: 0;
+    padding: 0;
     list-style: none;
   }
 </style>

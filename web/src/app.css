@@ -23,6 +23,7 @@
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
   --ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --dur-short2: 100ms;
   --dur-short4: 200ms;
   --dur-medium2: 300ms;
@@ -87,6 +88,11 @@ button {
 
 input {
   caret-color: var(--md-sys-color-primary);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent) transparent;
 }
 
 /* Sector color sets (Fluent shared colors as tonal sets) */
@@ -182,6 +188,28 @@ input {
   --sc-cc: #fdfbf2;
   --sc-ink: #6c5700;
 }
+[data-sc='blue'] {
+  --sc: #0078d4;
+  --sc-on: #ffffff;
+  --sc-c: #d0e7f8;
+  --sc-cc: #f3f9fd;
+  --sc-ink: #004377;
+}
+[data-sc='purple'] {
+  --sc: #5c2e91;
+  --sc-on: #ffffff;
+  --sc-c: #e0d3ed;
+  --sc-cc: #f7f4fb;
+  --sc-ink: #341a51;
+}
+/* A sector colour without its own tonal set: Fluent neutral greys */
+[data-sc='neutral'] {
+  --sc: #616161;
+  --sc-on: #ffffff;
+  --sc-c: var(--md-sys-color-surface-container);
+  --sc-cc: var(--md-sys-color-surface-lowest);
+  --sc-ink: var(--md-sys-color-on-surface-variant);
+}
 
 /* Dark mode sector colors */
 :root[data-mode='dark'] [data-sc='teal'] {
@@ -262,26 +290,21 @@ input {
   --sc-cc: #6c5700;
   --sc-ink: #ecdfa5;
 }
-
-/* Select-option dots */
-[data-dot='teal'] {
-  --dot: #038387;
+:root[data-mode='dark'] [data-sc='blue'] {
+  --sc: #0078d4;
+  --sc-c: #002440;
+  --sc-cc: #004377;
+  --sc-ink: #a9d3f2;
 }
-[data-dot='lavender'] {
-  --dot: #7160e8;
+/* purple disc lifted to tint20 so it holds on grey */
+:root[data-mode='dark'] [data-sc='purple'] {
+  --sc: #7c52ab;
+  --sc-c: #1c0e2b;
+  --sc-cc: #341a51;
+  --sc-ink: #c6b1de;
 }
-[data-dot='gold'] {
-  --dot: #c19c00;
-}
-[data-dot='cyan'] {
-  --dot: #0099bc;
-}
-[data-dot='platinum'] {
-  --dot: #69797e;
-}
-
-:root[data-mode='dark'] [data-dot='platinum'] {
-  --dot: #89989d;
+:root[data-mode='dark'] [data-sc='neutral'] {
+  --sc: #8a8a8a;
 }
 
 /* M3 state layer: overlay via background-image */

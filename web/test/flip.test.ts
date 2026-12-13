@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { invert } from '../src/motion/flip.ts';
+import { describe, it, expect, vi } from 'vitest';
+import { invert, flip, reorder } from '../src/motion/flip.ts';
+import { easing } from '../src/motion/tokens.ts';
 
 describe('flip › invert', () => {
   it('computes inverse transforms from first/last rects', () => {
@@ -42,5 +43,70 @@ describe('flip › invert', () => {
     // Width: 200 -> 400 (inverse 0.5), height: 60 -> 90 (inverse ~0.667)
     expect(result.scale.x).toBeCloseTo(0.5);
     expect(result.scale.y).toBeCloseTo(0.6667, 3);
+  });
+});
+
+/** A stand-in element: a rect that `mutate` can move, and a recorded animate(). */
+function fakeNode(rect: { x: number; y: number; width: number; height: number }) {
+  const node = {
+    rect,
+    getBoundingClientRect: () => ({ ...node.rect, left: node.rect.x, top: node.rect.y }),
+    animate: vi.fn(),
+  };
+  return node;
+}
+
+describe('flip', () => {
+  it('measures, mutates, then plays each moved node back from its old place', () => {
+    const a = fakeNode({ x: 0, y: 0, width: 300, height: 78 });
+    const b = fakeNode({ x: 0, y: 86, width: 300, height: 78 });
+    const mutate = vi.fn(() => {
+      a.rect = { ...a.rect, y: 86 };
+      b.rect = { ...b.rect, y: 0 };
+    });
+
+    flip([a, b] as unknown as HTMLElement[], mutate);
+
+    expect(mutate).toHaveBeenCalledOnce();
+    const [keyframes, options] = a.animate.mock.calls[0];
+    expect(keyframes[0].transform).toBe('translate(0px, -86px) scale(1, 1)');
+    expect(keyframes[1].transform).toBe('none');
+    expect(options).toMatchObject({ duration: 420, easing: easing.standard });
+    expect(b.animate.mock.calls[0][0][0].transform).toBe('translate(0px, 86px) scale(1, 1)');
+  });
+
+  it('leaves nodes that did not move alone', () => {
+    const still = fakeNode({ x: 0, y: 0, width: 300, height: 78 });
+    flip([still] as unknown as HTMLElement[], () => {});
+    expect(still.animate).not.toHaveBeenCalled();
+  });
+
+  it('only mutates under reduced motion', () => {
+    const a = fakeNode({ x: 0, y: 0, width: 300, height: 78 });
+    const mutate = vi.fn(() => {
+      a.rect = { ...a.rect, y: 86 };
+    });
+    flip([a] as unknown as HTMLElement[], mutate, { reduced: true });
+    expect(mutate).toHaveBeenCalledOnce();
+    expect(a.animate).not.toHaveBeenCalled();
+  });
+});
+
+describe('reorder (animate: directive)', () => {
+  const from = new DOMRect(0, 0, 300, 78);
+  const to = new DOMRect(0, 172, 300, 78);
+  const node = {} as Element;
+
+  it('slides a re-sorted task from its old slot with M3 standard easing', () => {
+    const config = reorder(node, { from, to });
+    expect(config.duration).toBe(420);
+    expect(config.css?.(0, 1)).toBe('transform: translate(0px, -172px);');
+    expect(config.css?.(1, 0)).toBe('transform: translate(0px, 0px);');
+    expect(config.easing?.(0.5)).toBeGreaterThan(0.8);
+  });
+
+  it('does not animate under reduced motion or when nothing moved', () => {
+    expect(reorder(node, { from, to }, { reduced: true }).duration).toBe(0);
+    expect(reorder(node, { from, to: from }).duration).toBe(0);
   });
 });

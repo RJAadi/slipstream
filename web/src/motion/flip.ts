@@ -1,14 +1,18 @@
 /**
- * FLIP animation utilities for re-sort animations
+ * FLIP animation for re-sorting tasks: First, Last, Invert, Play.
+ * - First: measure where each element is.
+ * - Last: let the DOM change, then measure again.
+ * - Invert: transform each element back to where it was.
+ * - Play: animate the transform away, so it slides into its new place.
  *
- * FLIP: First, Last, Invert, Play
- * - First: capture initial positions
- * - Last: let the DOM update to final positions
- * - Invert: apply transforms to make elements appear at their initial positions
- * - Play: animate from inverted state to natural state
+ * Two entry points share the maths:
+ * - `reorder` is for Svelte's `animate:` directive on keyed lists
+ *   (`{#each tasks as t (t.id)}<li animate:reorder={{ reduced }}>`);
+ * - `flip` wraps an imperative DOM change for elements Svelte does not reorder.
  */
 
-import { duration, easing, springEasing } from './tokens.ts';
+import type { AnimationConfig } from 'svelte/animate';
+import { RESORT_MS, easing, standardEase } from './tokens.ts';
 
 export interface Rect {
   x: number;
@@ -39,104 +43,71 @@ export function invert(first: Rect, last: Rect): Transform {
   };
 }
 
+function isIdentity(t: Transform): boolean {
+  return (
+    Math.abs(t.translate.x) < 0.5 &&
+    Math.abs(t.translate.y) < 0.5 &&
+    Math.abs(t.scale.x - 1) < 0.001 &&
+    Math.abs(t.scale.y - 1) < 0.001
+  );
+}
+
+function rectOf(node: Element): Rect {
+  const r = node.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
 /**
- * FLIP animation for a list of nodes.
- * Captures initial positions, runs the mutate callback (which updates the DOM),
- * then animates each node from its old position to its new position.
- *
- * @param nodes - Array of HTML elements to animate
- * @param mutate - Callback that updates the DOM (e.g., re-sorts the list)
- * @param options - Animation options
+ * Run `mutate` (a DOM change that moves `nodes`) and animate each moved node from
+ * its old position to its new one with M3 standard easing. Under reduced motion
+ * the change simply happens.
  */
 export function flip(
   nodes: HTMLElement[],
   mutate: () => void,
-  options?: {
-    durationMs?: number;
-    easing?: string;
-    useSpring?: boolean;
-  }
+  options: { durationMs?: number; easing?: string; reduced?: boolean } = {}
 ): void {
-  const durationMs = options?.durationMs ?? duration.medium2;
-  const easingValue = options?.useSpring
-    ? springEasing(options?.durationMs ?? 600)
-    : options?.easing ?? easing.emphasized;
-
-  // First: capture initial positions
-  const firstRects = new Map<HTMLElement, Rect>();
-  for (const node of nodes) {
-    const rect = node.getBoundingClientRect();
-    firstRects.set(node, {
-      x: rect.left,
-      y: rect.top,
-      width: rect.width,
-      height: rect.height,
-    });
+  if (options.reduced) {
+    mutate();
+    return;
   }
 
-  // Last: mutate the DOM
+  const first = new Map(nodes.map((node) => [node, rectOf(node)]));
   mutate();
 
-  // Invert and Play: for each node, calculate the inverse transform and animate
   for (const node of nodes) {
-    const first = firstRects.get(node);
-    if (!first) continue;
-
-    const last = node.getBoundingClientRect();
-    const lastRect: Rect = {
-      x: last.left,
-      y: last.top,
-      width: last.width,
-      height: last.height,
-    };
-
-    const transform = invert(first, lastRect);
-
-    // Skip animation if nothing changed
-    if (
-      transform.translate.x === 0 &&
-      transform.translate.y === 0 &&
-      transform.scale.x === 1 &&
-      transform.scale.y === 1
-    ) {
-      continue;
-    }
-
-    // Apply the inverted transform instantly
-    node.style.transform = `translate(${transform.translate.x}px, ${transform.translate.y}px) scale(${transform.scale.x}, ${transform.scale.y})`;
-
-    // Use requestAnimationFrame to let the transform apply before animating
-    requestAnimationFrame(() => {
-      node.style.transition = `transform ${durationMs}ms ${easingValue}`;
-      node.style.transform = '';
-
-      // Clean up after animation
-      const cleanup = () => {
-        node.style.transition = '';
-        node.removeEventListener('transitionend', cleanup);
-      };
-      node.addEventListener('transitionend', cleanup);
-    });
+    const before = first.get(node);
+    if (!before) continue;
+    const t = invert(before, rectOf(node));
+    if (isIdentity(t)) continue;
+    node.animate(
+      [
+        {
+          transformOrigin: '0 0',
+          transform: `translate(${t.translate.x}px, ${t.translate.y}px) scale(${t.scale.x}, ${t.scale.y})`,
+        },
+        { transformOrigin: '0 0', transform: 'none' },
+      ],
+      { duration: options.durationMs ?? RESORT_MS, easing: options.easing ?? easing.standard }
+    );
   }
 }
 
 /**
- * Svelte action for FLIP re-sort animation.
- * Usage: <li use:flipSort>
- *
- * This creates a Svelte action compatible with the `animate:` directive pattern.
+ * Svelte `animate:` function: when a keyed list re-sorts, slide each task from its
+ * old slot to the new one (translate only, so text never stretches).
  */
-export function flipSort(node: HTMLElement): {
-  update?: () => void;
-  destroy?: () => void;
-} {
-  // This is a simple wrapper that can be used with Svelte's animation system
-  // The actual FLIP logic is in the `flip` function above
+export function reorder(
+  _node: Element,
+  { from, to }: { from: DOMRect; to: DOMRect },
+  params: { reduced?: boolean; duration?: number } = {}
+): AnimationConfig {
+  const t = invert(from, to);
+  if (params.reduced || isIdentity({ ...t, scale: { x: 1, y: 1 } })) return { duration: 0 };
+  const { x, y } = t.translate;
   return {
-    destroy() {
-      // Clean up if needed
-      node.style.transform = '';
-      node.style.transition = '';
-    },
+    duration: params.duration ?? RESORT_MS,
+    easing: standardEase,
+    css: (_t, u) => `transform: translate(${u * x}px, ${u * y}px);`,
   };
 }

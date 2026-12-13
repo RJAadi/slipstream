@@ -1,64 +1,43 @@
+<!--
+  The fixed ETA column: a countdown over the clock time, filled by time state.
+-->
 <script lang="ts">
-  import type { Task, Level } from '@slipstream/shared';
-  import { formatCountdown, formatClock } from '@slipstream/shared';
+  import type { Level, Task } from '@slipstream/shared';
+  import { formatCountdown } from '@slipstream/shared';
+  import { whenShort, type ClockOpts } from './when.ts';
 
   interface Props {
     task: Task;
     now: number;
     level: Level;
-    timeZone: string;
-    hour12: boolean;
+    variant: 'active' | 'holding' | 'landed';
+    clock: ClockOpts;
   }
 
-  let { task, now, level, timeZone, hour12 }: Props = $props();
+  let { task, now, level, variant, clock }: Props = $props();
 
-  const isLanded = $derived(!!task.landedAt);
-  const isHolding = $derived(!!task.holdUntil && Date.parse(task.holdUntil) > now);
-
-  const main = $derived(() => {
-    if (isLanded) return 'Landed';
-
-    if (isHolding) {
-      const holdMs = Date.parse(task.holdUntil!) - now;
-      return formatCountdown(holdMs);
+  const times = $derived.by((): { main: string; sub: string } => {
+    if (variant === 'landed' && task.landedAt) {
+      return { main: 'Landed', sub: whenShort(Date.parse(task.landedAt), now, clock) };
     }
-
-    if (!task.eta) return '—';
-
-    const etaMs = Date.parse(task.eta) - now;
-    return formatCountdown(etaMs);
-  });
-
-  const sub = $derived(() => {
-    if (isLanded) {
-      return formatClock(Date.parse(task.landedAt!), { tz: timeZone, hour12 });
+    if (variant === 'holding' && task.holdUntil) {
+      const until = Date.parse(task.holdUntil);
+      return { main: formatCountdown(until - now), sub: `until ${whenShort(until, now, clock)}` };
     }
-
-    if (isHolding) {
-      return 'until ' + formatClock(Date.parse(task.holdUntil!), { tz: timeZone, hour12 });
-    }
-
-    if (!task.eta) return 'No ETA';
-
-    return formatClock(Date.parse(task.eta), { tz: timeZone, hour12 });
-  });
-
-  const attClass = $derived(() => {
-    if (level === 1) return 'approach';
-    if (level === 2) return 'advisory';
-    if (level === 3) return 'overdue';
-    return '';
+    if (!task.eta) return { main: '—', sub: 'No ETA' };
+    const eta = Date.parse(task.eta);
+    return { main: formatCountdown(eta - now), sub: whenShort(eta, now, clock) };
   });
 </script>
 
 <div
   class="tk-eta"
-  class:is-landed={isLanded}
-  class:is-holding={isHolding}
-  data-att={attClass() || null}
+  class:is-landed={variant === 'landed'}
+  class:is-holding={variant === 'holding'}
+  data-level={variant === 'active' && level > 0 ? level : null}
 >
-  <span class="eta-main">{main()}</span>
-  <span class="eta-sub">{sub()}</span>
+  <span class="eta-main">{times.main}</span>
+  <span class="eta-sub">{times.sub}</span>
 </div>
 
 <style>
@@ -69,11 +48,12 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border-radius: 14px;
-    padding: 4px;
-    text-align: center;
     min-width: 0;
-    transition: background-color var(--dur-medium2) var(--ease-standard),
+    padding: 4px;
+    border-radius: 14px;
+    text-align: center;
+    transition:
+      background-color var(--dur-medium2) var(--ease-standard),
       color var(--dur-medium2) var(--ease-standard);
   }
 
@@ -85,55 +65,46 @@
   }
 
   .eta-sub {
+    margin-top: 1px;
     font: 500 12px/16px var(--font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    margin-top: 1px;
     color: var(--sc-ink, var(--md-sys-color-on-surface-3));
   }
 
-  .tk-eta[data-att='approach'] {
+  /* Time states: due soon, alert, overdue */
+  .tk-eta[data-level='1'] {
     background: var(--due-bg);
     color: var(--due-fg);
   }
-
-  .tk-eta[data-att='approach'] .eta-sub {
-    color: var(--due-fg);
-  }
-
-  .tk-eta[data-att='advisory'] {
+  .tk-eta[data-level='2'] {
     background: var(--rem-bg);
     color: var(--rem-fg);
   }
-
-  .tk-eta[data-att='advisory'] .eta-sub {
-    color: var(--rem-fg);
-  }
-
-  .tk-eta[data-att='overdue'] {
+  .tk-eta[data-level='3'] {
     background: var(--over-bg);
     color: var(--over-fg);
   }
-
-  .tk-eta[data-att='overdue'] .eta-sub {
-    color: var(--over-fg);
+  .tk-eta[data-level] .eta-sub {
+    color: inherit;
+  }
+  .tk-eta[data-level='3'] .eta-sub {
     opacity: 0.9;
   }
 
-  .tk-eta.is-landed .eta-main {
-    font: 600 13px/18px var(--font-ui);
-    color: var(--ok-fg);
-    background: var(--ok-bg);
+  .is-landed .eta-main {
     padding: 0 8px;
     border-radius: var(--shape-full);
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    font: 600 13px/18px var(--font-ui);
   }
-
-  .tk-eta.is-landed .eta-sub {
-    color: var(--md-sys-color-on-surface-3);
+  .is-landed .eta-sub {
     margin-top: 3px;
+    color: var(--md-sys-color-on-surface-3);
   }
 
-  .tk-eta.is-holding .eta-main {
+  .is-holding .eta-main {
     color: var(--md-sys-color-on-surface-variant);
   }
 </style>

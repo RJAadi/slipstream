@@ -1,228 +1,203 @@
+<!--
+  A task on a board: a sector-tinted card with a sector disc, the title row,
+  face-field chips and the fixed ETA column. Attention (data-level) paints the
+  ETA fill and a ring; data-pulsing animates the ring on a pseudo-element.
+-->
 <script lang="ts">
-  import type { Task, Sector, FieldDef, Settings, Level } from '@slipstream/shared';
+  import type { FieldDef, Id, Level, Sector, Task } from '@slipstream/shared';
+  import { FLUENT_DOT_DARK, FLUENT_PRIMARY } from '../theme/fluent.ts';
   import Icon from '../ui/Icon.svelte';
   import EtaPill from './EtaPill.svelte';
+  import { faceChips } from './face.ts';
+  import { sectorLook } from './sector.ts';
+  import { whenShort, type ClockOpts } from './when.ts';
 
   interface Props {
     task: Task;
     sector: Sector | undefined;
-    faceFields: FieldDef[];
+    faceFields: Id[];
+    fields: ReadonlyMap<Id, FieldDef>;
     now: number;
     level: Level;
     pulsing: boolean;
-    settings: Settings;
+    variant?: 'active' | 'holding' | 'landed';
+    clock: ClockOpts;
   }
 
-  let { task, sector, faceFields, now, level, pulsing, settings }: Props = $props();
+  let { task, sector, faceFields, fields, now, level, pulsing, variant = 'active', clock }: Props = $props();
 
-  const sectorColor = $derived(sector?.color || 'teal');
-  const sectorIcon = $derived(sector?.icon || 'sell');
-  const sectorName = $derived(sector?.name || 'No sector');
+  const PRIORITY = ['Low', 'Normal', 'High', 'Urgent'] as const;
+  const ATTENTION = ['', 'due soon', 'alert', 'overdue'] as const;
 
-  const priorityLabel = $derived(() => {
-    const labels = ['Low', '', 'High', 'Urgent'];
-    return labels[task.priority];
+  const look = $derived(sectorLook(sector));
+  const chips = $derived(faceChips(task, faceFields, fields));
+  const fieldsId = $derived(`strip-${task.id}-fields`);
+
+  const label = $derived.by(() => {
+    const parts: string[] = [task.title, look.name, `${PRIORITY[task.priority]} priority`];
+    if (variant === 'landed' && task.landedAt) parts.push(`landed ${whenShort(Date.parse(task.landedAt), now, clock)}`);
+    else if (variant === 'holding' && task.holdUntil)
+      parts.push(`holding until ${whenShort(Date.parse(task.holdUntil), now, clock)}`);
+    else parts.push(task.eta ? `ETA ${whenShort(Date.parse(task.eta), now, clock)}` : 'no ETA');
+    if (level > 0) parts.push(ATTENTION[level]);
+    if (task.pinned) parts.push('pinned');
+    return parts.join(', ');
   });
 
-  const isLanded = $derived(!!task.landedAt);
-  const isHolding = $derived(!!task.holdUntil && Date.parse(task.holdUntil) > now);
-
-  const isFiring = $derived(() => {
-    // Check if any alarm is fired and not acknowledged
-    // This would need to be passed in from parent or computed from alarms
-    return level === 2;
-  });
-
-  const attClass = $derived(() => {
-    if (level === 1) return 'approach';
-    if (level === 2) return 'advisory';
-    if (level === 3) return 'overdue';
-    return '';
-  });
-
-  // Build field chips
-  const fieldChips = $derived(() => {
-    const chips: Array<{ key: string; html: string }> = [];
-
-    // State chip (In progress or Repeat)
-    if (!isLanded) {
-      if (task.status === 'in_progress') {
-        chips.push({
-          key: 'status',
-          html: `<span class="fc fc-state"><svg class="i i-16" fill="currentColor"><use href="#i-play_circle"/></svg>In progress</span>`,
-        });
-      } else if (task.repeat) {
-        const freq =
-          task.repeat.freq.charAt(0).toUpperCase() + task.repeat.freq.slice(1);
-        chips.push({
-          key: 'repeat',
-          html: `<span class="fc fc-state"><svg class="i i-16" fill="currentColor"><use href="#i-repeat"/></svg>${freq}ly</span>`,
-        });
-      }
+  /** Move focus between strips of the same board with the arrow keys. */
+  function onkeydown(e: KeyboardEvent) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const board = (e.currentTarget as HTMLElement).closest('.board');
+    if (!board) return;
+    const strips = Array.from(board.querySelectorAll<HTMLElement>('.t-hit'));
+    const i = strips.indexOf(e.currentTarget as HTMLElement);
+    const next =
+      e.key === 'Home' ? strips[0] : e.key === 'End' ? strips[strips.length - 1] : strips[i + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (next) {
+      e.preventDefault();
+      next.focus();
     }
-
-    // Face fields
-    for (const field of faceFields) {
-      if (field.key === 'builtin:checklist' && task.checklist && task.checklist.length > 0) {
-        const done = task.checklist.filter((item) => item.done).length;
-        const total = task.checklist.length;
-        chips.push({
-          key: 'checklist',
-          html: `<span class="fc"><svg class="i i-16" fill="currentColor"><use href="#i-checklist"/></svg>${done}/${total}</span>`,
-        });
-      } else if (
-        field.type === 'progress' &&
-        task.values[field.id] != null
-      ) {
-        const progress = Number(task.values[field.id]);
-        chips.push({
-          key: 'progress',
-          html: `<span class="fc fc-prog"><span class="bar"><b style="width:${progress}%"></b></span>${progress}%</span>`,
-        });
-      } else if (field.type === 'select' && task.values[field.id]) {
-        const optionId = String(task.values[field.id]);
-        const option = field.config.options?.find((o) => o.id === optionId);
-        if (option) {
-          chips.push({
-            key: field.id,
-            html: `<span class="fc fc-sel" data-dot="${option.color}"><span class="dot"></span>${option.label}</span>`,
-          });
-        }
-      } else if (field.key === 'builtin:repeat' && task.repeat) {
-        const freq =
-          task.repeat.freq.charAt(0).toUpperCase() + task.repeat.freq.slice(1);
-        chips.push({
-          key: 'repeat',
-          html: `<span class="fc fc-state"><svg class="i i-16" fill="currentColor"><use href="#i-repeat"/></svg>${freq}ly</span>`,
-        });
-      } else if (field.type === 'url' && task.link) {
-        const host = new URL(task.link).hostname;
-        chips.push({
-          key: 'link',
-          html: `<a class="fc fc-link" href="${task.link}" target="_blank" rel="noopener" aria-label="Open link ${host}"><svg class="i i-16" fill="currentColor"><use href="#i-link"/></svg></a>`,
-        });
-      }
-    }
-
-    return chips;
-  });
+  }
 </script>
 
-<li
+<div
   class="task sl"
-  class:is-landed={isLanded}
-  class:is-holding={isHolding}
+  class:is-landed={variant === 'landed'}
+  class:is-holding={variant === 'holding'}
+  class:no-fields={chips.length === 0}
   data-id={task.id}
-  data-sc={sectorColor}
-  data-urg={task.priority}
-  data-att={pulsing ? attClass() : null}
-  data-pinned={task.pinned || null}
-  tabindex="0"
-  aria-label="{task.title}, {sectorName}, {priorityLabel() || 'Normal'} priority{task.pinned
-    ? ', pinned'
-    : ''}"
+  data-sc={look.colorSet}
+  data-level={level > 0 ? level : null}
+  data-pulsing={level > 0 && pulsing ? '' : null}
 >
-  <span class="t-av">
-    <Icon name={sectorIcon} size={20} />
-  </span>
+  <button type="button" class="t-hit" aria-label={label} aria-describedby={chips.length ? fieldsId : null} {onkeydown}
+  ></button>
+
+  <span class="t-av" aria-hidden="true"><Icon name={look.icon} size={20} /></span>
 
   <div class="t-main">
     <span class="t-title">{task.title}</span>
-    {#if task.pinned}
-      <Icon name="keep-fill" size={16} />
-    {/if}
-    {#if isFiring()}
-      <svg
-        class="bell i-16"
-        fill="currentColor"
-        style="color: var(--rem-icon)"
-        aria-hidden="true"
-      >
-        <use href="#i-notifications_active-fill"></use>
-      </svg>
-    {/if}
+    {#if task.pinned}<span class="t-pin" aria-hidden="true"><Icon name="keep-fill" size={16} /></span>{/if}
+    {#if level === 2}<span class="bell" aria-hidden="true"><Icon name="notifications_active-fill" size={16} /></span>{/if}
   </div>
 
-  {#if priorityLabel()}
-    <span class="t-pri" data-k="urg" data-p={task.priority}>
-      {#if task.priority === 0}
-        Low
-      {:else if task.priority === 2}
-        <Icon name="keyboard_double_arrow_up" size={14} />
-        High
-      {:else if task.priority === 3}
-        <Icon name="priority_high" size={14} />
-        Urgent
-      {/if}
+  {#if task.priority !== 1}
+    <span class="t-pri" data-p={task.priority} aria-hidden="true">
+      {#if task.priority === 2}<Icon name="keyboard_double_arrow_up" size={14} />{/if}
+      {#if task.priority === 3}<Icon name="priority_high" size={14} />{/if}
+      {PRIORITY[task.priority]}
     </span>
   {/if}
 
-  <div class="t-fields">
-    {#each fieldChips() as chip (chip.key)}
-      {@html chip.html}
-    {/each}
-  </div>
+  {#if chips.length}
+    <div class="t-fields" id={fieldsId}>
+      {#each chips as chip (chip.key)}
+        {#if chip.kind === 'state' || chip.kind === 'repeat'}
+          <span class="fc fc-state"><Icon name={chip.icon} size={16} />{chip.label}</span>
+        {:else if chip.kind === 'checklist'}
+          <span class="fc"><Icon name="checklist" size={16} />{chip.label}</span>
+        {:else if chip.kind === 'progress'}
+          <span class="fc fc-prog"><span class="bar"><b style:width="{chip.value}%"></b></span>{chip.label}</span>
+        {:else if chip.kind === 'select'}
+          <span
+            class="fc fc-sel"
+            style:--dot-l={FLUENT_PRIMARY[chip.color]}
+            style:--dot-d={FLUENT_DOT_DARK[chip.color] ?? FLUENT_PRIMARY[chip.color]}>{chip.label}</span
+          >
+        {:else if chip.kind === 'link'}
+          <a
+            class="fc fc-link"
+            href={chip.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open link {chip.host}"
+            title="Opens {chip.host}"><Icon name="link" size={16} /></a
+          >
+        {/if}
+      {/each}
+    </div>
+  {/if}
 
-  <EtaPill
-    {task}
-    {now}
-    {level}
-    timeZone={settings.display.timeZone ||
-      Intl.DateTimeFormat().resolvedOptions().timeZone}
-    hour12={settings.display.clock.hour12}
-  />
+  <EtaPill {task} {now} {level} {variant} {clock} />
 
   <i class="flag" aria-hidden="true"></i>
-</li>
+</div>
 
 <style>
   .task {
     position: relative;
-    flex: none;
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) auto 78px;
+    /* The time column widens only for long labels, such as a hold until another day */
+    grid-template-columns: var(--task-disc, 36px) minmax(0, 1fr) auto minmax(78px, max-content);
     grid-template-areas:
       'av main pri eta'
       'av fields fields eta';
     column-gap: 12px;
-    row-gap: 6px;
+    row-gap: var(--task-row-gap, 6px);
     align-items: center;
-    padding: 12px;
-    min-height: 78px;
+    min-height: var(--task-min-h, 78px);
+    padding: var(--task-pad, 12px);
     border-radius: var(--shape-lg);
     background-color: var(--sc-c, var(--md-sys-color-surface-container));
     color: var(--md-sys-color-on-surface);
-    cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     touch-action: pan-y;
-    outline-offset: 3px;
     --sl-c: var(--md-sys-color-on-surface);
-    overflow: visible;
-    transition: transform var(--dur-medium2) var(--ease-emphasized),
+    transition:
       box-shadow var(--dur-short4) var(--ease-standard),
-      opacity var(--dur-medium2) linear,
       background-color var(--dur-medium2) linear;
+  }
+
+  /* The state layer clips by default; the attention ring sits outside the card */
+  .task.sl {
+    overflow: visible;
+  }
+
+  .task.no-fields {
+    grid-template-areas: 'av main pri eta';
+  }
+
+  .task:has(.t-hit:focus-visible) {
+    --sl: 10%;
+  }
+
+  /* One focus target and hit area for the whole strip */
+  .t-hit {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .t-hit:focus-visible {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: 3px;
+  }
+
+  /* Leading sector disc */
+  .t-av {
+    grid-area: av;
+    display: grid;
+    place-items: center;
+    width: var(--task-disc, 36px);
+    height: var(--task-disc, 36px);
+    border-radius: 50%;
+    background: var(--sc);
+    color: var(--sc-on);
+    transition: transform var(--dur-medium2) var(--ease-emphasized);
   }
 
   .task:hover .t-av {
     transform: scale(1.06);
   }
 
-  .t-av {
-    grid-area: av;
-    align-self: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: var(--sc);
-    color: var(--sc-on);
-    transition: transform var(--dur-medium2) var(--ease-emphasized);
-  }
-
+  /* Title row */
   .t-main {
     grid-area: main;
     display: flex;
@@ -233,47 +208,29 @@
   }
 
   .t-title {
-    font: 500 15px/20px var(--font-ui);
-    white-space: nowrap;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    min-width: 0;
+    white-space: nowrap;
+    font: 500 15px/20px var(--font-ui);
+  }
+
+  .t-pin {
+    display: contents;
+    color: var(--md-sys-color-primary);
   }
 
   .bell {
-    width: 16px;
-    height: 16px;
     flex: none;
+    color: var(--rem-icon);
     transform-origin: 50% 12%;
   }
 
-  .task[data-att='advisory'] .bell {
+  .task[data-pulsing] .bell {
     animation: bell 2.2s var(--ease-standard) infinite;
   }
 
-  @keyframes bell {
-    0%,
-    55%,
-    100% {
-      transform: rotate(0);
-    }
-    60% {
-      transform: rotate(16deg);
-    }
-    66% {
-      transform: rotate(-14deg);
-    }
-    72% {
-      transform: rotate(9deg);
-    }
-    78% {
-      transform: rotate(-5deg);
-    }
-    84% {
-      transform: rotate(0);
-    }
-  }
-
+  /* Priority: Low quiet, Normal nothing, High tonal pill, Urgent filled pill */
   .t-pri {
     grid-area: pri;
     justify-self: end;
@@ -303,23 +260,24 @@
     color: var(--md-sys-color-on-primary);
   }
 
+  /* Face fields as soft chips */
   .t-fields {
     grid-area: fields;
     display: flex;
     align-items: center;
     gap: 5px;
     min-width: 0;
-    overflow: hidden;
     height: 26px;
+    overflow: hidden;
   }
 
-  :global(.fc) {
+  .fc {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 4px;
     height: 26px;
     padding: 0 8px 0 6px;
-    flex: none;
     border-radius: var(--shape-sm);
     background: var(--sc-cc, var(--md-sys-color-surface-lowest));
     color: var(--sc-ink, var(--md-sys-color-on-surface-variant));
@@ -329,61 +287,74 @@
     text-decoration: none;
   }
 
-  :global(.fc-sel) {
-    gap: 6px;
+  .fc-sel {
+    --dot: var(--dot-l);
   }
 
-  :global(.fc-sel .dot) {
+  :global(:root[data-mode='dark']) .fc-sel {
+    --dot: var(--dot-d);
+  }
+
+  .fc-sel::before {
+    content: '';
+    flex: none;
     width: 8px;
     height: 8px;
-    border-radius: 50%;
-    flex: none;
-    background: var(--dot, #69797e);
     margin: 0 1px 0 2px;
+    border-radius: 50%;
+    background: var(--dot);
   }
 
-  :global(.fc-link) {
+  /* The link opens on its own, above the strip's hit area */
+  .fc-link {
+    position: relative;
+    z-index: 1;
+    justify-content: center;
     width: 26px;
     padding: 0;
-    justify-content: center;
     border-radius: 50%;
   }
 
-  :global(.fc-link:hover) {
+  .fc-link:hover {
     background: var(--sc);
     color: var(--sc-on);
   }
 
-  :global(.fc-prog) {
+  .fc-prog {
     gap: 6px;
     padding-left: 8px;
   }
 
-  :global(.fc-prog .bar) {
+  .fc-prog .bar {
     width: 22px;
     height: 4px;
-    border-radius: 2px;
-    background: color-mix(
-      in srgb,
-      var(--sc-ink) 22%,
-      transparent
-    );
     overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--sc-ink) 22%, transparent);
   }
 
-  :global(.fc-prog .bar b) {
+  .fc-prog .bar b {
     display: block;
     height: 100%;
     border-radius: 2px;
     background: var(--sc);
   }
 
-  :global(.fc-state) {
-    color: var(--sc-ink);
+  /* Narrow boards drop the trailing chips first */
+  @container bd (max-width: 400px) {
+    .t-fields > .fc:nth-child(n + 3) {
+      display: none;
+    }
   }
 
-  /* Landed / holding */
-  .task.is-landed {
+  @container bd (max-width: 340px) {
+    .t-fields > .fc:nth-child(n + 2) {
+      display: none;
+    }
+  }
+
+  /* Landed and holding: neutral containers at full opacity so text keeps AA */
+  :global(:root[data-mode]) .task.is-landed {
     --sc-c: var(--md-sys-color-surface-container);
     --sc-ink: var(--md-sys-color-on-surface-variant);
   }
@@ -397,7 +368,7 @@
     opacity: 0.7;
   }
 
-  .task.is-holding {
+  :global(:root[data-mode]) .task.is-holding {
     --sc-c: var(--md-sys-color-surface-container);
   }
 
@@ -405,37 +376,87 @@
     filter: saturate(0.45);
   }
 
-  /* Attention pulses */
+  /* Attention: rings on a pseudo-element; pulses animate opacity/transform only */
   .task::after {
     content: '';
     position: absolute;
     inset: -4px;
-    border-radius: 20px;
     border: 2px solid transparent;
-    pointer-events: none;
+    border-radius: 20px;
     opacity: 0;
+    pointer-events: none;
   }
 
-  .task[data-att='approach']::after {
+  .task[data-level='1']::after,
+  .task[data-level='2']::after {
     border-color: var(--due-ring);
-    animation: pulse-soft 2.6s var(--ease-standard) infinite;
+    opacity: 1;
   }
 
-  .task[data-att='advisory']::after {
-    border-color: var(--due-ring);
+  .task[data-level='2']::after {
     border-width: 2.5px;
-    animation: pulse-fast 1s ease-in-out infinite;
   }
 
-  .task[data-att='overdue'] {
+  .task[data-level='3'] {
     box-shadow: inset 0 0 0 2px var(--over-ring);
   }
 
-  .task[data-att='overdue']::after {
+  .task[data-level='3']::after {
     inset: -5px;
-    border-radius: 21px;
     border: 3px solid var(--over-ring);
+    border-radius: 21px;
+    opacity: 1;
+  }
+
+  .task[data-pulsing][data-level='1']::after {
+    animation: pulse-soft 2.6s var(--ease-standard) infinite;
+  }
+
+  .task[data-pulsing][data-level='2']::after {
+    animation: pulse-fast 1s ease-in-out infinite;
+  }
+
+  .task[data-pulsing][data-level='3']::after {
     animation: pulse-strong 2.8s cubic-bezier(0.3, 0, 0.2, 1) infinite;
+  }
+
+  /* Static marker: a corner dot with a solid ring, once acknowledged or under reduced motion */
+  .flag {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    display: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--board-bg);
+    pointer-events: none;
+  }
+
+  .task[data-level='1'] > .flag,
+  .task[data-level='2'] > .flag {
+    background: var(--due-ring);
+  }
+
+  .task[data-level='3'] > .flag {
+    background: var(--over-ring);
+  }
+
+  .task[data-level]:not([data-pulsing]) > .flag {
+    display: block;
+  }
+
+  :global(.boards[data-motion='reduced']) .task[data-level]::after,
+  :global(.boards[data-motion='reduced']) .task[data-level] .bell {
+    animation: none;
+  }
+
+  :global(.boards[data-motion='reduced']) .task[data-level] > .flag {
+    display: block;
+  }
+
+  :global(.boards[data-motion='reduced']) .t-av {
+    transition-duration: 1ms;
   }
 
   @keyframes pulse-soft {
@@ -465,69 +486,33 @@
       opacity: 1;
       transform: scale(1, 1);
     }
-    65% {
-      opacity: 0;
-      transform: scale(1.03, 1.2);
-    }
+    65%,
     100% {
       opacity: 0;
       transform: scale(1.03, 1.2);
     }
   }
 
-  /* Static marker for reduced motion */
-  .flag {
-    position: absolute;
-    top: -3px;
-    right: -3px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    display: none;
-    box-shadow: 0 0 0 2px var(--md-sys-color-surface);
-    pointer-events: none;
-  }
-
-  .task[data-att='approach'] > .flag,
-  .task[data-att='advisory'] > .flag {
-    background: var(--due-ring);
-  }
-
-  .task[data-att='overdue'] > .flag {
-    background: var(--over-ring);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .task::after,
-    .bell {
-      animation: none !important;
+  @keyframes bell {
+    0%,
+    55%,
+    100% {
+      transform: rotate(0);
     }
-
-    .task[data-att]::after {
-      opacity: 1;
-      transform: none;
+    60% {
+      transform: rotate(16deg);
     }
-
-    .task[data-att] > .flag {
-      display: block;
+    66% {
+      transform: rotate(-14deg);
     }
-
-    .task,
-    .t-av {
-      transition-duration: 1ms !important;
+    72% {
+      transform: rotate(9deg);
     }
-  }
-
-  /* Container queries for narrow boards */
-  @container bd (max-width: 400px) {
-    .task .t-fields > :global(.fc:nth-child(n + 3)) {
-      display: none;
+    78% {
+      transform: rotate(-5deg);
     }
-  }
-
-  @container bd (max-width: 340px) {
-    .task .t-fields > :global(.fc:nth-child(n + 2)) {
-      display: none;
+    84% {
+      transform: rotate(0);
     }
   }
 </style>

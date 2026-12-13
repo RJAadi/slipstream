@@ -1,77 +1,61 @@
+<!--
+  Held tasks, tucked into an expandable header: "Holding (n) · until HH:MM".
+-->
 <script lang="ts">
-  import type { Task, Sector, FieldDef, Settings, Level } from '@slipstream/shared';
-  import { formatClock } from '@slipstream/shared';
+  import type { Task } from '@slipstream/shared';
+  import { reorder } from '../motion/flip.ts';
   import Icon from '../ui/Icon.svelte';
   import TaskStrip from './TaskStrip.svelte';
+  import type { StripContext } from './context.ts';
+  import { whenShort } from './when.ts';
 
   interface Props {
+    /** Held tasks, soonest return first. */
     tasks: Task[];
-    sectors: Sector[];
-    faceFields: FieldDef[];
-    now: number;
-    settings: Settings;
-    getLevelAndPulsing: (task: Task) => { level: Level; pulsing: boolean };
+    boardId: string;
+    ctx: StripContext;
   }
 
-  let {
-    tasks,
-    sectors,
-    faceFields,
-    now,
-    settings,
-    getLevelAndPulsing,
-  }: Props = $props();
+  let { tasks, boardId, ctx }: Props = $props();
 
-  let expanded = $state(false);
-
-  const nextHoldTime = $derived(() => {
-    if (tasks.length === 0) return '';
-    const first = tasks[0];
-    if (!first.holdUntil) return '';
-    return formatClock(Date.parse(first.holdUntil), {
-      tz: settings.display.timeZone ||
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      hour12: settings.display.clock.hour12,
-    });
-  });
-
-  function toggle() {
-    expanded = !expanded;
-  }
+  let open = $state(false);
+  const listId = $derived(`holding-${boardId}`);
+  const nextBack = $derived(tasks[0]?.holdUntil ? whenShort(Date.parse(tasks[0].holdUntil), ctx.now, ctx.clock) : '');
 </script>
 
-{#if tasks.length > 0}
-  <div class="holding" data-open={expanded || null}>
+{#if tasks.length}
+  <div class="holding">
     <button
-      class="holding-btn sl"
-      onclick={toggle}
-      aria-expanded={expanded}
       type="button"
+      class="holding-btn sl"
+      aria-expanded={open}
+      aria-controls={listId}
+      onclick={() => (open = !open)}
     >
       <Icon name="pause_circle" size={20} />
       <span class="h-t">Holding</span>
       <span class="h-n">{tasks.length}</span>
-      <span class="h-next">until <b>{nextHoldTime()}</b></span>
-      <Icon name="keyboard_arrow_down" size={20} />
+      <span class="h-next">until <b>{nextBack}</b></span>
+      <span class="chev" class:open><Icon name="keyboard_arrow_down" size={20} /></span>
     </button>
 
-    {#if expanded}
-      <ol class="holding-list" role="list">
-        {#each tasks as task (task.id)}
-          {@const sector = sectors.find((s) => s.id === task.sectorId)}
-          {@const { level, pulsing } = getLevelAndPulsing(task)}
+    <ol class="holding-list" id={listId} role="list" aria-label="Holding" hidden={!open}>
+      {#each tasks as task (task.id)}
+        <li animate:reorder={{ reduced: ctx.reduced }}>
           <TaskStrip
             {task}
-            {sector}
-            {faceFields}
-            {now}
-            {level}
-            {pulsing}
-            {settings}
+            sector={task.sectorId ? ctx.sectorsById.get(task.sectorId) : undefined}
+            faceFields={ctx.faceFields}
+            fields={ctx.fieldsById}
+            now={ctx.now}
+            level={0}
+            pulsing={false}
+            variant="holding"
+            clock={ctx.clock}
           />
-        {/each}
-      </ol>
-    {/if}
+        </li>
+      {/each}
+    </ol>
   </div>
 {/if}
 
@@ -82,14 +66,14 @@
   }
 
   .holding-btn {
-    width: 100%;
-    height: 44px;
     display: flex;
     align-items: center;
     gap: 10px;
+    width: 100%;
+    height: 44px;
     padding: 0 10px 0 14px;
-    border-radius: var(--shape-lg);
     border: 0;
+    border-radius: var(--shape-lg);
     background-color: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface-variant);
     text-align: left;
@@ -101,23 +85,23 @@
   }
 
   .h-n {
+    display: grid;
+    place-items: center;
     min-width: 22px;
     height: 22px;
     padding: 0 6px;
     border-radius: var(--shape-full);
-    display: grid;
-    place-items: center;
+    background: var(--board-bg);
+    color: var(--md-sys-color-on-surface-variant);
     font: 600 12px/16px var(--font-ui);
     font-variant-numeric: tabular-nums;
-    background: var(--md-sys-color-surface);
-    color: var(--md-sys-color-on-surface-variant);
   }
 
   .h-next {
     margin-left: auto;
     font: 400 13px/18px var(--font-ui);
-    color: var(--md-sys-color-on-surface-3);
     font-variant-numeric: tabular-nums;
+    color: var(--md-sys-color-on-surface-3);
   }
 
   .h-next b {
@@ -125,21 +109,26 @@
     color: var(--md-sys-color-on-surface-variant);
   }
 
-  .holding-btn :global(.i:last-child) {
+  .chev {
+    display: grid;
     color: var(--md-sys-color-on-surface-3);
     transition: transform var(--dur-short4) var(--ease-standard);
   }
 
-  .holding[data-open] .holding-btn :global(.i:last-child) {
+  .chev.open {
     transform: rotate(180deg);
   }
 
   .holding-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--list-gap, 8px);
     margin: 8px 0 0;
     padding: 0;
     list-style: none;
+  }
+
+  .holding-list[hidden] {
+    display: none;
   }
 </style>

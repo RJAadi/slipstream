@@ -31,14 +31,24 @@
       (event) => {
         appState.apply(event);
       },
-      async () => {
+      () => {
         // Re-bootstrap on reconnect
-        const bootstrap = await api.bootstrap.get();
-        Object.assign(appState, new AppState(bootstrap));
+        void rebootstrap(appState);
       }
     );
 
     ctx = { appState, timeStore, disconnectSSE };
+  });
+
+  async function rebootstrap(appState: AppState) {
+    const bootstrap = await api.bootstrap.get();
+    appState.reload(bootstrap);
+    applyTheme(appState.settings.theme, appState.settings.display);
+  }
+
+  // A `reset` event (demo loaded, backup restored) asks for a fresh bootstrap
+  $effect(() => {
+    if (ctx?.appState.needsBootstrap) void rebootstrap(ctx.appState);
   });
 
   onDestroy(() => {

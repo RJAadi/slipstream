@@ -1,0 +1,131 @@
+/**
+ * The chips a strip shows under its title: a state chip, then the board's face fields.
+ */
+
+import type { FieldDef, FluentColorKey, Id, RepeatRule, Task } from '@slipstream/shared';
+
+/**
+ * Face-field id for the task's own Link. Link is a core task field rather than a
+ * library field, so it has no FieldDef; boards list it in `faceFields` by this id.
+ */
+export const LINK_FACE_ID = 'builtin:link';
+
+const REPEAT_FIELD_ID = 'builtin:repeat';
+
+/** The spec caps a board's face fields at three. */
+export const MAX_FACE_FIELDS = 3;
+
+export type FaceChip =
+  | { key: string; kind: 'state'; label: 'In progress'; icon: 'play_circle' }
+  | { key: string; kind: 'repeat'; label: string; icon: 'repeat' }
+  | { key: string; kind: 'checklist'; label: string; done: number; total: number }
+  | { key: string; kind: 'progress'; label: string; value: number }
+  | { key: string; kind: 'select'; label: string; color: FluentColorKey }
+  | { key: string; kind: 'link'; label: 'Link'; href: string; host: string };
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const UNIT = { day: 'day', week: 'week', month: 'month' } as const;
+const SIMPLE = { day: 'Daily', week: 'Weekly', month: 'Monthly' } as const;
+
+/** A repeat rule in plain words: "Weekly", "Every 3 days", "Weekdays", "Mon, Thu". */
+export function repeatLabel(rule: RepeatRule): string {
+  const days = rule.freq === 'week' && rule.weekdays?.length ? [...new Set(rule.weekdays)].sort() : null;
+  if (days && rule.interval === 1) {
+    if (days.join() === '1,2,3,4,5') return 'Weekdays';
+    // Monday-first, the way people read a week
+    return [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAYS[d]).join(', ');
+  }
+  if (rule.interval === 1) return SIMPLE[rule.freq];
+  return `Every ${rule.interval} ${UNIT[rule.freq]}s`;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+const BUILTIN_PREFIX = 'builtin:';
+
+/**
+ * The field a face id names. Built-ins have fixed `builtin:<key>` ids in the shared
+ * contract, but a library may store them under generated ids, so a `builtin:` id
+ * also matches the built-in with that key.
+ */
+function resolveField(id: Id, fields: ReadonlyMap<Id, FieldDef>): FieldDef | undefined {
+  const direct = fields.get(id);
+  if (direct || !id.startsWith(BUILTIN_PREFIX)) return direct;
+  const key = id.slice(BUILTIN_PREFIX.length);
+  for (const field of fields.values()) if (field.builtin && field.key === key) return field;
+  return undefined;
+}
+
+/** Built-in Progress keeps its value under the contract key; other fields under their id. */
+function valueOf(task: Task, field: FieldDef): unknown {
+  if (field.builtin && field.type === 'progress') return task.values['builtin:progress'] ?? task.values[field.id];
+  return task.values[field.id];
+}
+
+function chipFor(task: Task, id: Id, fields: ReadonlyMap<Id, FieldDef>): FaceChip[] {
+  if (id === LINK_FACE_ID) {
+    return task.link ? [{ key: id, kind: 'link', label: 'Link', href: task.link, host: hostOf(task.link) }] : [];
+  }
+
+  const field = resolveField(id, fields);
+  if (!field || !field.enabled) return [];
+
+  switch (field.type) {
+    case 'checklist': {
+      const total = task.checklist.length;
+      if (!total) return [];
+      const done = task.checklist.filter((item) => item.done).length;
+      return [{ key: id, kind: 'checklist', label: `${done}/${total}`, done, total }];
+    }
+    case 'progress': {
+      const raw = valueOf(task, field);
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return [];
+      const value = Math.round(Math.min(100, Math.max(0, raw)));
+      return [{ key: id, kind: 'progress', label: `${value}%`, value }];
+    }
+    case 'repeat':
+      return task.repeat ? [{ key: id, kind: 'repeat', label: repeatLabel(task.repeat), icon: 'repeat' }] : [];
+    case 'select':
+    case 'multiselect': {
+      const raw = valueOf(task, field);
+      const chosen = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+      const options = field.config.options ?? [];
+      return chosen.flatMap((value) => {
+        const option = options.find((o) => o.id === value);
+        return option ? [{ key: `${id}:${option.id}`, kind: 'select' as const, label: option.label, color: option.color }] : [];
+      });
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * Chips for a strip, in order: the state chip (In progress; otherwise the repeat rule
+ * when the board doesn't place Repeat itself), then up to three face fields. Fields
+ * the task has no value for, unknown ids and disabled fields produce nothing.
+ */
+export function faceChips(task: Task, faceFields: readonly Id[], fields: ReadonlyMap<Id, FieldDef>): FaceChip[] {
+  const face = [...new Set(faceFields)].slice(0, MAX_FACE_FIELDS);
+  const chips: FaceChip[] = [];
+  const landed = !!task.landedAt || task.status === 'landed';
+  const repeatField = resolveField(REPEAT_FIELD_ID, fields);
+  const placesRepeat = !!repeatField && face.some((id) => resolveField(id, fields) === repeatField);
+
+  if (!landed) {
+    if (task.status === 'in_progress') {
+      chips.push({ key: 'state', kind: 'state', label: 'In progress', icon: 'play_circle' });
+    } else if (task.repeat && !placesRepeat && repeatField?.enabled !== false) {
+      chips.push({ key: 'state', kind: 'repeat', label: repeatLabel(task.repeat), icon: 'repeat' });
+    }
+  }
+
+  for (const id of face) chips.push(...chipFor(task, id, fields));
+  return chips;
+}

@@ -1,3 +1,5 @@
+import type { FluentColorKey } from '@slipstream/shared';
+
 /**
  * Fluent 2 color tokens
  * Brand ramps, neutral greys, shared colors, and status colors
@@ -240,7 +242,7 @@ export const SHARED_COLORS = {
     tint10: '#218c21',
     tint20: '#359b35',
     tint30: '#4fa94d',
-    tint40: '#6bb86c',
+    tint40: '#9fd89f',
     tint50: '#c9eac9',
     tint60: '#f1faf1',
     shade10: '#0e6c0e',
@@ -323,7 +325,7 @@ export const STATUS_COLORS = {
     tint10: '#218c21',
     tint20: '#359b35',
     tint30: '#4fa94d',
-    tint40: '#6bb86c',
+    tint40: '#9fd89f',
     tint50: '#c9eac9',
     tint60: '#f1faf1',
     shade10: '#0e6c0e',
@@ -331,4 +333,65 @@ export const STATUS_COLORS = {
     shade30: '#094509',
     shade40: '#052505',
   },
+};
+
+/**
+ * Primary of every Fluent 2 shared colour (the full FLUENT_COLOR_KEYS palette),
+ * used where a colour is a small mark, such as a select option's dot.
+ */
+export const FLUENT_PRIMARY: Record<FluentColorKey, string> = {
+  darkRed: '#750b1c',
+  burgundy: '#a4262c',
+  cranberry: '#c50f1f',
+  red: '#d13438',
+  darkOrange: '#da3b01',
+  bronze: '#a74109',
+  pumpkin: '#ca5010',
+  orange: '#f7630c',
+  peach: '#ff8c00',
+  marigold: '#eaa300',
+  yellow: '#fde300',
+  gold: '#c19c00',
+  brass: '#986f0b',
+  brown: '#8e562e',
+  darkBrown: '#4d291c',
+  lime: '#73aa24',
+  forest: '#498205',
+  seafoam: '#00cc6a',
+  lightGreen: '#13a10e',
+  green: '#107c10',
+  darkGreen: '#0b6a0b',
+  lightTeal: '#00b7c3',
+  teal: '#038387',
+  darkTeal: '#006666',
+  cyan: '#0099bc',
+  steel: '#005b70',
+  lightBlue: '#3a96dd',
+  blue: '#0078d4',
+  royalBlue: '#004e8c',
+  darkBlue: '#003966',
+  cornflower: '#4f6bed',
+  navy: '#0027b4',
+  lavender: '#7160e8',
+  purple: '#5c2e91',
+  darkPurple: '#401b6c',
+  orchid: '#8764b8',
+  grape: '#881798',
+  berry: '#c239b3',
+  lilac: '#b146c2',
+  pink: '#e43ba6',
+  hotPink: '#e3008c',
+  magenta: '#bf0077',
+  plum: '#77004d',
+  beige: '#7a7574',
+  mink: '#5d5a58',
+  silver: '#859599',
+  platinum: '#69797e',
+  anchor: '#394146',
+  charcoal: '#393939',
+};
+
+/** Dark-mode dots that need a lighter step to read on dark chips (platinum.tint20). */
+export const FLUENT_DOT_DARK: Partial<Record<FluentColorKey, string>> = {
+  platinum: '#89989d',
 };
