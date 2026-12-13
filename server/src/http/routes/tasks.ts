@@ -129,7 +129,9 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   app.post<{ Params: { id: string } }>('/api/tasks/:id/alarms', async (request) => {
     const { id } = request.params;
     const body = request.body as any;
-    const task = tasksRepo.get(db, id);
+
+    // Validate task exists
+    tasksRepo.get(db, id);
 
     const now = new Date(clock.now()).toISOString();
     const alarmsRepo = await import('../../repo/alarms.ts');

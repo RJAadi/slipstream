@@ -8,6 +8,8 @@ import type { DatabaseSync } from '../db/db.ts';
 import type { Task, Alarm, Id, Board } from '../../../shared/src/types.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import type { EventBus } from '../events.ts';
+import { tx } from '../db/db.ts';
+import { NotFoundError } from '../repo/rows.ts';
 import * as tasksRepo from '../repo/tasks.ts';
 import * as alarmsRepo from '../repo/alarms.ts';
 import * as notificationsRepo from '../repo/notifications.ts';
@@ -105,6 +107,39 @@ interface TaskPatch {
 export function createTaskService(deps: TaskServiceDeps) {
   const { db, bus, clock, scheduler } = deps;
 
+  /**
+   * Resolve and validate a board ID.
+   * If explicitBoardId is provided, it must exist (throws NotFoundError).
+   * Otherwise falls back to defaultBoardId (if valid) or first main board.
+   */
+  function resolveBoardId(explicitBoardId?: string): string {
+    if (explicitBoardId) {
+      // Explicit board must exist
+      boardsRepo.get(db, explicitBoardId);
+      return explicitBoardId;
+    }
+
+    // Try default board
+    const settings = settingsRepo.get(db);
+    const defaultBoardId = settings.behaviour.defaultBoardId;
+    if (defaultBoardId) {
+      try {
+        boardsRepo.get(db, defaultBoardId);
+        return defaultBoardId;
+      } catch {
+        // Default board doesn't exist, fall through
+      }
+    }
+
+    // Fall back to first main board
+    const boards = boardsRepo.list(db);
+    const mainBoard = boards.find((b) => b.placement === 'main');
+    if (!mainBoard) {
+      throw new Error('No main board available');
+    }
+    return mainBoard.id;
+  }
+
   function emitUpsert(task: Task): void {
     bus.emit({ type: 'upsert', entity: 'task', data: task });
     scheduler?.poke();
@@ -127,15 +162,9 @@ export function createTaskService(deps: TaskServiceDeps) {
 
   function create(input: TaskCreateInput): Task {
     const now = new Date(clock.now()).toISOString();
-    const settings = settingsRepo.get(db);
 
-    // Determine board
-    let boardId = input.boardId ?? settings.behaviour.defaultBoardId;
-    if (!boardId) {
-      const boards = boardsRepo.list(db);
-      const mainBoard = boards.find((b) => b.placement === 'main');
-      boardId = mainBoard!.id;
-    }
+    // Validate and resolve board
+    const boardId = resolveBoardId(input.boardId);
 
     // Determine manualRank: after the board's last task
     let manualRank = input.manualRank;
@@ -158,28 +187,38 @@ export function createTaskService(deps: TaskServiceDeps) {
       manualRank,
     };
 
-    const task = tasksRepo.insert(db, draft, now);
+    let task: Task;
+    const alarms: Alarm[] = [];
 
-    // Create alarms if provided
-    if (input.alarms && input.alarms.length > 0) {
-      for (const alarmDraft of input.alarms) {
-        const alarm = alarmsRepo.insert(
-          db,
-          {
-            taskId: task.id,
-            kind: alarmDraft.kind,
-            offsetMs: alarmDraft.offsetMs ?? null,
-            at: alarmDraft.at ?? null,
-            repeatEveryMs: alarmDraft.repeatEveryMs ?? null,
-          },
-          now
-        );
-        emitAlarmUpsert(alarm);
+    tx(db, () => {
+      task = tasksRepo.insert(db, draft, now);
+
+      // Create alarms if provided
+      if (input.alarms && input.alarms.length > 0) {
+        for (const alarmDraft of input.alarms) {
+          const alarm = alarmsRepo.insert(
+            db,
+            {
+              taskId: task.id,
+              kind: alarmDraft.kind,
+              offsetMs: alarmDraft.offsetMs ?? null,
+              at: alarmDraft.at ?? null,
+              repeatEveryMs: alarmDraft.repeatEveryMs ?? null,
+            },
+            now
+          );
+          alarms.push(alarm);
+        }
       }
+    });
+
+    // Emit after successful transaction
+    emitUpsert(task!);
+    for (const alarm of alarms) {
+      emitAlarmUpsert(alarm);
     }
 
-    emitUpsert(task);
-    return task;
+    return task!;
   }
 
   function patch(id: Id, p: TaskPatch): Task {
@@ -192,37 +231,48 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     let updateData = { ...rest };
 
-    // Reset ackLevel if eta changes
-    if (etaChanging) {
-      updateData.ackLevel = 0;
+    let task: Task;
+    const updatedAlarms: Alarm[] = [];
 
-      // Re-arm future alarms
-      const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
-      for (const alarm of alarms) {
-        // Compute new fire time with the updated eta
-        const updatedTask = { ...current, ...updateData };
-        const newFireAt = alarmFireAt(alarm, updatedTask as Task);
+    tx(db, () => {
+      // Reset ackLevel if eta changes
+      if (etaChanging) {
+        updateData.ackLevel = 0;
 
-        // If fire time is in the future, reset firedAt and acknowledgedAt
-        if (newFireAt !== null && newFireAt > clock.now()) {
-          const updated = alarmsRepo.update(
-            db,
-            alarm.id,
-            {
-              firedAt: null,
-              acknowledgedAt: null,
-            },
-            alarm.version,
-            now
-          );
-          emitAlarmUpsert(updated);
+        // Re-arm future alarms
+        const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
+        for (const alarm of alarms) {
+          // Compute new fire time with the updated eta
+          const updatedTask = { ...current, ...updateData };
+          const newFireAt = alarmFireAt(alarm, updatedTask as Task);
+
+          // If fire time is in the future, reset firedAt and acknowledgedAt
+          if (newFireAt !== null && newFireAt > clock.now()) {
+            const updated = alarmsRepo.update(
+              db,
+              alarm.id,
+              {
+                firedAt: null,
+                acknowledgedAt: null,
+              },
+              alarm.version,
+              now
+            );
+            updatedAlarms.push(updated);
+          }
         }
       }
+
+      task = tasksRepo.update(db, id, updateData, version ?? current.version, now);
+    });
+
+    // Emit after successful transaction
+    emitUpsert(task!);
+    for (const alarm of updatedAlarms) {
+      emitAlarmUpsert(alarm);
     }
 
-    const task = tasksRepo.update(db, id, updateData, version ?? current.version, now);
-    emitUpsert(task);
-    return task;
+    return task!;
   }
 
   function land(id: Id): { task: Task; next: Task | null } {
@@ -239,90 +289,99 @@ export function createTaskService(deps: TaskServiceDeps) {
       };
     }
 
-    // Update task to landed
-    const landed = tasksRepo.update(
-      db,
-      id,
-      {
-        status: 'landed',
-        landedAt: now,
-        timeTracked,
-      },
-      task.version,
-      now
-    );
-
-    emitUpsert(landed);
-
-    // Spawn next task if repeat is set
+    let landed: Task;
     let next: Task | null = null;
-    if (task.repeat) {
-      const settings = settingsRepo.get(db);
-      const tz = settings.display.timeZone ?? process.env.TZ ?? 'UTC';
+    const nextAlarms: Alarm[] = [];
 
-      const nextEta = nextOccurrence(task.repeat, {
-        prevEta: task.eta ? Date.parse(task.eta) : null,
-        landedAt: clock.now(),
-        tz,
-      });
-
-      // Reset checklist
-      const nextChecklist = task.checklist.map((item) => ({
-        ...item,
-        done: false,
-      }));
-
-      // Copy task fields
-      const nextTask = tasksRepo.insert(
+    tx(db, () => {
+      // Update task to landed
+      landed = tasksRepo.update(
         db,
+        id,
         {
-          boardId: task.boardId,
-          title: task.title,
-          sectorId: task.sectorId,
-          link: task.link,
-          notes: task.notes,
-          eta: nextEta,
-          etaMode: task.etaMode,
-          timerDurationMs: task.timerDurationMs,
-          dueSoonWindowMs: task.dueSoonWindowMs,
-          notifyAtEta: task.notifyAtEta,
-          priority: task.priority,
-          status: 'todo',
-          pinned: task.pinned,
-          manualRank: generateKeyBetween(task.manualRank, null),
-          values: task.values,
-          checklist: nextChecklist,
-          repeat: task.repeat,
-          repeatParentId: task.id,
-          timeTracked: { runningSince: null, accumulatedMs: 0 },
+          status: 'landed',
+          landedAt: now,
+          timeTracked,
         },
+        task.version,
         now
       );
 
-      // Copy alarms
-      const alarms = alarmsRepo.list(db).filter((a) => a.taskId === task.id);
-      for (const alarm of alarms) {
-        const copiedAlarm = alarmsRepo.insert(
+      // Spawn next task if repeat is set
+      if (task.repeat) {
+        const settings = settingsRepo.get(db);
+        const tz = settings.display.timeZone ?? process.env.TZ ?? 'UTC';
+
+        const nextEta = nextOccurrence(task.repeat, {
+          prevEta: task.eta ? Date.parse(task.eta) : null,
+          landedAt: clock.now(),
+          tz,
+        });
+
+        // Reset checklist
+        const nextChecklist = task.checklist.map((item) => ({
+          ...item,
+          done: false,
+        }));
+
+        // Copy task fields
+        next = tasksRepo.insert(
           db,
           {
-            taskId: nextTask.id,
-            kind: alarm.kind,
-            offsetMs: alarm.offsetMs,
-            at: alarm.at,
-            firedAt: null,
-            acknowledgedAt: null,
-            repeatEveryMs: alarm.repeatEveryMs,
+            boardId: task.boardId,
+            title: task.title,
+            sectorId: task.sectorId,
+            link: task.link,
+            notes: task.notes,
+            eta: nextEta,
+            etaMode: task.etaMode,
+            timerDurationMs: task.timerDurationMs,
+            dueSoonWindowMs: task.dueSoonWindowMs,
+            notifyAtEta: task.notifyAtEta,
+            priority: task.priority,
+            status: 'todo',
+            pinned: task.pinned,
+            manualRank: generateKeyBetween(task.manualRank, null),
+            values: task.values,
+            checklist: nextChecklist,
+            repeat: task.repeat,
+            repeatParentId: task.id,
+            timeTracked: { runningSince: null, accumulatedMs: 0 },
           },
           now
         );
-        emitAlarmUpsert(copiedAlarm);
-      }
 
-      next = nextTask;
-      emitUpsert(nextTask);
+        // Copy alarms
+        const alarms = alarmsRepo.list(db).filter((a) => a.taskId === task.id);
+        for (const alarm of alarms) {
+          const copiedAlarm = alarmsRepo.insert(
+            db,
+            {
+              taskId: next.id,
+              kind: alarm.kind,
+              offsetMs: alarm.offsetMs,
+              at: alarm.at,
+              firedAt: null,
+              acknowledgedAt: null,
+              repeatEveryMs: alarm.repeatEveryMs,
+            },
+            now
+          );
+          nextAlarms.push(copiedAlarm);
+        }
+      }
+    });
+
+    // Emit after successful transaction
+    emitUpsert(landed!);
+    if (next) {
+      emitUpsert(next);
+      for (const alarm of nextAlarms) {
+        emitAlarmUpsert(alarm);
+      }
     }
 
-    return { task: landed, next };
+    return { task: landed!, next };
   }
 
   function unland(id: Id): Task {
@@ -334,33 +393,45 @@ export function createTaskService(deps: TaskServiceDeps) {
       .list(db, { scope: 'all' })
       .find((t) => t.repeatParentId === id);
 
-    // Delete spawned next if it's still version 1
-    if (spawnedNext && spawnedNext.version === 1) {
-      tasksRepo.remove(db, spawnedNext.id);
-      emitDelete(spawnedNext.id);
+    let unlanded: Task;
+    const deletedAlarmIds: Id[] = [];
 
-      // Delete its alarms
-      const alarms = alarmsRepo.list(db).filter((a) => a.taskId === spawnedNext.id);
-      for (const alarm of alarms) {
-        alarmsRepo.remove(db, alarm.id);
-        emitAlarmDelete(alarm.id);
+    tx(db, () => {
+      // Delete spawned next if it's still version 1
+      if (spawnedNext && spawnedNext.version === 1) {
+        tasksRepo.remove(db, spawnedNext.id);
+
+        // Delete its alarms
+        const alarms = alarmsRepo.list(db).filter((a) => a.taskId === spawnedNext.id);
+        for (const alarm of alarms) {
+          alarmsRepo.remove(db, alarm.id);
+          deletedAlarmIds.push(alarm.id);
+        }
+      }
+
+      // Revert task to todo
+      unlanded = tasksRepo.update(
+        db,
+        id,
+        {
+          status: 'todo',
+          landedAt: null,
+        },
+        task.version,
+        now
+      );
+    });
+
+    // Emit after successful transaction
+    emitUpsert(unlanded!);
+    if (spawnedNext && spawnedNext.version === 1) {
+      emitDelete(spawnedNext.id);
+      for (const alarmId of deletedAlarmIds) {
+        emitAlarmDelete(alarmId);
       }
     }
 
-    // Revert task to todo
-    const unlanded = tasksRepo.update(
-      db,
-      id,
-      {
-        status: 'todo',
-        landedAt: null,
-      },
-      task.version,
-      now
-    );
-
-    emitUpsert(unlanded);
-    return unlanded;
+    return unlanded!;
   }
 
   function start(id: Id): Task {
@@ -432,21 +503,45 @@ export function createTaskService(deps: TaskServiceDeps) {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
 
+    // Validate board exists
+    boardsRepo.get(db, opts.boardId);
+
     // Calculate new manualRank
     let beforeRank: string | null = null;
     let afterRank: string | null = null;
 
     if (opts.beforeId) {
       const beforeTask = tasksRepo.get(db, opts.beforeId);
+      if (beforeTask.boardId !== opts.boardId) {
+        const error = new Error('Before task is on a different board') as any;
+        error.statusCode = 400;
+        error.code = 'invalid_position';
+        throw error;
+      }
       beforeRank = beforeTask.manualRank;
     }
 
     if (opts.afterId) {
       const afterTask = tasksRepo.get(db, opts.afterId);
+      if (afterTask.boardId !== opts.boardId) {
+        const error = new Error('After task is on a different board') as any;
+        error.statusCode = 400;
+        error.code = 'invalid_position';
+        throw error;
+      }
       afterRank = afterTask.manualRank;
     }
 
-    const newRank = generateKeyBetween(afterRank, beforeRank);
+    // Generate new rank with error handling
+    let newRank: string;
+    try {
+      newRank = generateKeyBetween(afterRank, beforeRank);
+    } catch (error) {
+      const err = new Error('Invalid position: cannot generate rank between neighbours') as any;
+      err.statusCode = 400;
+      err.code = 'invalid_position';
+      throw err;
+    }
 
     const updated = tasksRepo.update(
       db,
@@ -501,53 +596,63 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Set ackLevel to max(ackLevel, currentLevel)
     const newAckLevel = Math.max(task.ackLevel, currentLevel) as 0 | 1 | 2 | 3;
 
-    const updated = tasksRepo.update(
-      db,
-      id,
-      {
-        ackLevel: newAckLevel,
-        ackAt: now,
-      },
-      task.version,
-      now
-    );
+    let updated: Task;
 
-    // Acknowledge notifications for this task
-    const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
-    for (const notification of notifications) {
-      if (!notification.acknowledgedAt) {
-        notificationsRepo.update(
-          db,
-          notification.id,
-          {
-            acknowledgedAt: now,
-          },
-          notification.version,
-          now
-        );
-        // Note: notification updates are not emitted via upsert in the event bus
-        // The web tracks notification state through the notifications list endpoint
+    tx(db, () => {
+      updated = tasksRepo.update(
+        db,
+        id,
+        {
+          ackLevel: newAckLevel,
+          ackAt: now,
+        },
+        task.version,
+        now
+      );
+
+      // Acknowledge notifications for this task
+      const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
+      for (const notification of notifications) {
+        if (!notification.acknowledgedAt) {
+          notificationsRepo.update(
+            db,
+            notification.id,
+            {
+              acknowledgedAt: now,
+            },
+            notification.version,
+            now
+          );
+        }
       }
-    }
 
-    // Acknowledge alarms for this task
+      // Acknowledge alarms for this task
+      for (const alarm of alarms) {
+        if (alarm.firedAt && !alarm.acknowledgedAt) {
+          alarmsRepo.update(
+            db,
+            alarm.id,
+            {
+              acknowledgedAt: now,
+            },
+            alarm.version,
+            now
+          );
+        }
+      }
+    });
+
+    // Emit after successful transaction
+    emitUpsert(updated!);
+    // Note: alarm updates are emitted for ack operations
     for (const alarm of alarms) {
       if (alarm.firedAt && !alarm.acknowledgedAt) {
-        const updatedAlarm = alarmsRepo.update(
-          db,
-          alarm.id,
-          {
-            acknowledgedAt: now,
-          },
-          alarm.version,
-          now
-        );
+        const updatedAlarm = alarmsRepo.get(db, alarm.id);
         emitAlarmUpsert(updatedAlarm);
       }
     }
 
-    emitUpsert(updated);
-    return updated;
+    return updated!;
   }
 
   function duplicate(id: Id): Task {
@@ -557,58 +662,68 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Rank after the original
     const newRank = generateKeyBetween(task.manualRank, null);
 
-    const duplicated = tasksRepo.insert(
-      db,
-      {
-        boardId: task.boardId,
-        title: `${task.title} (copy)`,
-        sectorId: task.sectorId,
-        link: task.link,
-        notes: task.notes,
-        eta: task.eta,
-        etaMode: task.etaMode,
-        timerDurationMs: task.timerDurationMs,
-        dueSoonWindowMs: task.dueSoonWindowMs,
-        notifyAtEta: task.notifyAtEta,
-        priority: task.priority,
-        status: task.status,
-        pinned: task.pinned,
-        holdUntil: task.holdUntil,
-        manualRank: newRank,
-        ackLevel: task.ackLevel,
-        ackAt: task.ackAt,
-        values: task.values,
-        checklist: task.checklist.map((item) => ({
-          ...item,
-          id: ulid(),
-        })),
-        repeat: task.repeat,
-        timeTracked: { runningSince: null, accumulatedMs: 0 },
-      },
-      now
-    );
+    let duplicated: Task;
+    const copiedAlarms: Alarm[] = [];
 
-    // Copy alarms
-    const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
-    for (const alarm of alarms) {
-      const copiedAlarm = alarmsRepo.insert(
+    tx(db, () => {
+      duplicated = tasksRepo.insert(
         db,
         {
-          taskId: duplicated.id,
-          kind: alarm.kind,
-          offsetMs: alarm.offsetMs,
-          at: alarm.at,
-          firedAt: alarm.firedAt,
-          acknowledgedAt: alarm.acknowledgedAt,
-          repeatEveryMs: alarm.repeatEveryMs,
+          boardId: task.boardId,
+          title: `${task.title} (copy)`,
+          sectorId: task.sectorId,
+          link: task.link,
+          notes: task.notes,
+          eta: task.eta,
+          etaMode: task.etaMode,
+          timerDurationMs: task.timerDurationMs,
+          dueSoonWindowMs: task.dueSoonWindowMs,
+          notifyAtEta: task.notifyAtEta,
+          priority: task.priority,
+          status: task.status,
+          pinned: task.pinned,
+          holdUntil: task.holdUntil,
+          manualRank: newRank,
+          ackLevel: task.ackLevel,
+          ackAt: task.ackAt,
+          values: task.values,
+          checklist: task.checklist.map((item) => ({
+            ...item,
+            id: ulid(),
+          })),
+          repeat: task.repeat,
+          timeTracked: { runningSince: null, accumulatedMs: 0 },
         },
         now
       );
-      emitAlarmUpsert(copiedAlarm);
+
+      // Copy alarms
+      const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
+      for (const alarm of alarms) {
+        const copiedAlarm = alarmsRepo.insert(
+          db,
+          {
+            taskId: duplicated.id,
+            kind: alarm.kind,
+            offsetMs: alarm.offsetMs,
+            at: alarm.at,
+            firedAt: alarm.firedAt,
+            acknowledgedAt: alarm.acknowledgedAt,
+            repeatEveryMs: alarm.repeatEveryMs,
+          },
+          now
+        );
+        copiedAlarms.push(copiedAlarm);
+      }
+    });
+
+    // Emit after successful transaction
+    emitUpsert(duplicated!);
+    for (const alarm of copiedAlarms) {
+      emitAlarmUpsert(alarm);
     }
 
-    emitUpsert(duplicated);
-    return duplicated;
+    return duplicated!;
   }
 
   function trash(id: Id): Task {
@@ -632,7 +747,6 @@ export function createTaskService(deps: TaskServiceDeps) {
   function restore(id: Id): Task {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
-    const settings = settingsRepo.get(db);
 
     let updateData: Partial<Task> = {};
 
@@ -646,18 +760,12 @@ export function createTaskService(deps: TaskServiceDeps) {
       updateData.status = 'todo';
     }
 
-    // Check if board still exists
+    // Check if board still exists, use resolveBoardId (no explicit board, so it falls back)
     try {
       boardsRepo.get(db, task.boardId);
     } catch {
-      // Board doesn't exist, move to default board
-      let boardId = settings.behaviour.defaultBoardId ?? null;
-      if (!boardId) {
-        const boards = boardsRepo.list(db);
-        const mainBoard = boards.find((b) => b.placement === 'main');
-        boardId = mainBoard!.id;
-      }
-      updateData.boardId = boardId;
+      // Board doesn't exist, resolve a fallback board
+      updateData.boardId = resolveBoardId();
     }
 
     const updated = tasksRepo.update(db, id, updateData, task.version, now);
@@ -677,24 +785,34 @@ export function createTaskService(deps: TaskServiceDeps) {
       throw error;
     }
 
-    // Delete alarms
-    const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
-    for (const alarm of alarms) {
-      alarmsRepo.remove(db, alarm.id);
-      emitAlarmDelete(alarm.id);
-    }
+    const deletedAlarmIds: Id[] = [];
+    const deletedNotificationIds: Id[] = [];
 
-    // Delete notifications
-    const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
-    for (const notification of notifications) {
-      notificationsRepo.remove(db, notification.id);
-      // Note: notification deletes are not emitted via the event bus
-      // The web tracks notification state through the notifications list endpoint
-    }
+    tx(db, () => {
+      // Delete alarms
+      const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
+      for (const alarm of alarms) {
+        alarmsRepo.remove(db, alarm.id);
+        deletedAlarmIds.push(alarm.id);
+      }
 
-    // Delete task
-    tasksRepo.remove(db, id);
+      // Delete notifications
+      const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
+      for (const notification of notifications) {
+        notificationsRepo.remove(db, notification.id);
+        deletedNotificationIds.push(notification.id);
+      }
+
+      // Delete task
+      tasksRepo.remove(db, id);
+    });
+
+    // Emit after successful transaction
     emitDelete(id);
+    for (const alarmId of deletedAlarmIds) {
+      emitAlarmDelete(alarmId);
+    }
+    // Note: notification deletes are not emitted via the event bus
   }
 
   function timerStart(id: Id): Task {

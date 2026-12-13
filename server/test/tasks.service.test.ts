@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { openDb, migrate, type DatabaseSync } from '../src/db/db.ts';
 import { seed } from '../src/seed.ts';
@@ -316,5 +316,85 @@ describe('tasks service', () => {
       .filter((n) => n.taskId === task.id);
     expect(notifications).toHaveLength(1);
     expect(notifications[0].acknowledgedAt).not.toBeNull();
+  });
+
+  it('create with invalid explicit boardId → 404', () => {
+    expect(() => {
+      service.create({
+        boardId: 'nonexistent-board-id',
+        title: 'Task with bad board',
+      });
+    }).toThrow();
+  });
+
+  it('move with cross-board neighbour → 400', () => {
+    // Create two boards
+    const boards = boardsRepo.list(db);
+    const board1 = boards[0];
+
+    const board2 = boardsRepo.insert(
+      db,
+      {
+        name: 'Second Board',
+        placement: 'main',
+        sortMode: 'manual',
+        position: 2,
+      },
+      new Date(clock.now()).toISOString()
+    );
+
+    // Create tasks on different boards
+    const task1 = service.create({
+      boardId: board1.id,
+      title: 'Task on board 1',
+      manualRank: 'a0',
+    });
+
+    const task2 = service.create({
+      boardId: board2.id,
+      title: 'Task on board 2',
+      manualRank: 'a0',
+    });
+
+    // Try to move task1 to board2 with task2 as afterId (should fail)
+    expect(() => {
+      service.move(task1.id, {
+        boardId: board2.id,
+        afterId: task1.id, // This is on board1, not board2
+      });
+    }).toThrow(/different board|invalid_position/);
+  });
+
+  it('duplicate creates task and alarms atomically', () => {
+    // Create a task with an alarm
+    const task = service.create({
+      boardId: mainBoardId,
+      title: 'Task to duplicate',
+      alarms: [
+        {
+          kind: 'at',
+          at: '2026-12-13T14:00:00Z',
+        },
+      ],
+    });
+
+    // Count alarms before
+    const alarmsBefore = alarmsRepo.list(db);
+    const tasksBefore = tasksRepo.list(db, { scope: 'all' });
+
+    // Duplicate the task
+    const duplicated = service.duplicate(task.id);
+
+    // Both task and alarm should be created
+    const alarmsAfter = alarmsRepo.list(db);
+    const tasksAfter = tasksRepo.list(db, { scope: 'all' });
+
+    expect(tasksAfter.length).toBe(tasksBefore.length + 1);
+    expect(alarmsAfter.length).toBe(alarmsBefore.length + 1);
+
+    // Verify the duplicated alarm points to the new task
+    const newAlarm = alarmsAfter.find((a) => a.taskId === duplicated.id);
+    expect(newAlarm).toBeDefined();
+    expect(newAlarm!.kind).toBe('at');
   });
 });
