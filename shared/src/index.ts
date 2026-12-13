@@ -34,3 +34,27 @@ export { DEFAULT_SETTINGS, BUILTIN_FIELDS } from './defaults.ts';
 
 // Re-export time utilities
 export { formatCountdown, formatClock } from './time.ts';
+
+// Re-export attention functions
+export { effective, alarmFireAt, rawAttention, displayAttention } from './attention.ts';
+
+// Re-export sorting functions
+export { partitionBoard, sortActive } from './sorting.ts';
+
+// Re-export schemas
+export {
+  TaskCreate,
+  TaskPatch,
+  BoardCreate,
+  BoardPatch,
+  SectorCreate,
+  SectorPatch,
+  FieldCreate,
+  FieldPatch,
+  TemplateCreate,
+  TemplatePatch,
+  AlarmCreate,
+  AlarmPatch,
+  SettingsPatch,
+  NtfyConfigInput,
+} from './schemas.ts';

@@ -209,10 +209,10 @@ export interface Notification extends Base {
 }
 
 // Template entity
-// Note: TaskDraft and AlarmDraft will be defined by Task 2 (schemas.ts)
-// For now, using placeholder types
-export type TaskDraft = any; // Task 2 will replace this with z.infer<typeof schemas.TaskCreate>
-export type AlarmDraft = any; // Task 2 will replace this with Omit<z.infer<typeof schemas.AlarmCreate>, 'taskId'>
+// Import types only to avoid circular dependency
+import type { TaskDraft as TaskDraftSchema, AlarmDraft as AlarmDraftSchema } from './schemas.ts';
+export type TaskDraft = TaskDraftSchema;
+export type AlarmDraft = AlarmDraftSchema;
 
 export interface Template extends Base {
   name: string;
