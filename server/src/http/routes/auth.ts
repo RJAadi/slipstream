@@ -18,7 +18,7 @@ const LoginBody = z.object({
 // Per-IP back-off state
 interface BackoffState {
   completedFailures: number; // Completed failures (only reset on success or decay)
-  inFlightAttempts: number; // In-flight attempts (to cap concurrent requests at 5)
+  attemptsSinceReset: number; // Total attempts since last reset (to cap concurrent at 5)
   lockedUntil: number | null;
   lastFailure: number;
   verifiedInWindow: boolean; // Track if we've verified in current lock window
@@ -102,7 +102,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     // Get or create back-off state
     const state = backoffMap.get(ip) || {
       completedFailures: 0,
-      inFlightAttempts: 0,
+      attemptsSinceReset: 0,
       lockedUntil: null,
       lastFailure: 0,
       verifiedInWindow: false,
@@ -121,21 +121,25 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       state.verifiedInWindow = false;
     }
 
-    // Before 5 completed failures: use in-flight counter to cap at 5 concurrent verifications
-    // After 5 completed failures: use verifiedInWindow to allow one per lock window
+    // Before 5 completed failures: use attempt counter to cap at 5 concurrent verifications
+    // After 5 completed failures: claim the window BEFORE await to prevent concurrent verification
     if (state.completedFailures < 5) {
-      // Increment in-flight counter synchronously to block concurrent requests
-      state.inFlightAttempts += 1;
-      const currentInFlight = state.inFlightAttempts;
+      // Increment attempt counter synchronously to block concurrent requests
+      state.attemptsSinceReset += 1;
+      const currentAttempts = state.attemptsSinceReset;
       state.lastFailure = now;
       backoffMap.set(ip, state);
 
       // If this pushes us over 5, return 429 without verifying
-      if (currentInFlight > 5) {
+      if (currentAttempts > 5) {
         return reply.status(429).send({ error: 'rate_limited' });
       }
     } else {
-      // After 5 completed failures: allow one verification per window
+      // After 5 completed failures: claim the window synchronously BEFORE await
+      // Set the next lock window and mark verified BEFORE the verification runs
+      state.completedFailures += 1;
+      const delay = getBackoffDelay(state.completedFailures);
+      state.lockedUntil = now + delay;
       state.verifiedInWindow = true;
       state.lastFailure = now;
       backoffMap.set(ip, state);
@@ -150,20 +154,22 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const valid = await verifyPasscode(passcode, passcodeHash);
 
     if (!valid) {
-      // Increment completed failures
-      state.completedFailures += 1;
-
-      // Set lockout window based on completed failure count
-      const delay = getBackoffDelay(state.completedFailures);
-      if (delay > 0) {
-        state.lockedUntil = now + delay;
-        // Mark that we've verified in this window (blocks further attempts in this window)
-        state.verifiedInWindow = true;
+      // If still in first 5, increment now (already claimed window above for >=5)
+      if (state.completedFailures < 5) {
+        state.completedFailures += 1;
+        const delay = getBackoffDelay(state.completedFailures);
+        if (delay > 0) {
+          state.lockedUntil = now + delay;
+          state.verifiedInWindow = true;
+        }
+        backoffMap.set(ip, state);
       }
-      backoffMap.set(ip, state);
+      // For >=5, window already claimed before await; keep it
 
       return reply.status(401).send({ error: 'invalid_passcode' });
     }
+
+    // Success: reset back-off
 
     // Success: reset back-off and issue session
     backoffMap.delete(ip);

@@ -269,8 +269,7 @@ describe('auth', () => {
     const storedHash = secretsRepo.get(db, 'passcode_hash');
     expect(storedHash).toBeNull();
 
-    // API should now be open (need to restart app)
-    await app.close();
+        await app.close();
     const bus2 = new EventBus();
     const config2 = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
     app = buildApp({ db, bus: bus2, config: config2, clock });
@@ -337,13 +336,6 @@ describe('auth', () => {
     // Set up with passcode
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Login
     const loginResponse = await app.inject({
       method: 'POST',
@@ -367,13 +359,6 @@ describe('auth', () => {
     // Set up with passcode
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Create a notification to ack (need to do this via authenticated path)
     const loginResponse = await app.inject({
       method: 'POST',
@@ -412,13 +397,6 @@ describe('auth', () => {
     // Set up with passcode
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Login
     const loginResponse = await app.inject({
       method: 'POST',
@@ -462,13 +440,6 @@ describe('auth', () => {
   it('› percent-encoded /api prefix → 401', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Try percent-encoded /api
     const response1 = await app.inject({
       method: 'GET',
@@ -486,13 +457,6 @@ describe('auth', () => {
   it('› absolute-form URL → 401', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const response = await app.inject({
       method: 'GET',
       url: 'http://x/api/bootstrap',
@@ -503,13 +467,6 @@ describe('auth', () => {
   it('› /api/health with query string works', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const response = await app.inject({
       method: 'GET',
       url: '/api/health?x=1',
@@ -520,13 +477,6 @@ describe('auth', () => {
   it('› back-off windows grow 1s → 2s → 4s → 8s → 16s → 30s cap', async () => {
     const hash = await hashPasscode('test');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // First 5 failures → 1s lock
     for (let i = 0; i < 5; i++) {
       const response = await app.inject({
@@ -598,8 +548,17 @@ describe('auth', () => {
     });
     expect(try9.statusCode).toBe(401);
 
+    // Inside 16s window (just before end) → 429
+    clock.advance(15900);
+    const during16s = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'wrong' },
+    });
+    expect(during16s.statusCode).toBe(429);
+
     // Advance past 16s lock, next attempt verified → 401, 30s lock (capped)
-    clock.advance(16100);
+    clock.advance(300);
     const try10 = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -607,8 +566,17 @@ describe('auth', () => {
     });
     expect(try10.statusCode).toBe(401);
 
+    // Inside 30s window (just before end) → 429
+    clock.advance(29900);
+    const during30s = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'wrong' },
+    });
+    expect(during30s.statusCode).toBe(429);
+
     // Advance past 30s lock, next attempt verified → 401, still 30s lock (capped)
-    clock.advance(30100);
+    clock.advance(300);
     const try11 = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -621,13 +589,6 @@ describe('auth', () => {
   it('› correct passcode during lockout → 429', async () => {
     const hash = await hashPasscode('correct');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // 5 wrong attempts to trigger lockout
     for (let i = 0; i < 5; i++) {
       await app.inject({
@@ -646,16 +607,133 @@ describe('auth', () => {
     expect(response.statusCode).toBe(429);
   });
 
+  it('› after 5 failures, parallel burst → exactly one verified', async () => {
+    const hash = await hashPasscode('correct');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    // First 5 failures to establish lock
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      });
+    }
+
+    // Advance past the 1s lock
+    clock.advance(1100);
+
+    // 20 parallel attempts after window expires
+    const promises = Array.from({ length: 20 }, () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      })
+    );
+
+    const responses = await Promise.all(promises);
+    const got401 = responses.filter((r) => r.statusCode === 401).length;
+    const got429 = responses.filter((r) => r.statusCode === 429).length;
+
+    // Exactly ONE should get 401 (verified), rest get 429
+    expect(got401).toBe(1);
+    expect(got429).toBe(19);
+  });
+
+  it('› after 5 failures, parallel wrong + correct → correct gets 429', async () => {
+    const hash = await hashPasscode('correct');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    // First 5 failures
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      });
+    }
+
+    // Advance past the 1s lock
+    clock.advance(1100);
+
+    // Send 1 wrong and 1 correct in parallel
+    const [wrongResponse, correctResponse] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'correct' },
+      }),
+    ]);
+
+    // Wrong is admitted (401), correct gets 429
+    const admitted = [wrongResponse, correctResponse].filter((r) => r.statusCode === 401 || r.statusCode === 200);
+    const blocked = [wrongResponse, correctResponse].filter((r) => r.statusCode === 429);
+
+    expect(admitted.length).toBe(1);
+    expect(blocked.length).toBe(1);
+    expect(wrongResponse.statusCode).toBe(401);
+    expect(correctResponse.statusCode).toBe(429);
+  });
+
+  it('› burst over 3 windows → exactly 1 verified per window', async () => {
+    const hash = await hashPasscode('test');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    // First 5 failures
+    for (let i = 0; i < 5; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      });
+    }
+
+    // Window 1: advance past 1s lock, burst 10 attempts
+    clock.advance(1100);
+    let promises = Array.from({ length: 10 }, () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      })
+    );
+    let responses = await Promise.all(promises);
+    let got401 = responses.filter((r) => r.statusCode === 401).length;
+    expect(got401).toBe(1); // Exactly 1 verified in window 1
+
+    // Window 2: advance past 2s lock, burst 10 attempts
+    clock.advance(2100);
+    promises = Array.from({ length: 10 }, () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      })
+    );
+    responses = await Promise.all(promises);
+    got401 = responses.filter((r) => r.statusCode === 401).length;
+    expect(got401).toBe(1); // Exactly 1 verified in window 2
+
+    // Window 3: advance past 4s lock, burst 10 attempts
+    clock.advance(4100);
+    promises = Array.from({ length: 10 }, () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { passcode: 'wrong' },
+      })
+    );
+    responses = await Promise.all(promises);
+    got401 = responses.filter((r) => r.statusCode === 401).length;
+    expect(got401).toBe(1); // Exactly 1 verified in window 3
+  });
+
   it('› parallel burst → at most 5 reach verification', async () => {
     const hash = await hashPasscode('correct');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // 20 parallel wrong attempts
     const promises = Array.from({ length: 20 }, () =>
       app.inject({
@@ -678,13 +756,6 @@ describe('auth', () => {
   it('› CSRF bypass with quoted param → 415', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -708,13 +779,6 @@ describe('auth', () => {
   it('› application/json with charset passes', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -739,13 +803,6 @@ describe('auth', () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
     const secret = secretsRepo.get(db, 'server_secret')!;
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Create an expired session (issued 31 days ago)
     const oldTime = clock.now() - 31 * 86400 * 1000;
     const expiredSession = issueSession(secret, 0, 30, oldTime);
@@ -764,13 +821,6 @@ describe('auth', () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
     const secret = secretsRepo.get(db, 'server_secret')!;
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Create a session issued 1 hour in the future
     const futureTime = clock.now() + 3600 * 1000;
     const futureSession = issueSession(secret, 0, 30, futureTime);
@@ -788,13 +838,6 @@ describe('auth', () => {
   it('› malformed session cookie → 401', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const response = await app.inject({
       method: 'GET',
       url: '/api/bootstrap',
@@ -809,13 +852,6 @@ describe('auth', () => {
   it('› another session invalid after passcode change', async () => {
     const hash = await hashPasscode('old123');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Login with first session
     const login1 = await app.inject({
       method: 'POST',
@@ -856,13 +892,6 @@ describe('auth', () => {
   it('› requester stays logged in after passcode change', async () => {
     const hash = await hashPasscode('old123');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -899,13 +928,6 @@ describe('auth', () => {
   it('› old cookie fails after remove and re-set', async () => {
     const hash = await hashPasscode('pass123');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -948,13 +970,6 @@ describe('auth', () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
     const secret = secretsRepo.get(db, 'server_secret')!;
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Create a valid session
     const validSession = issueSession(secret, 0, 30, clock.now());
     const [payloadB64, hmac] = validSession.split('.');
@@ -980,13 +995,6 @@ describe('auth', () => {
   it('› CSRF with charset in quotes → 415', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -1041,13 +1049,6 @@ describe('auth', () => {
   it('› __proto__ in body → 400', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     const loginResponse = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -1072,13 +1073,6 @@ describe('auth', () => {
   it('› /api/ack/:token actually acknowledges', async () => {
     const hash = await hashPasscode('test1234');
     secretsRepo.put(db, 'passcode_hash', hash);
-
-    await app.close();
-    const bus = new EventBus();
-    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus, config, clock });
-    await app.ready();
-
     // Create a notification
     const { ulid } = await import('ulid');
     const notificationId = ulid();
