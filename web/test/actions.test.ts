@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   confirms.current?.answer(false);
   state = new AppState({
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [board('ops', 'Operations'), board('home', 'Home')],
     sectors: [], fields: [],
     tasks: [task('x', { manualRank: 'a1' }), task('before', { manualRank: 'a0' }), task('after', { manualRank: 'a2' }), task('other', { boardId: 'home', manualRank: 'a1' })],

@@ -24,7 +24,7 @@ function bootstrap(notifications: Notification[]): Bootstrap {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.display.timeZone = 'UTC';
   return {
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [board('ops', 'Operations'), board('home', 'Home')],
     sectors: [], fields: [],
     tasks: [task('call', { title: 'Call the bank' }), task('pay', { title: 'Pay rent', boardId: 'home' })],

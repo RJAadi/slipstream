@@ -16,6 +16,7 @@ import * as notificationsRepo from '../../repo/notifications.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import { redactChannel } from '../../notify/ntfy.ts';
+import { serverTimeZone } from '../../scheduler/clock.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   app.get('/api/bootstrap', async () => {
@@ -46,6 +47,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
 
     const bootstrap: Bootstrap = {
       serverTime: new Date(clock.now()).toISOString(),
+      serverTimeZone: serverTimeZone(config.tz),
       version: deps.config.version,
       boards: boardsRepo.list(db),
       sectors: sectorsRepo.list(db),

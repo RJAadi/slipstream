@@ -109,6 +109,8 @@ function isTask(value: unknown): value is Task {
 export class AppState {
   // Bootstrap data
   serverTime = $state<string>('');
+  /** The zone the server uses while Settings → Time zone is System. */
+  serverTimeZone = $state<string>('');
   version = $state<string>('');
   clockOffset = $state<number>(0); // server time - client time
 
@@ -479,6 +481,7 @@ export class AppState {
     for (const n of data.notifications) this.knownNotifications.add(n.id);
 
     this.serverTime = data.serverTime;
+    this.serverTimeZone = data.serverTimeZone;
     this.version = data.version;
     this.clockOffset = Date.parse(data.serverTime) - Date.now();
 

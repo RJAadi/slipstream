@@ -28,7 +28,7 @@ function note(id: string, over: Partial<Notification> = {}): Notification {
 
 function bootstrap(notifications: Notification[]): Bootstrap {
   return {
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [board('ops', 'Operations')], sectors: [], fields: [],
     tasks: [task('call', { title: 'Call the bank', eta: at(-5) })],
     alarms: [], templates: [], channels: [], settings: structuredClone(DEFAULT_SETTINGS), notifications,

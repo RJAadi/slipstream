@@ -22,6 +22,7 @@
   import SwatchPicker from '../../ui/SwatchPicker.svelte';
   import TextField from '../../ui/TextField.svelte';
   import { saveSettings } from '../save.ts';
+  import { zoneHint, zoneLabel } from '../zoneHint.ts';
 
   interface Props {
     state: AppState;
@@ -103,10 +104,10 @@
     }
   })();
   const zoneOptions = $derived([
-    { value: SYSTEM_ZONE, label: `System (${browserZone})` },
+    { value: SYSTEM_ZONE, label: 'System' },
     ...(display.timeZone && !zones.includes(display.timeZone) ? [display.timeZone] : []).concat(zones).map((z) => ({
       value: z,
-      label: z.replaceAll('_', ' '),
+      label: zoneLabel(z),
     })),
   ]);
 </script>
@@ -331,7 +332,7 @@
         label="Time zone"
         value={display.timeZone ?? SYSTEM_ZONE}
         options={zoneOptions}
-        supporting="ETAs, alarms, quiet hours and the local clock use it."
+        supporting={zoneHint(display.timeZone, browserZone, app.serverTimeZone)}
         onchange={(z) => void saveSettings(app, { display: { timeZone: z === SYSTEM_ZONE ? null : z } })}
       />
     </div>

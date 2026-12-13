@@ -29,6 +29,7 @@ describe('state.test.ts', () => {
   beforeEach(() => {
     mockBootstrap = {
       serverTime: new Date().toISOString(),
+      serverTimeZone: 'UTC',
       version: '0.1.0',
       boards: [],
       sectors: [],

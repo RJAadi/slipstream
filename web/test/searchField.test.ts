@@ -29,7 +29,7 @@ import { board, sector, task, NOW, at } from './fixtures/boards.ts';
 
 function bootstrap(): Bootstrap {
   return {
-    serverTime: new Date(NOW).toISOString(), version: '0.1.0',
+    serverTime: new Date(NOW).toISOString(), serverTimeZone: 'UTC', version: '0.1.0',
     boards: [board('ops', 'Operations'), board('home', 'Home', { position: 1 })],
     sectors: [sector('infra', 'Infra')], fields: [],
     tasks: [

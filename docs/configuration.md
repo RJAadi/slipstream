@@ -45,7 +45,7 @@ A proxy adds the address it received the request from at the right of `X-Forward
 
 ## Time zone
 
-Times you see and type in the browser (ETAs, quick add, the clock) use Settings → Appearance → **Time zone**, or the browser's zone when it is left at **System**.
+Times you see and type in the browser (ETAs, quick add, the clock) use Settings → Appearance → **Time zone**, or the browser's zone when it is left at **System**. On **System**, the hint under the field names the browser's zone and the server's zone (below), or the one zone when both are the same.
 
 The server works out wall-clock times for quiet hours, the daily cleanup, scheduled backups, the next ETA of a repeating task and the times in notification messages. It uses the Settings time zone when one is chosen, else `TZ`, else the zone of the host. The image has no zone configured, so a container uses UTC unless `TZ` is set.
 
