@@ -114,6 +114,16 @@ describe('catalog routes', () => {
     expect(disableResponse.statusCode).toBe(200);
   });
 
+  it('a board created without overdueFirst puts overdue tasks first', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Work', position: 2 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.payload).overdueFirst).toBe(true);
+  });
+
   it('board delete with moveTasksTo moves tasks', async () => {
     // Create an additional main board to delete (seed has 1 main + 1 standby)
     const createResponse = await app.inject({

@@ -68,6 +68,20 @@ describe('seed', () => {
     expect((settings as any).onboarding?.demoLoaded).toBe(true);
   });
 
+  it('puts overdue tasks first on every seed and demo board', async () => {
+    const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
+    await seed(db, clock);
+    expect(boardsRepo.list(db).map(b => [b.name, b.overdueFirst])).toEqual([
+      ['Tasks', true],
+      ['Someday', true],
+    ]);
+
+    await loadDemo(db, clock);
+    const boards = boardsRepo.list(db);
+    expect(boards.length).toBeGreaterThan(2);
+    for (const board of boards) expect(board.overdueFirst, board.name).toBe(true);
+  });
+
   it('gives demo tasks valid, distinct ranks in display order', async () => {
     const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
     await seed(db, clock);
