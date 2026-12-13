@@ -238,6 +238,16 @@ describe('the search field and its results', () => {
     expect(onopen).not.toHaveBeenCalled();
   });
 
+  it('with nothing found, says what it looked for and where', async () => {
+    mount();
+    field().focus();
+    await type('zzqx');
+    await settle();
+    expect(panel()!.querySelector('.sr-empty')?.textContent).toBe(
+      'No tasks match “zzqx”. Search looks at titles, notes, sectors and fields, on the boards and in the archive and trash.'
+    );
+  });
+
   it('Esc clears the field, closes the results and leaves the field', async () => {
     mount();
     field().focus();

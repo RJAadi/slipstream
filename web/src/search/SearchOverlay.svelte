@@ -148,7 +148,11 @@
   <!-- A press in here never takes focus from the field -->
   <div bind:this={list} class="sr" role="listbox" id="search-results" aria-label="Results" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
     {#if !rows.length}
-      <p class="sr-empty">{answered ? 'No results' : 'Searching…'}</p>
+      <p class="sr-empty">
+        {answered
+          ? `No tasks match “${query.trim()}”. Search looks at titles, notes, sectors and fields, on the boards and in the archive and trash.`
+          : 'Searching…'}
+      </p>
     {/if}
     {#each GROUPS as { group, label } (group)}
       {@const inGroup = rows.filter((r) => r.group === group)}
