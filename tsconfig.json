@@ -2,7 +2,6 @@
   "files": [],
   "references": [
     { "path": "./shared" },
-    { "path": "./server" },
-    { "path": "./web" }
+    { "path": "./server" }
   ]
 }

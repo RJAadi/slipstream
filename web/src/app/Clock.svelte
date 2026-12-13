@@ -10,8 +10,8 @@
 
   let { state, time }: Props = $props();
 
-  let localTime = $derived(formatClock(time.now, 'Europe/Amsterdam', state.settings.display.clock.hour12));
-  let utcTime = $derived(formatClock(time.now, 'UTC', state.settings.display.clock.hour12));
+  let localTime = $derived(formatClock(time.now, { tz: state.settings.display.timeZone || 'UTC', hour12: state.settings.display.clock.hour12 }));
+  let utcTime = $derived(formatClock(time.now, { tz: 'UTC', hour12: state.settings.display.clock.hour12 }));
   let show = $derived(state.settings.display.clock.show);
 </script>
 

@@ -13,7 +13,7 @@
   <script type="module" src="/src/main.ts"></script>
   <script>
     // Load icon sprite inline
-    fetch('/src/assets/icons.svg')
+    fetch('/icons.svg')
       .then(r => r.text())
       .then(svg => {
         document.getElementById('icon-sprite-container').innerHTML = svg;

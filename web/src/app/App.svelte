@@ -8,49 +8,53 @@
   import TopBar from './TopBar.svelte';
   import Snackbar from '../ui/Snackbar.svelte';
 
-  let state = $state<AppState | null>(null);
-  let time = $state<TimeStore | null>(null);
-  let disconnectSSE: (() => void) | null = null;
+  interface AppContext {
+    appState: AppState;
+    timeStore: TimeStore;
+    disconnectSSE: (() => void) | null;
+  }
+
+  let ctx = $state<AppContext | null>(null);
 
   onMount(async () => {
     // Bootstrap
     const bootstrap = await api.bootstrap.get();
-    state = new AppState(bootstrap);
-    time = new TimeStore(state.clockOffset);
+    const appState = new AppState(bootstrap);
+    const timeStore = new TimeStore(appState.clockOffset);
 
     // Apply theme
-    applyTheme(state.settings.theme, state.settings.display);
+    applyTheme(appState.settings.theme, appState.settings.display);
 
     // Connect to SSE
-    disconnectSSE = connectEvents(
+    const disconnectSSE = connectEvents(
       (event) => {
-        if (state) state.apply(event);
+        appState.apply(event);
       },
       async () => {
         // Re-bootstrap on reconnect
         const bootstrap = await api.bootstrap.get();
-        if (state) {
-          Object.assign(state, new AppState(bootstrap));
-        }
+        Object.assign(appState, new AppState(bootstrap));
       }
     );
+
+    ctx = { appState, timeStore, disconnectSSE };
   });
 
   onDestroy(() => {
-    if (disconnectSSE) disconnectSSE();
-    if (time) time.stop();
+    if (ctx?.disconnectSSE) ctx.disconnectSSE();
+    if (ctx?.timeStore) ctx.timeStore.stop();
   });
 </script>
 
-{#if state && time}
-  <TopBar {state} {time} />
+{#if ctx}
+  <TopBar state={ctx.appState} time={ctx.timeStore} />
 
   <div class="boards-area">
     <p class="placeholder">Boards area placeholder (Task 11+)</p>
   </div>
 
-  {#if state.snackbarMessage}
-    <Snackbar message={state.snackbarMessage} />
+  {#if ctx.appState.snackbarMessage}
+    <Snackbar message={ctx.appState.snackbarMessage} />
   {/if}
 {:else}
   <div class="loading">Loading...</div>
