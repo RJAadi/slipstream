@@ -1,7 +1,8 @@
 /**
  * What the header clock shows (Settings → Appearance → Clock): local time
  * with seconds, UTC, or both, in 12 or 24 hours. Local is the display zone
- * from Settings, else the browser's.
+ * from Settings, else the browser's. A click on the clock steps through the
+ * same three choices: both → local → UTC → both.
  */
 
 import type { Settings } from '@slipstream/shared';
@@ -25,6 +26,15 @@ function format(tz: string, hour12: boolean, seconds: boolean): Intl.DateTimeFor
     formats.set(key, f);
   }
   return f;
+}
+
+type ClockShow = Settings['display']['clock']['show'];
+
+const CYCLE: ClockShow[] = ['both', 'local', 'utc'];
+
+/** What a click on the header clock switches to. */
+export function nextClockShow(show: ClockShow): ClockShow {
+  return CYCLE[(CYCLE.indexOf(show) + 1) % CYCLE.length];
 }
 
 export function clockParts(now: number, settings: Settings): ClockPart[] {

@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
     textScale: 1.0,
     clock: {
       hour12: false,
-      show: 'local',
+      show: 'both',
     },
     weekStart: 1,
     timeZone: null,

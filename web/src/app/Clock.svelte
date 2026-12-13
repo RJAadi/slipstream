@@ -1,11 +1,14 @@
 <!--
   The header clock: local time, UTC, or both with a divider between them, as
-  Settings → Appearance → Clock says (clock.ts).
+  Settings → Appearance → Clock says (clock.ts). A click steps to the next
+  choice (both → local → UTC) and saves it to that same setting.
 -->
 <script lang="ts">
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
-  import { clockParts } from './clock.ts';
+  import { clockOpts } from '../board/when.ts';
+  import { saveSettings } from '../settings/save.ts';
+  import { clockParts, nextClockShow } from './clock.ts';
 
   interface Props {
     state: AppState;
@@ -15,9 +18,20 @@
   let { state, time }: Props = $props();
 
   const parts = $derived(clockParts(time.now, state.settings));
+  const zone = $derived(clockOpts(state.settings).tz);
+
+  function cycle() {
+    void saveSettings(state, { display: { clock: { show: nextClockShow(state.settings.display.clock.show) } } });
+  }
 </script>
 
-<div class="clock" role="group" aria-label="Clock: {parts.map((p) => `${p.time} ${p.label}`).join(', ')}">
+<button
+  type="button"
+  class="clock sl"
+  aria-label="Clock: {parts.map((p) => `${p.time} ${p.label}`).join(', ')}. Click to change what it shows"
+  title="Local time is {zone} · click to switch between local, UTC and both"
+  onclick={cycle}
+>
   {#each parts as part, i (part.zone)}
     {#if i > 0}<span class="clk-div" aria-hidden="true"></span>{/if}
     <span class="clk" class:clk-z={part.zone === 'utc'} aria-hidden="true">
@@ -25,7 +39,7 @@
       <span class="clk-l">{part.label}</span>
     </span>
   {/each}
-</div>
+</button>
 
 <style>
   .clock {
@@ -34,9 +48,12 @@
     height: 40px;
     padding: 0 6px;
     margin-left: 4px;
+    border: 0;
     border-radius: var(--shape-full);
     background-color: var(--md-sys-color-surface-lowest);
     color: var(--md-sys-color-on-surface);
+    cursor: pointer;
+    --sl-c: var(--md-sys-color-on-surface);
   }
 
   :global([data-mode='dark']) .clock {

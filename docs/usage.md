@@ -17,7 +17,7 @@
 
 ![The board in light mode](images/board-light.png)
 
-- **Top bar:** the name, the clock (local time, UTC or both), the search field, the bell with the count of notifications waiting, **Themes** (opens Settings → Appearance) and **Settings**.
+- **Top bar:** the name, the clock (local time and UTC; click it to show only local time, only UTC, or both again), the search field, the bell with the count of notifications waiting, **Themes** (opens Settings → Appearance) and **Settings**.
 - **Main boards** side by side, one to four columns depending on the window width. More boards than columns scroll sideways.
 - **Standby** along the bottom: tucked boards, each shown as a slim header.
 - **New task** at the bottom right opens quick add.
