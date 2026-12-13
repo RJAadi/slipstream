@@ -30,6 +30,19 @@ test('a fourth main board gets an edge cue that brings it into view', async ({ p
   await expect(page.locator('.boards-area')).toHaveAttribute('data-off', 'before');
 });
 
+test('with two boards out of view, each cue counts the others on its own side', async ({ page, api }) => {
+  await api.loadDemo();
+  for (const [i, name] of ['Side projects', 'Garden'].entries()) {
+    await api.post('/api/boards', { name, placement: 'main', position: 99 + i, sortMode: 'eta', faceFields: [], cardFields: [] });
+  }
+  await openBoard(page);
+  await expect(page.getByRole('button', { name: 'Show Side projects (1 more after it)' })).toBeVisible();
+
+  // Scrolled to the end, Operations and Home are out of view to the left: Home is the nearer
+  await page.locator('.boards').evaluate((row) => row.scrollTo({ left: row.scrollWidth, behavior: 'instant' }));
+  await expect(page.getByRole('button', { name: 'Show Home (1 more before it)' })).toBeVisible();
+});
+
 test('strip chips that don\'t fit give way to a +N chip, never clipped mid-word', async ({ page, api }) => {
   await api.loadDemo();
   const fields = await api.get<{ id: string; key: string; label: string; builtin: boolean }[]>('/api/fields');

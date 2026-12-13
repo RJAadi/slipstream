@@ -30,7 +30,7 @@ export function offBoards(boards: readonly (Span & { name: string })[], view: Sp
   };
 }
 
-/** The cue's name: the board it brings into view, and how many more lie beyond it. */
-export function edgeLabel(edge: Edge): string {
-  return edge.count > 1 ? `Show ${edge.name} (${edge.count - 1} more after it)` : `Show ${edge.name}`;
+/** The cue's name: the board it brings into view, and how many more lie beyond it, on the cue's side. */
+export function edgeLabel(edge: Edge, side: 'before' | 'after'): string {
+  return edge.count > 1 ? `Show ${edge.name} (${edge.count - 1} more ${side} it)` : `Show ${edge.name}`;
 }

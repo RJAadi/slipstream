@@ -83,12 +83,12 @@
     {/each}
   </div>
   {#if before}
-    <button type="button" class="edge edge-l sl" aria-label={edgeLabel(before)} title={edgeLabel(before)} onclick={() => step(-1)}>
+    <button type="button" class="edge edge-l sl" aria-label={edgeLabel(before, 'before')} title={edgeLabel(before, 'before')} onclick={() => step(-1)}>
       <Icon name="keyboard_arrow_left" size={24} />
     </button>
   {/if}
   {#if after}
-    <button type="button" class="edge edge-r sl" aria-label={edgeLabel(after)} title={edgeLabel(after)} onclick={() => step(1)}>
+    <button type="button" class="edge edge-r sl" aria-label={edgeLabel(after, 'after')} title={edgeLabel(after, 'after')} onclick={() => step(1)}>
       <Icon name="keyboard_arrow_right" size={24} />
     </button>
   {/if}

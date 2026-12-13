@@ -35,8 +35,11 @@ describe('main boards overflow', () => {
     expect(offBoards(peek, view)).toEqual({ before: null, after: { name: 'Side projects', count: 1 } });
   });
 
-  it('says which board the cue shows, and how many more there are', () => {
-    expect(edgeLabel({ name: 'Learning', count: 1 })).toBe('Show Learning');
-    expect(edgeLabel({ name: 'Learning', count: 3 })).toBe('Show Learning (2 more after it)');
+  it('says which board the cue shows, and how many more there are, on its side', () => {
+    expect(edgeLabel({ name: 'Learning', count: 1 }, 'after')).toBe('Show Learning');
+    expect(edgeLabel({ name: 'Learning', count: 3 }, 'after')).toBe('Show Learning (2 more after it)');
+    // The left cue's other boards lie before the one it names
+    expect(edgeLabel({ name: 'Home', count: 1 }, 'before')).toBe('Show Home');
+    expect(edgeLabel({ name: 'Home', count: 2 }, 'before')).toBe('Show Home (1 more before it)');
   });
 });
