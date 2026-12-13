@@ -10,6 +10,7 @@
   import EtaPill from './EtaPill.svelte';
   import { cardRequests } from '../card/open.svelte.ts';
   import { chipSegment, faceChips } from './face.ts';
+  import { fitChips } from './fitChips.ts';
   import { sectorLook } from './sector.ts';
   import { whenShort, type ClockOpts } from './when.ts';
   import { search } from '../search/search.svelte.ts';
@@ -100,18 +101,19 @@
   {/if}
 
   {#if chips.length}
-    <div class="t-fields" id={fieldsId}>
+    <div class="t-fields" id={fieldsId} use:fitChips={chips}>
       {#each chips as chip (chip.key)}
         {#if chip.kind === 'state' || chip.kind === 'repeat'}
-          <span class="fc fc-state" data-k={chipSegment(chip)}><Icon name={chip.icon} size={16} />{chip.label}</span>
+          <span class="fc fc-state" data-k={chipSegment(chip)} data-chip={chip.kind}><Icon name={chip.icon} size={16} />{chip.label}</span>
         {:else if chip.kind === 'checklist'}
-          <span class="fc" data-k="checklist"><Icon name="checklist" size={16} />{chip.label}</span>
+          <span class="fc" data-k="checklist" data-chip="checklist"><Icon name="checklist" size={16} />{chip.label}</span>
         {:else if chip.kind === 'progress'}
-          <span class="fc fc-prog" data-k="progress"><span class="bar"><b style:clip-path="inset(0 {100 - chip.value}% 0 0 round 2px)"></b></span>{chip.label}</span>
+          <span class="fc fc-prog" data-k="progress" data-chip="progress"><span class="bar"><b style:clip-path="inset(0 {100 - chip.value}% 0 0 round 2px)"></b></span>{chip.label}</span>
         {:else if chip.kind === 'select'}
           <span
             class="fc fc-sel"
             data-k={chipSegment(chip)}
+            data-chip="select"
             style:--dot-l={FLUENT_PRIMARY[chip.color]}
             style:--dot-d={FLUENT_DOT_DARK[chip.color] ?? FLUENT_PRIMARY[chip.color]}>{chip.label}</span
           >
@@ -119,6 +121,7 @@
           <a
             class="fc fc-link"
             data-k="link"
+            data-chip="link"
             href={chip.href}
             target="_blank"
             rel="noopener noreferrer"
@@ -127,6 +130,8 @@
           >
         {/if}
       {/each}
+      <!-- Stands in for the chips that don't fit (fitChips.ts) -->
+      <span class="fc fc-more" hidden><span class="n"></span><span class="vh">{' more'}</span></span>
     </div>
   {/if}
 
@@ -367,14 +372,29 @@
   }
 
   /* Narrow boards drop the trailing chips first */
+  /* A chip that doesn't fit; "+N" stands in for it */
+  .fc:global(.is-cut),
+  .fc-more[hidden] {
+    display: none;
+  }
+
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   @container bd (max-width: 400px) {
-    .t-fields > .fc:nth-child(n + 3) {
+    .t-fields > .fc:not(.fc-more):nth-child(n + 3) {
       display: none;
     }
   }
 
   @container bd (max-width: 340px) {
-    .t-fields > .fc:nth-child(n + 2) {
+    .t-fields > .fc:not(.fc-more):nth-child(n + 2) {
       display: none;
     }
   }

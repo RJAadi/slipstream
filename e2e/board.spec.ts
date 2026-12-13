@@ -29,3 +29,28 @@ test('a fourth main board gets an edge cue that brings it into view', async ({ p
   await expect(next).toHaveCount(0);
   await expect(page.locator('.boards-area')).toHaveAttribute('data-off', 'before');
 });
+
+test('strip chips that don\'t fit give way to a +N chip, never clipped mid-word', async ({ page, api }) => {
+  await api.loadDemo();
+  const fields = await api.get<{ id: string; key: string; label: string; builtin: boolean }[]>('/api/fields');
+  const id = (match: (f: (typeof fields)[number]) => boolean) => fields.find(match)!.id;
+  const ops = await api.board('Operations');
+  await api.patch(`/api/boards/${ops.id}`, {
+    version: ops.version,
+    faceFields: [id((f) => f.builtin && f.key === 'checklist'), id((f) => f.label === 'Status'), id((f) => f.label === 'Tags')],
+  });
+  await openBoard(page);
+
+  const renew = boardEl(page, 'Operations').locator('.task[data-id]').filter({ hasText: 'Renew infra certificates' });
+  await expect(renew.locator('.fc-more')).toBeVisible();
+  await expect(renew.locator('.fc-more')).toHaveText(/^\+\d more$/);
+  const clipped = await boardEl(page, 'Operations').evaluate((board) =>
+    Array.from(board.querySelectorAll<HTMLElement>('.task[data-id] .t-fields')).flatMap((row) => {
+      const right = row.getBoundingClientRect().right;
+      return Array.from(row.children)
+        .filter((chip) => (chip as HTMLElement).offsetParent && chip.getBoundingClientRect().right > right + 0.5)
+        .map((chip) => chip.textContent);
+    })
+  );
+  expect(clipped).toEqual([]);
+});
