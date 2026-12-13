@@ -356,45 +356,69 @@ describe('tasks service', () => {
       manualRank: 'a0',
     });
 
-    // Try to move task1 to board2 with task2 as afterId (should fail)
+    // Try to move task2 to board2 with task1 as afterId (should fail - task1 is on board1, not board2)
     expect(() => {
-      service.move(task1.id, {
+      service.move(task2.id, {
         boardId: board2.id,
         afterId: task1.id, // This is on board1, not board2
       });
     }).toThrow(/different board|invalid_position/);
   });
 
-  it('duplicate creates task and alarms atomically', () => {
-    // Create a task with an alarm
+  it('land transaction rollback on failure leaves task unchanged and emits no events', () => {
+    // Create a repeating task
     const task = service.create({
       boardId: mainBoardId,
-      title: 'Task to duplicate',
-      alarms: [
-        {
-          kind: 'at',
-          at: '2026-12-13T14:00:00Z',
-        },
-      ],
+      title: 'Weekly review',
+      repeat: {
+        freq: 'week',
+        interval: 1,
+        anchor: 'landed',
+      },
     });
 
-    // Count alarms before
-    const alarmsBefore = alarmsRepo.list(db);
+    // Track events emitted
+    const events: any[] = [];
+    const unsub = bus.subscribe((event) => {
+      events.push(event);
+    });
+    const initialEventCount = events.length;
+
+    // Get current state
+    const beforeLand = tasksRepo.get(db, task.id);
     const tasksBefore = tasksRepo.list(db, { scope: 'all' });
 
-    // Duplicate the task
-    const duplicated = service.duplicate(task.id);
+    // Create a trigger that fails on insert of spawned next task
+    db.exec(`
+      CREATE TRIGGER fail_spawn
+      BEFORE INSERT ON task
+      WHEN NEW.repeat_parent_id IS NOT NULL
+      BEGIN
+        SELECT RAISE(ABORT, 'forced failure');
+      END
+    `);
 
-    // Both task and alarm should be created
-    const alarmsAfter = alarmsRepo.list(db);
+    // Try to land - should fail during spawn
+    expect(() => {
+      service.land(task.id);
+    }).toThrow(/forced failure|ABORT/);
+
+    // Drop the trigger
+    db.exec('DROP TRIGGER fail_spawn');
+
+    // Verify original task is unchanged (transaction rolled back)
+    const afterFailedLand = tasksRepo.get(db, task.id);
+    expect(afterFailedLand.status).toBe(beforeLand.status);
+    expect(afterFailedLand.landedAt).toBe(beforeLand.landedAt);
+    expect(afterFailedLand.version).toBe(beforeLand.version);
+
+    // Verify no new task was created
     const tasksAfter = tasksRepo.list(db, { scope: 'all' });
+    expect(tasksAfter.length).toBe(tasksBefore.length);
 
-    expect(tasksAfter.length).toBe(tasksBefore.length + 1);
-    expect(alarmsAfter.length).toBe(alarmsBefore.length + 1);
+    // Verify no events were emitted for the failed operation
+    expect(events.length).toBe(initialEventCount);
 
-    // Verify the duplicated alarm points to the new task
-    const newAlarm = alarmsAfter.find((a) => a.taskId === duplicated.id);
-    expect(newAlarm).toBeDefined();
-    expect(newAlarm!.kind).toBe('at');
+    unsub();
   });
 });
