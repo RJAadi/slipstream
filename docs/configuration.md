@@ -22,7 +22,7 @@ The server reads a few environment variables at start. Everything else is set in
 | `SLIPSTREAM_PASSCODE` | unset | unset | Passcode to set at start when none is stored yet, 4 to 128 characters. A value outside that range stops the server at start. See [Passcode and sessions](#passcode-and-sessions). |
 | `PUBLIC_URL` | unset | unset | The address the instance is reached at, such as `https://slipstream.example.com`. Used for the click-through link and the Acknowledge button in ntfy notifications. Trailing slashes are removed. |
 | `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning, and the server uses UTC. See [Time zone](#time-zone). |
-| `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
+| `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` and `X-Forwarded-Proto` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
 
 `deploy/compose.yaml` lists each of them as a commented entry. `deploy/k8s/deployment.yaml` sets `HOST`, `PORT` and `DATA_DIR`, reads `SLIPSTREAM_PASSCODE` from an optional Secret, and has a commented `TRUST_PROXY` entry.
 
@@ -40,6 +40,8 @@ Off by default. The server then uses the address of the TCP connection as the cl
 Any other value stops the server at start with a one-line message that names `TRUST_PROXY`. `true`, `false`, `off` and the address names are case-insensitive.
 
 A proxy adds the address it received the request from at the right of `X-Forwarded-For`, after any entries the client sent. A hop count and an address list read the entry the proxy added, so a client can't choose its own address. With `true`, a client chooses the left-most entry by sending the header itself, so use `true` only behind a proxy that replaces `X-Forwarded-For` instead of appending to it. A hop count trusts the TCP connection's peer whatever its address: use one only when clients can reach Slipstream through the proxy alone, and otherwise list the proxy's addresses.
+
+`X-Forwarded-Proto` is read when the TCP connection's peer is trusted. A request that a trusted proxy forwards with `X-Forwarded-Proto: https` gets a `Secure` session cookie (see [Passcode and sessions](#passcode-and-sessions)).
 
 ## Time zone
 
@@ -60,7 +62,7 @@ While `HOST` is not a loopback address and no passcode is set, a banner across t
 Slipstream serves plain HTTP. For HTTPS, put it behind a reverse proxy that terminates TLS (Caddy, nginx, Traefik, a Kubernetes ingress) and forward all paths to port 4780. Then:
 
 - set `PUBLIC_URL` to the HTTPS address;
-- set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client;
+- set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client and the session cookie is marked `Secure`;
 - make sure the proxy does not buffer `/api/events`, the server-sent event stream that keeps tabs up to date. With nginx, set `proxy_buffering off;` for it. The stream sends a keep-alive comment every 25 s.
 
 A minimal Caddy site, for example:
@@ -135,9 +137,9 @@ A passcode is 4 to 128 characters and is stored as a scrypt hash. Set it in one 
 |---|---|---|
 | A sign-in lasts (days) | 30 | 1 to 365 |
 
-A sign-in expires that many days after it was made. Shortening the length applies to existing sign-ins as well. Lengthening it applies to new sign-ins only, because each browser keeps its cookie for the length that was set when it signed in. **Sign out everywhere** (only with a passcode set) ends every sign-in in every browser, this one included.
+A sign-in expires that many days after it was made, using the length currently set, so shortening or lengthening it applies to existing sign-ins as well. **Sign out everywhere** (only with a passcode set) ends every sign-in in every browser, this one included.
 
-The session cookie is `slipstream_session`: `HttpOnly`, `SameSite=Strict`, path `/`, and as long-lived as the sign-in.
+The session cookie is `slipstream_session`: `HttpOnly`, `SameSite=Strict`, path `/`, and a `Max-Age` of 365 days, the longest a sign-in can last, so the server's check alone ends a sign-in. It is `Secure` when a proxy trusted by [`TRUST_PROXY`](#trust_proxy) forwards the request with `X-Forwarded-Proto: https`. Over plain HTTP it is not, so signing in works on `localhost` and on a LAN address.
 
 ### Sign-in back-off
 

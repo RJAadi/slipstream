@@ -4,6 +4,7 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { SESSION_DAYS } from '../../../shared/src/schemas.ts';
 
 const SESSION_COOKIE_NAME = 'slipstream_session';
 
@@ -119,14 +120,20 @@ export function sessionExpiresAt(cookie: string, sessionDays: number): number | 
 }
 
 /**
- * Get session cookie options for set-cookie
+ * Options for setting the session cookie. Its Max-Age is the longest a session
+ * can last, so the browser keeps it through any later change of the session
+ * length and the server's check (iat + the current sessionDays) alone decides
+ * when it ends. `secure` adds Secure: pass whether the request came over
+ * HTTPS (request.protocol, which honours TRUST_PROXY), so plain http on
+ * localhost or a LAN still signs in.
  */
-export function getSessionCookieOptions(days: number) {
+export function getSessionCookieOptions(secure: boolean) {
   return {
     httpOnly: true,
     sameSite: 'strict' as const,
     path: '/',
-    maxAge: days * 86400, // seconds
+    secure,
+    maxAge: SESSION_DAYS.max * 86400, // seconds
   };
 }
 

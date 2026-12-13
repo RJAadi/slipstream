@@ -205,9 +205,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const sessionDays = settings.security.sessionDays;
 
     const sessionValue = issueSession(secret, epoch, sessionDays, now);
-    const cookieOptions = getSessionCookieOptions(sessionDays);
-
-    reply.setCookie(SESSION_COOKIE_NAME, sessionValue, cookieOptions);
+    reply.setCookie(SESSION_COOKIE_NAME, sessionValue, getSessionCookieOptions(request.protocol === 'https'));
     return { ok: true };
   });
 
