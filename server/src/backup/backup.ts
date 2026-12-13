@@ -255,12 +255,24 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * it finds and leaves anything else for the schema to reject.
  */
 export const upgraders: Record<number, (file: unknown) => unknown> = {
-  // Schema 2 gave templates a position: a schema-1 file's templates take their place in the file.
+  // Schema 2 gave templates a position: sort by (name, id) and assign 0..n-1, matching the migration.
   1: (file) => {
     const upgraded: Record<string, unknown> = { ...(file as Record<string, unknown>), schemaVersion: 2 };
     const { data } = upgraded;
     if (isRecord(data) && Array.isArray(data.templates)) {
-      const templates = data.templates.map((t: unknown, position) => (isRecord(t) ? { ...t, position } : t));
+      const sorted = data.templates
+        .slice()
+        .sort((a: unknown, b: unknown) => {
+          if (!isRecord(a) || !isRecord(b)) return 0;
+          const nameA = String(a.name ?? '');
+          const nameB = String(b.name ?? '');
+          const nameCmp = nameA.localeCompare(nameB);
+          if (nameCmp !== 0) return nameCmp;
+          const idA = String(a.id ?? '');
+          const idB = String(b.id ?? '');
+          return idA.localeCompare(idB);
+        });
+      const templates = sorted.map((t: unknown, position) => (isRecord(t) ? { ...t, position } : t));
       upgraded.data = { ...data, templates };
     }
     return upgraded;

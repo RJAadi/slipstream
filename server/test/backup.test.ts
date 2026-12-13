@@ -166,16 +166,23 @@ describe('backup and restore', () => {
     expect(snapshot()).toEqual(data);
   });
 
-  it('› a schema-1 backup restores into the current schema, its templates in file order', async () => {
+  it('› a schema-1 backup restores into the current schema, its templates in (name, id) order', async () => {
+    // Add templates with names that will be out of order when reversed
     templatesRepo.insert(db, { name: 'Change request', defaults: {} }, iso(T0));
+    templatesRepo.insert(db, { name: 'Aa First', defaults: {} }, iso(T0 + 1));
     const restore = (payload: unknown) =>
       app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: payload as object });
     // A file as schema 1 wrote it: templates have no position.
     const v1 = structuredClone(exportAll(db, { includeSecrets: false, now: T0 })) as any;
     v1.schemaVersion = 1;
-    v1.data.templates = v1.data.templates.map(({ position: _position, ...template }: any) => template).reverse();
-    const fileOrder = v1.data.templates.map((t: any) => t.name);
-    expect(fileOrder).toHaveLength(2);
+    // Remove positions and put them in explicit order that differs from (name, id) sort
+    const templates = v1.data.templates.map(({ position: _position, ...template }: any) => template);
+    // Put in reverse alphabetical order: Weekly, Change, Aa
+    v1.data.templates = [
+      templates.find((t: any) => t.name === 'Weekly review'),
+      templates.find((t: any) => t.name === 'Change request'),
+      templates.find((t: any) => t.name === 'Aa First'),
+    ];
     const before = snapshot();
 
     // Rows the API could not have written are still refused, and an upgrade never crashes on junk.
@@ -196,9 +203,13 @@ describe('backup and restore', () => {
 
     const res = await restore(v1);
     expect(res.statusCode).toBe(200);
-    expect(templatesRepo.list(db).map((t) => [t.name, t.position])).toEqual(
-      fileOrder.map((name: string, i: number) => [name, i])
-    );
+    // After upgrade, templates should be in (name, id) order, same as the migration would give
+    const restored = templatesRepo.list(db).map((t) => [t.name, t.position]);
+    const sortedByNameId = v1.data.templates
+      .slice()
+      .sort((a: any, b: any) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map((t: any, i: number) => [t.name, i]);
+    expect(restored).toEqual(sortedByNameId);
   });
 
   it('› restore writes safety backup first', () => {
