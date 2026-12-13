@@ -81,7 +81,8 @@ export const api = {
     patch: (id: string, patch: unknown): Promise<Board> => send('PATCH', `/api/boards/${enc(id)}`, patch),
     delete: (id: string, moveTasksTo?: string): Promise<{ ok: boolean }> =>
       send('DELETE', `/api/boards/${enc(id)}${moveTasksTo ? `?moveTasksTo=${enc(moveTasksTo)}` : ''}`),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/boards/reorder', { ids }),
+    /** The rows whose place changed come back, with their new versions. */
+    reorder: (ids: string[]): Promise<{ ok: boolean; moved: Board[] }> => send('POST', '/api/boards/reorder', { ids }),
     /** Manual, with these tasks ranked in this order (the rest after): the board and the tasks whose rank changed. */
     manualOrder: (id: string, ids: string[]): Promise<{ board: Board; tasks: Task[] }> =>
       send('POST', `/api/boards/${enc(id)}/manual-order`, { ids }),
@@ -93,7 +94,8 @@ export const api = {
     create: (data: unknown): Promise<Sector> => send('POST', '/api/sectors', data),
     patch: (id: string, patch: unknown): Promise<Sector> => send('PATCH', `/api/sectors/${enc(id)}`, patch),
     delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/sectors/${enc(id)}`),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/sectors/reorder', { ids }),
+    /** The rows whose place changed come back, with their new versions. */
+    reorder: (ids: string[]): Promise<{ ok: boolean; moved: Sector[] }> => send('POST', '/api/sectors/reorder', { ids }),
   },
 
   fields: {
@@ -102,7 +104,8 @@ export const api = {
     create: (data: unknown): Promise<FieldDef> => send('POST', '/api/fields', data),
     patch: (id: string, patch: unknown): Promise<FieldDef> => send('PATCH', `/api/fields/${enc(id)}`, patch),
     delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/fields/${enc(id)}`),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/fields/reorder', { ids }),
+    /** The rows whose place changed come back, with their new versions. */
+    reorder: (ids: string[]): Promise<{ ok: boolean; moved: FieldDef[] }> => send('POST', '/api/fields/reorder', { ids }),
   },
 
   tasks: {
@@ -145,7 +148,8 @@ export const api = {
     create: (data: unknown): Promise<Template> => send('POST', '/api/templates', data),
     patch: (id: string, patch: unknown): Promise<Template> => send('PATCH', `/api/templates/${enc(id)}`, patch),
     delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/templates/${enc(id)}`),
-    reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/templates/reorder', { ids }),
+    /** The rows whose place changed come back, with their new versions. */
+    reorder: (ids: string[]): Promise<{ ok: boolean; moved: Template[] }> => send('POST', '/api/templates/reorder', { ids }),
   },
 
   notifications: {

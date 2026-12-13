@@ -98,7 +98,7 @@ describe('saving a board, sector, field or template as you go', () => {
   });
 
   it('reorders at once and puts the old order back when the server refuses', async () => {
-    vi.mocked(api.sectors.reorder).mockResolvedValueOnce({ ok: true });
+    vi.mocked(api.sectors.reorder).mockResolvedValueOnce({ ok: true, moved: [] });
     expect(await state.reorderCatalog('sector', ['s2', 's1'])).toBe(true);
     expect(api.sectors.reorder).toHaveBeenCalledWith(['s2', 's1']);
     expect(sectors().map((s) => [s.id, s.position])).toEqual([['s1', 1], ['s2', 0]]);
@@ -107,5 +107,87 @@ describe('saving a board, sector, field or template as you go', () => {
     expect(await state.reorderCatalog('sector', ['s1', 's2'])).toBe(false);
     expect(sectors().map((s) => [s.id, s.position])).toEqual([['s1', 1], ['s2', 0]]);
     expect(state.snackbarMessage).toBe('Couldn’t save the new order');
+  });
+
+  describe('a reorder and the changes around it', () => {
+    beforeEach(() => {
+      state = new AppState({
+        ...boardsBootstrap(),
+        sectors: [
+          sector('s1', 'Infra', { version: 3, position: 0 }),
+          sector('s2', 'Review', { version: 1, position: 1 }),
+          sector('s3', 'Garden', { version: 1, position: 2 }),
+        ],
+      });
+    });
+    const moved = () => [
+      { ...state.sectorsById.get('s2')!, position: 0, version: 2 },
+      { ...state.sectorsById.get('s1')!, position: 1, version: 4 },
+    ];
+    const echo = (version: number) => async (id: string, p: any) => ({ ...state.sectorsById.get(id)!, ...p, version });
+
+    it('a change to a row that did not move goes out with its own version, so no 409', async () => {
+      vi.mocked(api.sectors.reorder).mockResolvedValueOnce({ ok: true, moved: moved() });
+      vi.mocked(api.sectors.patch).mockImplementationOnce(echo(2));
+      expect(await state.reorderCatalog('sector', ['s2', 's1', 's3'])).toBe(true);
+      expect(await state.patchCatalog('sector', 's3', { name: 'Garden jobs' })).toBe(true);
+      expect(api.sectors.patch).toHaveBeenCalledWith('s3', { name: 'Garden jobs', version: 1 });
+      expect(state.snackbarMessage).toBeNull();
+    });
+
+    it('the moved rows take the versions the reorder gave them', async () => {
+      vi.mocked(api.sectors.reorder).mockResolvedValueOnce({ ok: true, moved: moved() });
+      vi.mocked(api.sectors.patch).mockImplementationOnce(echo(5));
+      await state.reorderCatalog('sector', ['s2', 's1', 's3']);
+      expect(state.sectorsById.get('s1')).toMatchObject({ position: 1, version: 4 });
+      expect(state.sectorsById.get('s2')).toMatchObject({ position: 0, version: 2 });
+      await state.patchCatalog('sector', 's1', { name: 'Infrastructure' });
+      expect(api.sectors.patch).toHaveBeenCalledWith('s1', { name: 'Infrastructure', version: 4 });
+    });
+
+    it('a change to a moved row made while the reorder is on its way waits for it, then goes with the new version', async () => {
+      const answer = deferred<{ ok: boolean; moved: Sector[] }>();
+      vi.mocked(api.sectors.reorder).mockReturnValueOnce(answer.promise);
+      vi.mocked(api.sectors.patch).mockImplementationOnce(echo(5));
+      const reorder = state.reorderCatalog('sector', ['s2', 's1', 's3']);
+      const change = state.patchCatalog('sector', 's1', { name: 'Infrastructure' });
+      await flush();
+      expect(api.sectors.patch).not.toHaveBeenCalled();
+      // Shown at once, in its new place
+      expect(state.sectorsById.get('s1')).toMatchObject({ name: 'Infrastructure', position: 1 });
+      answer.resolve({ ok: true, moved: moved() });
+      expect(await reorder).toBe(true);
+      expect(await change).toBe(true);
+      expect(api.sectors.patch).toHaveBeenCalledWith('s1', { name: 'Infrastructure', version: 4 });
+      expect(state.sectorsById.get('s1')).toMatchObject({ name: 'Infrastructure', position: 1, version: 5 });
+    });
+
+    it('a reorder waits for a change already on its way, and keeps the new order on screen meanwhile', async () => {
+      const first = deferred<Sector>();
+      vi.mocked(api.sectors.patch).mockReturnValueOnce(first.promise);
+      const change = state.patchCatalog('sector', 's1', { name: 'Infrastructure' });
+      vi.mocked(api.sectors.reorder).mockImplementationOnce(async () => ({
+        ok: true,
+        moved: [
+          { ...state.sectorsById.get('s2')!, position: 0, version: 2 },
+          { ...state.sectorsById.get('s1')!, position: 1, version: 5 },
+        ],
+      }));
+      const reorder = state.reorderCatalog('sector', ['s2', 's1', 's3']);
+      await flush();
+      expect(api.sectors.reorder).not.toHaveBeenCalled();
+      // The change comes back with the old place; the new order stays on screen
+      first.resolve({ ...sector('s1', 'Infrastructure'), position: 0, version: 4 });
+      expect(await change).toBe(true);
+      expect(state.sectorsById.get('s1')!.position).toBe(1);
+      expect(await reorder).toBe(true);
+      expect(api.sectors.reorder).toHaveBeenCalledWith(['s2', 's1', 's3']);
+      expect(state.sectorsById.get('s1')).toMatchObject({ name: 'Infrastructure', position: 1, version: 5 });
+    });
+
+    it('an older pushed copy of a row does not replace a newer one', () => {
+      state.apply({ type: 'upsert', entity: 'sector', data: { ...sector('s1', 'Old copy'), version: 2 } });
+      expect(state.sectorsById.get('s1')).toMatchObject({ name: 'Infra', version: 3 });
+    });
   });
 });

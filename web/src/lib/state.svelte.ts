@@ -52,12 +52,28 @@ export type CatalogRowOf<E extends CatalogEntity> = {
   template: Template;
 }[E];
 
+/**
+ * One change to a catalog row: `patch` is shown at once and sent as a PATCH with
+ * the row's version, unless it has its own `send` (a board's manual order),
+ * which answers with the row as it is then.
+ */
+interface CatalogChange {
+  patch: Record<string, unknown>;
+  send?: () => Promise<CatalogRow>;
+  done: (ok: boolean) => void;
+  fail: (error: unknown) => void;
+}
+
 /** A catalog row's changes the server hasn't answered yet, on its last copy from the server. */
 interface CatalogQueue {
   entity: CatalogEntity;
   base: CatalogRow;
-  changes: { patch: Record<string, unknown>; done: (ok: boolean) => void; fail: (error: unknown) => void }[];
+  changes: CatalogChange[];
+  /** The PATCH on its way now, settled either way; a reorder of these rows waits for it. */
+  inflight: Promise<void> | null;
 }
+
+const CATALOG_ENTITIES = new Set<string>(['board', 'sector', 'field', 'template']);
 
 function catalogApi(entity: CatalogEntity) {
   switch (entity) {
@@ -231,6 +247,16 @@ export class AppState {
 
   /** The changes on their way per catalog row, by `entity:id`. */
   private catalogPending = new Map<string, CatalogQueue>();
+  /** A reorder on its way, per kind of row: changes to those rows wait for it (it changes their versions). */
+  private catalogGates = new Map<CatalogEntity, Promise<void>>();
+  /** The order a reorder on its way shows (position by id), kept on screen over any copy that comes back meanwhile. */
+  private catalogOrders = new Map<CatalogEntity, Map<Id, number>>();
+
+  /** A row as it shows: in the place a reorder on its way gives it. */
+  private placed<T extends CatalogRow>(entity: CatalogEntity, row: T): T {
+    const position = this.catalogOrders.get(entity)?.get(row.id);
+    return position === undefined || position === row.position ? row : { ...row, position };
+  }
 
   private catalogList(entity: CatalogEntity): CatalogRow[] {
     return this.getCollection(entity) as CatalogRow[];
@@ -242,7 +268,7 @@ export class AppState {
     for (const change of queue.changes) Object.assign(shown, change.patch);
     const list = this.catalogList(queue.entity);
     const idx = list.findIndex((row) => row.id === id);
-    if (idx >= 0) list[idx] = shown;
+    if (idx >= 0) list[idx] = this.placed(queue.entity, shown);
   }
 
   /**
@@ -255,17 +281,22 @@ export class AppState {
    * refusal takes the change back off and rejects with the error.
    */
   patchCatalog<E extends CatalogEntity>(entity: E, id: Id, patch: Partial<CatalogRowOf<E>>): Promise<boolean> {
+    return this.queueCatalog(entity, id, patch as Record<string, unknown>);
+  }
+
+  /** Line a change up behind the row's others (see patchCatalog). */
+  private queueCatalog(entity: CatalogEntity, id: Id, patch: Record<string, unknown>, send?: () => Promise<CatalogRow>): Promise<boolean> {
     const key = `${entity}:${id}`;
     let queue = this.catalogPending.get(key);
     if (!queue) {
       const row = this.catalogList(entity).find((r) => r.id === id);
       if (!row) return Promise.resolve(false);
-      queue = { entity, base: $state.snapshot(row) as CatalogRow, changes: [] };
+      queue = { entity, base: $state.snapshot(row) as CatalogRow, changes: [], inflight: null };
       this.catalogPending.set(key, queue);
     }
     const q = queue;
     const done = new Promise<boolean>((resolve, reject) => {
-      q.changes.push({ patch: patch as Record<string, unknown>, done: resolve, fail: reject });
+      q.changes.push({ patch, send, done: resolve, fail: reject });
     });
     this.showCatalog(id, q);
     if (q.changes.length === 1) void this.sendCatalog(key, id, q);
@@ -275,11 +306,19 @@ export class AppState {
   private async sendCatalog(key: string, id: Id, queue: CatalogQueue): Promise<void> {
     const rows = catalogApi(queue.entity);
     while (queue.changes.length) {
+      // A reorder of these rows on its way goes first: the rows it moves come back with new versions
+      const gate = this.catalogGates.get(queue.entity);
+      if (gate) await gate;
       const change = queue.changes[0];
       let ok = true;
       let failure: unknown = null;
       try {
-        const updated = (await rows.patch(id, { ...change.patch, version: queue.base.version })) as CatalogRow;
+        const sent = change.send ? change.send() : (rows.patch(id, { ...change.patch, version: queue.base.version }) as Promise<CatalogRow>);
+        queue.inflight = sent.then(
+          () => {},
+          () => {}
+        );
+        const updated = await sent;
         if (updated.version >= queue.base.version) queue.base = updated;
       } catch (error) {
         ok = false;
@@ -295,6 +334,7 @@ export class AppState {
           failure = error ?? new Error('Request failed');
         }
       }
+      queue.inflight = null;
       queue.changes.shift();
       this.showCatalog(id, queue);
       if (failure) change.fail(failure);
@@ -307,6 +347,11 @@ export class AppState {
    * A new order for every board, sector, field or template (`ids`, all of them,
    * first to last): shown at once, saved with one reorder call, and put back as
    * it was if the server refuses. Whether it was saved.
+   *
+   * The server writes only the rows that move, and each comes back with its new
+   * version, which is taken in at once (its event can come later), so the next
+   * change to it goes with the right version. A change to one of these rows
+   * already on its way is sent first; one made meanwhile waits for the reorder.
    */
   async reorderCatalog(entity: CatalogEntity, ids: Id[]): Promise<boolean> {
     const list = this.catalogList(entity);
@@ -316,39 +361,66 @@ export class AppState {
         const p = position(row.id);
         if (p !== undefined && p !== row.position) list[i] = { ...row, position: p } as CatalogRow;
       });
-      for (const [key, queue] of this.catalogPending) {
-        const p = key.startsWith(`${entity}:`) ? position(queue.base.id) : undefined;
+      for (const queue of this.catalogQueues(entity)) {
+        const p = position(queue.base.id);
         if (p !== undefined) queue.base = { ...queue.base, position: p } as CatalogRow;
       }
     };
-    place((id) => (ids.includes(id) ? ids.indexOf(id) : undefined));
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const stopShowing = () => {
+      if (this.catalogOrders.get(entity) === order) this.catalogOrders.delete(entity);
+    };
+    this.catalogOrders.set(entity, order);
+    place((id) => order.get(id));
+
+    const previous = this.catalogGates.get(entity);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    this.catalogGates.set(entity, gate);
     try {
-      await catalogApi(entity).reorder(ids);
+      if (previous) await previous;
+      await Promise.all(this.catalogQueues(entity).map((queue) => queue.inflight));
+      const { moved } = await catalogApi(entity).reorder(ids);
+      stopShowing();
+      for (const row of moved ?? []) this.apply({ type: 'upsert', entity, data: row } as ServerEvent);
       return true;
     } catch {
+      stopShowing();
       place((id) => before.get(id));
       this.toast('Couldn’t save the new order');
       return false;
+    } finally {
+      release();
+      if (this.catalogGates.get(entity) === gate) this.catalogGates.delete(entity);
     }
+  }
+
+  private catalogQueues(entity: CatalogEntity): CatalogQueue[] {
+    return [...this.catalogPending.values()].filter((queue) => queue.entity === entity);
   }
 
   /**
    * Make a board manual with its active tasks in this order (top first), so it
    * goes on showing them so; the server ranks them, its other tasks after. Not
    * optimistic: the new ranks and the board arrive together, so the board never
-   * shows its old ranks as a manual order. Whether it worked.
+   * shows its old ranks as a manual order. It goes in line with the board's
+   * other changes, after any already on its way (it changes the board's
+   * version). Whether it worked.
    */
   async setManualOrder(id: Id, ids: Id[]): Promise<boolean> {
-    try {
+    const send = async () => {
       const { board, tasks } = await api.boards.manualOrder(id, ids);
       for (const task of tasks) this.apply({ type: 'upsert', entity: 'task', data: task });
-      this.apply({ type: 'upsert', entity: 'board', data: board });
-      return true;
+      return board;
+    };
+    try {
+      return await this.queueCatalog('board', id, {}, send);
     } catch {
       this.toast('Couldn’t switch to manual order');
       return false;
     }
   }
+
 
   /** Take in a bootstrap; returns its unacknowledged notifications this tab never had. */
   private loadBootstrap(data: Bootstrap): Notification[] {
@@ -428,6 +500,11 @@ export class AppState {
         // A late copy older than what is here changes nothing
         if (incoming.version < (collection[idx] as Task).version) return;
         collection[idx] = incoming;
+      } else if (idx >= 0 && CATALOG_ENTITIES.has(entity)) {
+        const incoming = data as CatalogRow;
+        // A late copy older than what is here changes nothing
+        if (incoming.version < (collection[idx] as CatalogRow).version) return;
+        collection[idx] = this.placed(entity as CatalogEntity, incoming) as any;
       } else if (idx >= 0) {
         collection[idx] = data as any;
       } else {
