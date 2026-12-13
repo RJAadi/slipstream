@@ -183,8 +183,10 @@
     touch-action: none;
   }
 
+  /* A row whose controls start lower (a floating label above an outlined field) moves the handle with them */
   .dense .rl-handle {
     height: 48px;
+    margin-top: var(--rl-handle-top, 0px);
   }
 
   .rl-handle:hover {

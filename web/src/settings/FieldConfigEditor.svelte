@@ -63,22 +63,24 @@
     <span class="st-cap">Options</span>
     <p class="st-hint">{type === 'select' ? 'A task picks one of them.' : 'A task picks any of them.'} Their colours show on the chips.</p>
     {#if options.length}
-      <ReorderList dense items={options} label="Options" name={(o) => o.label || 'Option'} {reduced} onreorder={(ids) => setOptions(ids.map((id) => options.find((o) => o.id === id)!))}>
-        {#snippet row(o)}
-          {@const i = options.indexOf(o)}
-          <div class="fc-option">
-            <SwatchPicker compact label="Colour of {o.label || 'this option'}" value={o.color} onchange={(color) => setOptions(options.map((x) => (x.id === o.id ? { ...x, color } : x)))} />
-            <TextField
-              label="Option"
-              value={o.label}
-              maxlength={40}
-              error={issue(`options.${i}.label`) ?? issue(`options.${i}.color`)}
-              onsave={(t) => setOptions(options.map((x) => (x.id === o.id ? { ...x, label: t.trim() } : x)))}
-            />
-            <IconButton size="sm" icon="close" ariaLabel="Remove {o.label || 'this option'}" onclick={() => setOptions(options.filter((x) => x.id !== o.id))} />
-          </div>
-        {/snippet}
-      </ReorderList>
+      <div class="fc-options">
+        <ReorderList dense items={options} label="Options" name={(o) => o.label || 'Option'} {reduced} onreorder={(ids) => setOptions(ids.map((id) => options.find((o) => o.id === id)!))}>
+          {#snippet row(o)}
+            {@const i = options.indexOf(o)}
+            <div class="fc-option">
+              <SwatchPicker compact label="Colour of {o.label || 'this option'}" value={o.color} onchange={(color) => setOptions(options.map((x) => (x.id === o.id ? { ...x, color } : x)))} />
+              <TextField
+                label="Option"
+                value={o.label}
+                maxlength={40}
+                error={issue(`options.${i}.label`) ?? issue(`options.${i}.color`)}
+                onsave={(t) => setOptions(options.map((x) => (x.id === o.id ? { ...x, label: t.trim() } : x)))}
+              />
+              <IconButton size="sm" icon="close" ariaLabel="Remove {o.label || 'this option'}" onclick={() => setOptions(options.filter((x) => x.id !== o.id))} />
+            </div>
+          {/snippet}
+        </ReorderList>
+      </div>
     {/if}
     {#if issue('options')}<p class="st-hint err" role="alert">{issue('options')}</p>{/if}
     <div><Button variant="text" icon="add" small onclick={addOption}>Add an option</Button></div>
@@ -108,6 +110,11 @@
 <style>
   .fc-four {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* The handle's centre on the option field's: 4 px of row padding, then the 56 px field (the swatch and remove sit 8 px in) */
+  .fc-options {
+    --rl-handle-top: 8px;
   }
 
   .fc-option {
