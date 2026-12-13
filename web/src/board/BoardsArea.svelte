@@ -1,13 +1,17 @@
 <!--
   The main boards, side by side and full height. One to four columns follow the
   window width; more boards than columns scroll sideways, snapping to a board.
+  A side with boards out of view fades at its edge and gets a button that
+  names the nearest one (overflow.ts) and scrolls it in.
 -->
 <script lang="ts">
   import { MediaQuery } from 'svelte/reactivity';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import { reducedMotion } from '../motion/tokens.ts';
+  import Icon from '../ui/Icon.svelte';
   import Board from './Board.svelte';
+  import { edgeLabel, offBoards, type Edge } from './overflow.ts';
   import type { ClockOpts } from './when.ts';
 
   interface Props {
@@ -15,33 +19,89 @@
     time: TimeStore;
   }
 
-  let { state, time }: Props = $props();
+  let { state: app, time }: Props = $props();
 
   const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(reducedMotion(state.settings.display.motion, osReduced.current));
+  const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
 
   const clock = $derived<ClockOpts>({
-    tz: state.settings.display.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    hour12: state.settings.display.clock.hour12,
+    tz: app.settings.display.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    hour12: app.settings.display.clock.hour12,
   });
 
   const mainBoards = $derived(
-    state.boards.filter((b) => b.placement === 'main').sort((a, b) => a.position - b.position)
+    app.boards.filter((b) => b.placement === 'main').sort((a, b) => a.position - b.position)
   );
+
+  // ---- Boards out of view ----
+  let row = $state<HTMLDivElement>();
+  let before = $state<Edge | null>(null);
+  let after = $state<Edge | null>(null);
+  const off = $derived(before && after ? 'both' : before ? 'before' : after ? 'after' : undefined);
+
+  function measure() {
+    if (!row) return;
+    const view = row.getBoundingClientRect();
+    const boards = Array.from(row.querySelectorAll<HTMLElement>(':scope > .board'), (el) => {
+      const r = el.getBoundingClientRect();
+      return { name: el.querySelector('.bh-name')?.textContent?.trim() ?? '', left: r.left, right: r.right };
+    });
+    const next = offBoards(boards, { left: view.left, right: view.right });
+    if (next.before?.name !== before?.name || next.before?.count !== before?.count) before = next.before;
+    if (next.after?.name !== after?.name || next.after?.count !== after?.count) after = next.after;
+  }
+
+  $effect(() => {
+    if (!row) return;
+    // Board names and the number of boards change what is out of view
+    void mainBoards.map((b) => b.name).join();
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(row);
+    return () => ro.disconnect();
+  });
+
+  /** One column to the side: the next board snaps into view. */
+  function step(dir: -1 | 1) {
+    const first = row?.querySelector<HTMLElement>(':scope > .board');
+    if (!row || !first) return;
+    row.scrollBy({ left: dir * (first.offsetWidth + 16), behavior: reduced ? 'auto' : 'smooth' });
+  }
 </script>
 
-<div
-  class="boards"
-  data-density={state.settings.display.density}
-  data-motion={reduced ? 'reduced' : 'full'}
-  style:--n={Math.max(1, mainBoards.length)}
->
-  {#each mainBoards as board (board.id)}
-    <Board {board} {state} now={time.now} {clock} {reduced} />
-  {/each}
+<div class="boards-area" data-off={off}>
+  <div
+    bind:this={row}
+    class="boards"
+    data-density={app.settings.display.density}
+    data-motion={reduced ? 'reduced' : 'full'}
+    style:--n={Math.max(1, mainBoards.length)}
+    onscroll={measure}
+  >
+    {#each mainBoards as board (board.id)}
+      <Board {board} state={app} now={time.now} {clock} {reduced} />
+    {/each}
+  </div>
+  {#if before}
+    <button type="button" class="edge edge-l sl" aria-label={edgeLabel(before)} title={edgeLabel(before)} onclick={() => step(-1)}>
+      <Icon name="keyboard_arrow_left" size={24} />
+    </button>
+  {/if}
+  {#if after}
+    <button type="button" class="edge edge-r sl" aria-label={edgeLabel(after)} title={edgeLabel(after)} onclick={() => step(1)}>
+      <Icon name="keyboard_arrow_right" size={24} />
+    </button>
+  {/if}
 </div>
 
 <style>
+  .boards-area {
+    position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+
   .boards {
     /* Columns by width: 1 below 848px, 2 below 1264px, 3 below 1680px, else 4 */
     --cols: 1;
@@ -86,5 +146,50 @@
   /* Small sideways steps while a task is dragged near an edge must not snap back */
   :global(body.is-dragging) .boards {
     scroll-snap-type: none;
+  }
+
+  /* A side with boards out of view fades out over its last 40 px, under the edge button */
+  [data-off='after'] > .boards {
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+
+  [data-off='before'] > .boards {
+    mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+  }
+
+  [data-off='both'] > .boards {
+    mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  }
+
+  /* The edge buttons: tonal, floating over the faded edge, vertically centred */
+  .edge {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-top: -20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-full);
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+    box-shadow: var(--elev-3);
+    cursor: pointer;
+    --sl-c: var(--md-sys-color-on-secondary-container);
+  }
+
+  .edge-l {
+    left: 4px;
+  }
+
+  .edge-r {
+    right: 4px;
+  }
+
+  :global(body.is-dragging) .edge {
+    visibility: hidden;
   }
 </style>

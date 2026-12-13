@@ -73,6 +73,50 @@ describe('seed', () => {
     expect((settings as any).onboarding?.demoLoaded).toBe(true);
   });
 
+  it('loadDemo removes the empty first-run boards and puts the demo boards in front', async () => {
+    await seed(db, systemClock);
+    await loadDemo(db, systemClock);
+
+    const order = (placement: 'main' | 'standby') =>
+      boardsRepo.list(db).filter(b => b.placement === placement).sort((a, b) => a.position - b.position).map(b => b.name);
+    expect(order('main')).toEqual(['Operations', 'Home', 'Learning']);
+    expect(order('standby')).toEqual(['Finance', 'Travel', 'Ideas', 'Health']);
+  });
+
+  it('loadDemo keeps a first-run board that has tasks, after the demo boards', async () => {
+    const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
+    await seed(db, clock);
+    const tasks = boardsRepo.list(db).find(b => b.name === 'Tasks')!;
+    tasksRepo.insert(db, { boardId: tasks.id, title: 'Mine', manualRank: 'a0' }, '2026-12-13T12:00:00.000Z');
+    await loadDemo(db, clock);
+
+    const boards = boardsRepo.list(db).sort((a, b) => a.position - b.position);
+    expect(boards.filter(b => b.placement === 'main').map(b => b.name)).toEqual(['Operations', 'Home', 'Learning', 'Tasks']);
+    expect(boards.some(b => b.name === 'Someday')).toBe(false);
+  });
+
+  it('loadDemo keeps the user\'s own and edited boards, after the demo boards', async () => {
+    const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
+    await seed(db, clock);
+    const someday = boardsRepo.list(db).find(b => b.name === 'Someday')!;
+    boardsRepo.update(db, someday.id, { sortMode: 'manual' }, someday.version, '2026-12-13T12:00:00.000Z');
+    boardsRepo.insert(db, { name: 'Work', placement: 'main', position: 2 }, '2026-12-13T12:00:00.000Z');
+    await loadDemo(db, clock);
+
+    const boards = boardsRepo.list(db).sort((a, b) => a.position - b.position);
+    expect(boards.map(b => b.name)).toEqual(['Operations', 'Home', 'Learning', 'Finance', 'Travel', 'Ideas', 'Health', 'Someday', 'Work']);
+  });
+
+  it('loadDemo clears a default board it removes', async () => {
+    await seed(db, systemClock);
+    const tasks = boardsRepo.list(db).find(b => b.name === 'Tasks')!;
+    const settings = settingsRepo.get(db);
+    settingsRepo.put(db, { ...settings, behaviour: { ...settings.behaviour, defaultBoardId: tasks.id } });
+    await loadDemo(db, systemClock);
+
+    expect(settingsRepo.get(db).behaviour.defaultBoardId).toBeNull();
+  });
+
   it('puts overdue tasks first on every seed and demo board', async () => {
     const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
     await seed(db, clock);
@@ -125,6 +169,10 @@ describe('seed', () => {
 
   it('gives every seed and demo board up to three face fields', async () => {
     await seed(db, systemClock);
+    const seedFace = (name: string) => boardsRepo.list(db).find(b => b.name === name)!.faceFields;
+    const seedKeyOf = new Map<string, string>(fieldsRepo.list(db).map(f => [f.id, f.key]));
+    seedKeyOf.set('builtin:link', 'link');
+    expect(seedFace('Tasks').map(id => seedKeyOf.get(id))).toEqual(['checklist', 'progress', 'link']);
     await loadDemo(db, systemClock);
 
     // Real field ids from the library, plus the task's own Link
@@ -138,7 +186,6 @@ describe('seed', () => {
       for (const id of ids) expect(keyOf.has(id)).toBe(true);
     }
     const keys = (code: string) => face[code].map(id => keyOf.get(id));
-    expect(keys('Tasks')).toEqual(['checklist', 'progress', 'link']);
     expect(keys('OPS')).toEqual(['checklist', 'status', 'link']);
     expect(keys('HOM')).toEqual(['status', 'checklist', 'link']);
     expect(keys('LRN')).toEqual(['progress', 'checklist', 'link']);
@@ -433,9 +480,11 @@ describe('demo content', () => {
     );
   });
 
-  it('is additive and loads only once', async () => {
-    const tasksBoard = boardsRepo.list(db).find(b => b.name === 'Tasks')!;
+  it('loads only once: a second load changes nothing', async () => {
+    const tasksBoard = boardsRepo.list(db).find(b => b.name === 'Operations')!;
     tasksRepo.insert(db, { boardId: tasksBoard.id, title: 'My own task', manualRank: 'a0' }, new Date(NOW).toISOString());
+    const names = () => boardsRepo.list(db).sort((a, b) => a.position - b.position).map(b => b.name);
+    const namesBefore = names();
     const counts = () => ({
       boards: boardsRepo.list(db).length,
       sectors: sectorsRepo.list(db).length,
@@ -449,7 +498,7 @@ describe('demo content', () => {
     await loadDemo(db, fakeClock(NOW + 60 * MIN), ZONE);
 
     expect(counts()).toEqual(before);
-    expect(boardsRepo.list(db).map(b => b.name).slice(0, 2)).toEqual(['Tasks', 'Someday']);
+    expect(names()).toEqual(namesBefore);
     expect(task('My own task').boardId).toBe(tasksBoard.id);
     expect(settingsRepo.get(db).onboarding.demoLoaded).toBe(true);
   });

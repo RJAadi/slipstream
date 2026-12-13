@@ -129,10 +129,8 @@ export class Api {
    * later in the test.
    */
   async loadDemo(): Promise<void> {
+    // Load demo removes the empty first-run boards itself, so the demo layout is what the user sees
     await this.post('/api/demo');
-    for (const board of await this.boards()) {
-      if (board.name === 'Tasks' || board.name === 'Someday') await this.delete(`/api/boards/${board.id}`);
-    }
     const overdue = (await this.tasks('board')).filter((t) => t.eta && Date.parse(t.eta) < Date.now() && !t.landedAt);
     await this.notified(overdue.map((t) => t.id));
   }

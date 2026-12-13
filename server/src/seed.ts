@@ -9,7 +9,7 @@ import { TZDate } from '@date-fns/tz';
 import { tx, type DatabaseSync } from './db/db.ts';
 import { effectiveTimeZone, serverTimeZone, type Clock } from './scheduler/clock.ts';
 import { BUILTIN_FIELDS } from '../../shared/src/defaults.ts';
-import type { FieldDef, FluentColorKey, Id, Priority, SortMode, Task } from '../../shared/src/types.ts';
+import type { Board, FieldDef, FluentColorKey, Id, Priority, SortMode, Task } from '../../shared/src/types.ts';
 import * as boardsRepo from './repo/boards.ts';
 import * as sectorsRepo from './repo/sectors.ts';
 import * as fieldsRepo from './repo/fields.ts';
@@ -18,6 +18,7 @@ import * as alarmsRepo from './repo/alarms.ts';
 import * as notificationsRepo from './repo/notifications.ts';
 import * as settingsRepo from './repo/settings.ts';
 import * as secretsRepo from './repo/secrets.ts';
+import * as templatesRepo from './repo/templates.ts';
 import { hashPasscode } from './security/passcode.ts';
 import { alarmMessage, type ClockFormat } from './notify/messages.ts';
 
@@ -88,7 +89,7 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
   boardsRepo.insert(
     db,
     {
-      name: 'Tasks',
+      name: FIRST_RUN_BOARDS.main,
       code: null,
       position: 0,
       placement: 'main',
@@ -106,7 +107,7 @@ export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string 
   boardsRepo.insert(
     db,
     {
-      name: 'Someday',
+      name: FIRST_RUN_BOARDS.standby,
       code: null,
       position: 1,
       placement: 'standby',
@@ -156,6 +157,9 @@ const MIN = 60_000;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null | undefined) => (ms == null ? null : iso(ms));
+
+/** The names of the boards a first run creates, by placement. */
+const FIRST_RUN_BOARDS: Record<Board['placement'], string> = { main: 'Tasks', standby: 'Someday' };
 
 /** The position after the highest existing one. */
 const nextPosition = (items: { position: number }[]) =>
@@ -704,13 +708,29 @@ function insertDemoAlarm(
 }
 
 /**
+ * Whether `board` is one of the two first-run boards, still as seeded: never
+ * edited, with no task (in any scope) and no template pointing at it.
+ */
+function isUntouchedFirstRun(db: DatabaseSync, board: Board, templateBoards: ReadonlySet<Id | null>): boolean {
+  return (
+    board.name === FIRST_RUN_BOARDS[board.placement] &&
+    board.version === 1 &&
+    !templateBoards.has(board.id) &&
+    tasksRepo.list(db, { scope: 'all', boardId: board.id }).length === 0
+  );
+}
+
+/**
  * Load the demo content: boards with tasks in every state the board shows
  * (pinned, in progress, due soon, overdue, held, landed, a fired alarm, select
  * chips, tags, progress, checklists, weekly repeats). Every time is relative to the
  * clock's now; wall-clock times follow the effective time zone.
  *
- * Additive: existing boards, sectors and tasks stay. It loads once: when
- * settings.onboarding.demoLoaded is set, it does nothing.
+ * The demo boards go in front, so the board opens on the demo's layout. The
+ * first-run boards "Tasks" and "Someday" are removed when they are still empty
+ * and untouched; every other board, sector and task stays, after the demo
+ * boards. It loads once: when settings.onboarding.demoLoaded is set, it does
+ * nothing.
  */
 export async function loadDemo(
   db: DatabaseSync,
@@ -730,7 +750,8 @@ export async function loadDemo(
     const fields = insertDemoFields(db, isoNow);
     const demoFieldIds = { status: fields.status.id, tags: fields.tags.id, change_ref: fields.changeRef.id };
 
-    let position = nextPosition(boardsRepo.list(db));
+    const existing = boardsRepo.list(db).sort((a, b) => a.position - b.position);
+    let position = 0;
     for (const demo of demoBoards(demoTime(now, tz))) {
       const board = boardsRepo.insert(
         db,
@@ -784,6 +805,23 @@ export async function loadDemo(
       }
     }
 
-    settingsRepo.put(db, { ...settings, onboarding: { ...settings.onboarding, demoLoaded: true } });
+    // The empty first-run boards go; the others follow the demo boards, in their own order
+    const templateBoards = new Set(templatesRepo.list(db).map((t) => t.boardId));
+    const removed = new Set<Id>();
+    for (const board of existing) {
+      if (isUntouchedFirstRun(db, board, templateBoards)) {
+        boardsRepo.remove(db, board.id);
+        removed.add(board.id);
+      } else {
+        boardsRepo.update(db, board.id, { position: position++ }, board.version, isoNow);
+      }
+    }
+
+    const defaultBoardId = settings.behaviour.defaultBoardId;
+    settingsRepo.put(db, {
+      ...settings,
+      behaviour: { ...settings.behaviour, defaultBoardId: defaultBoardId && removed.has(defaultBoardId) ? null : defaultBoardId },
+      onboarding: { ...settings.onboarding, demoLoaded: true },
+    });
   });
 }
