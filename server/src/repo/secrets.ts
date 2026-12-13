@@ -18,3 +18,11 @@ export function put(db: DatabaseSync, key: string, value: string): void {
   );
   stmt.run(key, value);
 }
+
+/**
+ * Remove a secret by key
+ */
+export function remove(db: DatabaseSync, key: string): void {
+  const stmt = db.prepare('DELETE FROM secret WHERE key = ?');
+  stmt.run(key);
+}

@@ -1,8 +1,33 @@
+import type { z } from 'zod';
 import type { DatabaseSync } from '../db/db.ts';
 import type { Settings } from '../../../shared/src/types.ts';
+import type { SettingsPatch } from '../../../shared/src/schemas.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/src/defaults.ts';
 
 const SETTINGS_KEY = 'settings';
+
+/** Stored settings: any subset of the keys, as older rows and backups may have. */
+export type StoredSettings = z.infer<typeof SettingsPatch>;
+
+/**
+ * `stored` deep-merged over `defaults` (DEFAULT_SETTINGS unless given), so
+ * every key is present: each section, and display.clock, key by key. A PATCH
+ * passes the current settings as `defaults`.
+ */
+export function mergeWithDefaults(stored: StoredSettings, defaults: Settings = DEFAULT_SETTINGS): Settings {
+  const d = defaults;
+  return {
+    theme: { ...d.theme, ...stored.theme },
+    display: { ...d.display, ...stored.display, clock: { ...d.display.clock, ...stored.display?.clock } },
+    behaviour: { ...d.behaviour, ...stored.behaviour },
+    attention: { ...d.attention, ...stored.attention },
+    quietHours: { ...d.quietHours, ...stored.quietHours },
+    cleanup: { ...d.cleanup, ...stored.cleanup },
+    backup: { ...d.backup, ...stored.backup },
+    security: { ...d.security, ...stored.security },
+    onboarding: { ...d.onboarding, ...stored.onboarding },
+  };
+}
 
 /**
  * Get settings, merging over defaults for any missing keys
@@ -16,24 +41,7 @@ export function get(db: DatabaseSync): Settings {
     return DEFAULT_SETTINGS;
   }
 
-  const stored = JSON.parse(row.value) as Settings;
-
-  // Deep merge with defaults
-  return {
-    theme: { ...DEFAULT_SETTINGS.theme, ...stored.theme },
-    display: {
-      ...DEFAULT_SETTINGS.display,
-      ...stored.display,
-      clock: { ...DEFAULT_SETTINGS.display.clock, ...stored.display?.clock },
-    },
-    behaviour: { ...DEFAULT_SETTINGS.behaviour, ...stored.behaviour },
-    attention: { ...DEFAULT_SETTINGS.attention, ...stored.attention },
-    quietHours: { ...DEFAULT_SETTINGS.quietHours, ...stored.quietHours },
-    cleanup: { ...DEFAULT_SETTINGS.cleanup, ...stored.cleanup },
-    backup: { ...DEFAULT_SETTINGS.backup, ...stored.backup },
-    security: { ...DEFAULT_SETTINGS.security, ...stored.security },
-    onboarding: { ...DEFAULT_SETTINGS.onboarding, ...(stored as any).onboarding },
-  };
+  return mergeWithDefaults(JSON.parse(row.value) as StoredSettings);
 }
 
 /**
@@ -45,4 +53,33 @@ export function put(db: DatabaseSync, settings: Settings): void {
     'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
   stmt.run(SETTINGS_KEY, value);
+}
+
+/** A periodic scheduler job: the daily cleanup or the scheduled backup. */
+export type Job = 'cleanup' | 'backup';
+
+const lastRunKey = (job: Job) => `last_run:${job}`;
+
+/**
+ * When `job` last ran (epoch ms), or null if it never has. The marker is a row
+ * of its own beside the settings row: it isn't part of Settings, so backups
+ * don't carry it and a restore leaves it in place.
+ */
+export function getLastRun(db: DatabaseSync, job: Job): number | null {
+  const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(lastRunKey(job)) as
+    | { value: string }
+    | undefined;
+  if (!row) return null;
+  try {
+    const ms = Date.parse(JSON.parse(row.value));
+    return Number.isNaN(ms) ? null : ms;
+  } catch {
+    return null;
+  }
+}
+
+export function putLastRun(db: DatabaseSync, job: Job, now: number): void {
+  db.prepare(
+    'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(lastRunKey(job), JSON.stringify(new Date(now).toISOString()));
 }

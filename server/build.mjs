@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { build } from 'esbuild';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync } from 'node:fs';
+
+// The app version, inlined so the bundle doesn't read package.json at run time (server/src/version.ts).
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 await build({
   entryPoints: ['server/src/main.ts'],
@@ -9,6 +12,7 @@ await build({
   target: 'node22',
   format: 'esm',
   outfile: 'server/dist/main.js',
+  define: { __SLIPSTREAM_VERSION__: JSON.stringify(version) },
   plugins: [
     {
       name: 'externalize-deps',

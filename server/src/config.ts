@@ -2,6 +2,8 @@
  * Server configuration loaded from environment variables
  */
 
+import { APP_VERSION } from './version.ts';
+
 export interface Config {
   port: number;
   host: string;
@@ -9,6 +11,7 @@ export interface Config {
   publicUrl: string | null;
   passcode: string | null;
   tz: string | null;
+  /** The app version (version.ts): the build inlines it, so it holds without npm too. */
   version: string;
 }
 
@@ -27,6 +30,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     publicUrl: env.PUBLIC_URL || null,
     passcode: env.SLIPSTREAM_PASSCODE || null,
     tz: env.TZ || null,
-    version: env.npm_package_version || '0.0.0',
+    version: APP_VERSION,
   };
 }

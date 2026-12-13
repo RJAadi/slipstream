@@ -14,11 +14,12 @@ import * as templatesRepo from '../../repo/templates.ts';
 import * as channelsRepo from '../../repo/channels.ts';
 import * as notificationsRepo from '../../repo/notifications.ts';
 import * as settingsRepo from '../../repo/settings.ts';
+import * as secretsRepo from '../../repo/secrets.ts';
 import { redactChannel } from '../../notify/ntfy.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   app.get('/api/bootstrap', async () => {
-    const { db, clock } = deps;
+    const { db, clock, config } = deps;
 
     // Get board-scoped tasks (not trashed or archived)
     const allTasks = tasksRepo.list(db);
@@ -35,6 +36,14 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       .filter((n) => !n.acknowledgedAt)
       .slice(0, 100);
 
+    // Determine auth status
+    const passcodeHash = secretsRepo.get(db, 'passcode_hash');
+    const required = passcodeHash !== null;
+
+    // Check if exposed without passcode (host is not loopback and no passcode)
+    const isLoopback = config.host === '127.0.0.1' || config.host === '::1' || config.host === 'localhost';
+    const exposedWithoutPasscode = !isLoopback && !required;
+
     const bootstrap: Bootstrap = {
       serverTime: new Date(clock.now()).toISOString(),
       version: deps.config.version,
@@ -48,8 +57,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       settings: settingsRepo.get(db),
       notifications: unackedNotifications,
       auth: {
-        required: false,
-        exposedWithoutPasscode: false,
+        required,
+        exposedWithoutPasscode,
       },
     };
 

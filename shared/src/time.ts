@@ -1,10 +1,12 @@
 import { format } from 'date-fns';
 import { TZDate } from '@date-fns/tz';
 
+const pad2 = (n: number) => n.toString().padStart(2, '0');
+
 /**
  * Format a countdown duration.
- * - Positive: time remaining (e.g., "11m 00s", "1h 40m", "5d 18h")
- * - Negative: overdue with "+" prefix, coarse (e.g., "+12m", "+1d 2h")
+ * - Positive: time remaining (e.g., "11m 00s", "2h 05m", "5d 18h")
+ * - Negative: overdue with "+" prefix, coarse (e.g., "+12m", "+2h 05m", "+1d 2h")
  */
 export function formatCountdown(ms: number): string {
   if (ms < 0) {
@@ -19,7 +21,7 @@ export function formatCountdown(ms: number): string {
       return `+${days}d ${hours}h`;
     } else if (totalHours > 0) {
       const minutes = totalMinutes % 60;
-      return `+${totalHours}h ${minutes}m`;
+      return `+${totalHours}h ${pad2(minutes)}m`;
     } else {
       return `+${totalMinutes}m`;
     }
@@ -31,18 +33,18 @@ export function formatCountdown(ms: number): string {
   const days = Math.floor(ms / 86400000);
 
   if (days > 0) {
-    // >= 24 hours: "Dd HHh"
+    // >= 24 hours: "Dd Hh"
     const hours = totalHours % 24;
     return `${days}d ${hours}h`;
   } else if (totalHours > 0) {
     // < 24 hours: "Hh MMm"
     const minutes = totalMinutes % 60;
-    return `${totalHours}h ${minutes}m`;
+    return `${totalHours}h ${pad2(minutes)}m`;
   } else {
     // < 1 hour: "Mm SSs"
     const minutes = totalMinutes;
     const seconds = totalSeconds % 60;
-    return `${minutes}m ${seconds.toString().padStart(2, '0')}s`;
+    return `${minutes}m ${pad2(seconds)}s`;
   }
 }
 

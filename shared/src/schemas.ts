@@ -2,17 +2,40 @@ import { z } from 'zod';
 import { FLUENT_COLOR_KEYS } from './types.ts';
 
 // Link validation: only http:, https:, and mailto: URLs are accepted
-const linkSchema = z
-  .string()
-  .refine(
-    (val) => {
-      if (!val || val.trim() === '') return false;
-      return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('mailto:');
-    },
-    { message: 'Link must start with http://, https://, or mailto:' }
-  )
-  .nullable()
-  .optional();
+const LINK_MESSAGE = 'Link must start with http://, https://, or mailto:';
+const linkValue = z.string().refine(
+  (val) => {
+    if (!val || val.trim() === '') return false;
+    return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('mailto:');
+  },
+  { message: LINK_MESSAGE }
+);
+const linkSchema = linkValue.nullable().optional();
+
+/** A url-type field's value: a link as `task.link` takes it, or null (cleared). */
+const linkFieldValue = linkValue.nullable();
+
+/**
+ * One issue per value in `values` whose field is url-type (its id is in
+ * `urlFieldIds`) but which isn't a link `task.link` would accept. Each issue's
+ * path is `path` plus the field id. Values of other fields aren't looked at.
+ */
+export function urlValueIssues(
+  values: Record<string, unknown> | undefined,
+  urlFieldIds: ReadonlySet<string>,
+  path: (string | number)[]
+): z.ZodIssue[] {
+  const issues: z.ZodIssue[] = [];
+  for (const [id, value] of Object.entries(values ?? {})) {
+    if (urlFieldIds.has(id) && !linkFieldValue.safeParse(value).success) {
+      issues.push({ code: z.ZodIssueCode.custom, path: [...path, id], message: LINK_MESSAGE });
+    }
+  }
+  return issues;
+}
+
+/** The longest task title, in UTF-16 code units (string length). */
+export const TASK_TITLE_MAX = 500;
 
 // RepeatRule schema
 const RepeatRuleSchema = z.object({
@@ -46,7 +69,7 @@ const FieldConfigSchema = z.object({
 // Task schemas
 export const TaskCreate = z.object({
   boardId: z.string(),
-  title: z.string().min(1).max(500),
+  title: z.string().min(1).max(TASK_TITLE_MAX),
   sectorId: z.string().nullable().optional(),
   link: linkSchema,
   notes: z.string().nullable().optional(),
@@ -121,29 +144,31 @@ export const SectorPatch = SectorCreate.partial().extend({
 });
 
 // Field schemas
+const FieldTypeSchema = z.enum([
+  'priority',
+  'alarms',
+  'notes',
+  'checklist',
+  'repeat',
+  'time_tracked',
+  'progress',
+  'text',
+  'longtext',
+  'number',
+  'select',
+  'multiselect',
+  'checkbox',
+  'date',
+  'datetime',
+  'duration',
+  'url',
+  'rating',
+]);
+
 export const FieldCreate = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
-  type: z.enum([
-    'priority',
-    'alarms',
-    'notes',
-    'checklist',
-    'repeat',
-    'time_tracked',
-    'progress',
-    'text',
-    'longtext',
-    'number',
-    'select',
-    'multiselect',
-    'checkbox',
-    'date',
-    'datetime',
-    'duration',
-    'url',
-    'rating',
-  ]),
+  type: FieldTypeSchema,
   config: FieldConfigSchema.optional(),
   enabled: z.boolean().optional(),
   position: z.number(),
@@ -337,6 +362,190 @@ export const NtfyConfigInput = z.object({
   priorityMap: z.tuple([z.number(), z.number(), z.number(), z.number()]),
 });
 
+const isHttpUrl = (value: string) => {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const NtfyPriority = z.number().int().min(1).max(5);
+
+/** The ntfy config as it is stored: what PUT /api/channels/ntfy accepts. */
+export const NtfyConfig = NtfyConfigInput.extend({
+  server: z.string().trim().refine(isHttpUrl, 'server must be an http(s) URL'),
+  topic: z
+    .string()
+    .trim()
+    .regex(/^[-_A-Za-z0-9]{0,64}$/, 'topic may use letters, digits, - and _ (up to 64)'),
+  priorityMap: z.tuple([NtfyPriority, NtfyPriority, NtfyPriority, NtfyPriority]),
+});
+
+/** An enabled channel needs a topic. */
+export const ntfyTopicWhenEnabled = <T extends { enabled: boolean; config: { topic: string } }>(channel: T) =>
+  !channel.enabled || channel.config.topic.length > 0;
+
 // Export draft types
 export type TaskDraft = z.infer<typeof TaskCreate>;
-export type AlarmDraft = Omit<z.infer<typeof AlarmCreate>, 'taskId'>;
+/** A new alarm without its task. (`Omit` over the AlarmCreate union would keep only the common keys.) */
+export type AlarmDraft = z.infer<typeof AlarmDraftSchema>;
+
+// ---- Backup file ------------------------------------------------------------
+// A restored row must be one the API could have written, so every field is
+// checked as its write path checks it (lengths, links, enums, nested JSON);
+// fields only the server writes are checked for shape. Times stay plain
+// strings, as the input schemas store them.
+
+const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+const RowBase = z.object({
+  id: z.string().min(1),
+  owner: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  version: z.number().int(),
+});
+
+const BoardRow = RowBase.extend({
+  name: z.string().min(1),
+  code: z.string().nullable(),
+  position: z.number(),
+  placement: z.enum(['main', 'standby']),
+  sortMode: z.enum(['eta', 'priority', 'blend', 'manual']),
+  faceFields: z.array(z.string()),
+  cardFields: z.array(z.string()),
+  overdueFirst: z.boolean(),
+  landedLingerMs: z.number().nullable(),
+  dueSoonWindowMs: z.number().nullable(),
+  notifyAtEta: z.boolean().nullable(),
+});
+
+const SectorRow = RowBase.extend({
+  name: z.string().min(1),
+  color: z.enum(FLUENT_COLOR_KEYS),
+  icon: z.string().nullable(),
+  position: z.number(),
+});
+
+const FieldRow = RowBase.extend({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  type: FieldTypeSchema,
+  config: FieldConfigSchema,
+  builtin: z.boolean(),
+  enabled: z.boolean(),
+  position: z.number(),
+});
+
+const TaskRow = RowBase.extend({
+  boardId: z.string(),
+  title: z.string().min(1).max(TASK_TITLE_MAX),
+  sectorId: z.string().nullable(),
+  link: linkValue.nullable(),
+  notes: z.string().nullable(),
+  eta: z.string().nullable(),
+  etaMode: z.enum(['eta', 'timer']),
+  timerDurationMs: z.number().nullable(),
+  dueSoonWindowMs: z.number().nullable(),
+  notifyAtEta: z.boolean().nullable(),
+  priority: LevelSchema,
+  status: z.enum(['todo', 'in_progress', 'landed']),
+  pinned: z.boolean(),
+  holdUntil: z.string().nullable(),
+  manualRank: z.string(),
+  ackLevel: LevelSchema,
+  ackAt: z.string().nullable(),
+  landedAt: z.string().nullable(),
+  archivedAt: z.string().nullable(),
+  trashedAt: z.string().nullable(),
+  values: z.record(z.unknown()),
+  checklist: z.array(z.object({ id: z.string(), text: z.string(), done: z.boolean() })),
+  repeat: RepeatRuleSchema.nullable(),
+  repeatParentId: z.string().nullable(),
+  timeTracked: z.object({ runningSince: z.string().nullable(), accumulatedMs: z.number() }),
+});
+
+const AlarmRow = RowBase.extend({
+  taskId: z.string(),
+  kind: z.enum(['before_eta', 'at']),
+  offsetMs: z.number().nullable(),
+  at: z.string().nullable(),
+  firedAt: z.string().nullable(),
+  acknowledgedAt: z.string().nullable(),
+  repeatEveryMs: z.number().nullable(),
+});
+
+const NotificationRow = RowBase.extend({
+  taskId: z.string().nullable(),
+  alarmId: z.string().nullable(),
+  level: LevelSchema,
+  message: z.string(),
+  late: z.boolean(),
+  acknowledgedAt: z.string().nullable(),
+  deliveries: z.record(z.object({ ok: z.boolean(), at: z.string(), error: z.string().optional() })),
+  // The scheduler's dedupe key; restoring it keeps fired notifications from firing again.
+  dedupeKey: z.string().nullable().optional(),
+});
+
+const TemplateRow = RowBase.extend({
+  name: z.string().min(1),
+  boardId: z.string().nullable(),
+  titlePattern: z.string().nullable(),
+  defaults: TemplateDefaultsSchema,
+  position: z.number().int().min(0),
+});
+
+// config.token is absent when the backup leaves secrets out; restore then keeps the current token.
+const ChannelRow = RowBase.extend({
+  type: z.literal('ntfy'),
+  enabled: z.boolean(),
+  config: NtfyConfig,
+}).refine(ntfyTopicWhenEnabled, { message: 'topic is required when the channel is enabled', path: ['config', 'topic'] });
+
+/** The `secret` table. Each one present replaces the stored value; absent ones keep it. */
+const BackupSecrets = z.object({
+  server_secret: z.string().min(16).optional(),
+  passcode_hash: z
+    .string()
+    .regex(/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/, 'not a passcode hash')
+    .optional(),
+  session_epoch: z.string().regex(/^\d+$/).optional(),
+});
+
+export const BackupFile = z.object({
+  format: z.literal('slipstream-backup'),
+  schemaVersion: z.number().int().positive(),
+  exportedAt: z.string(),
+  appVersion: z.string(),
+  data: z
+    .object({
+      boards: z
+        .array(BoardRow)
+        .refine((boards) => boards.some((b) => b.placement === 'main'), 'a backup has at least one main board'),
+      sectors: z.array(SectorRow),
+      fields: z.array(FieldRow),
+      tasks: z.array(TaskRow),
+      alarms: z.array(AlarmRow),
+      notifications: z.array(NotificationRow),
+      templates: z.array(TemplateRow),
+      channels: z.array(ChannelRow),
+      // Stored settings, merged over the defaults on restore; unknown keys are dropped.
+      settings: SettingsPatch.strip(),
+      secrets: BackupSecrets.optional(),
+    })
+    // The values of the file's url-type fields are links, as the API writes them.
+    .superRefine((data, ctx) => {
+      const urlFieldIds = new Set(data.fields.filter((f) => f.type === 'url').map((f) => f.id));
+      const issues = [
+        ...data.tasks.flatMap((t, i) => urlValueIssues(t.values, urlFieldIds, ['tasks', i, 'values'])),
+        ...data.templates.flatMap((t, i) =>
+          urlValueIssues(t.defaults.values, urlFieldIds, ['templates', i, 'defaults', 'values'])
+        ),
+      ];
+      for (const issue of issues) ctx.addIssue(issue);
+    }),
+});
+
+export type BackupFile = z.infer<typeof BackupFile>;

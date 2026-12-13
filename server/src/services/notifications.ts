@@ -27,15 +27,14 @@ export function createNotificationService(deps: NotificationServiceDeps) {
   const { db, bus, clock } = deps;
   const tasks = createTaskService(deps);
 
-  /** Marks notifications without a task as acknowledged, in one transaction. */
-  function ackLoose(notifications: Notification[]): void {
+  /** Marks notifications without a task as acknowledged; runs inside the caller's transaction. */
+  function ackLooseWrites(notifications: Notification[]): Notification[] {
     const now = new Date(clock.now()).toISOString();
-    const updated = tx(db, () =>
-      notifications.map((n) =>
-        notificationsRepo.update(db, n.id, { acknowledgedAt: now }, n.version, now)
-      )
-    );
-    for (const n of updated) {
+    return notifications.map((n) => notificationsRepo.update(db, n.id, { acknowledgedAt: now }, n.version, now));
+  }
+
+  function emitNotifications(notifications: Notification[]): void {
+    for (const n of notifications) {
       bus.emit({ type: 'upsert', entity: 'notification', data: n });
     }
   }
@@ -46,19 +45,24 @@ export function createNotificationService(deps: NotificationServiceDeps) {
     if (notification.taskId) {
       tasks.ack(notification.taskId);
     } else {
-      ackLoose([notification]);
+      emitNotifications(tx(db, () => ackLooseWrites([notification])));
     }
     return notificationsRepo.get(db, id);
   }
 
+  /** Acknowledges every open notification and its task, all in one transaction; emits after the commit. */
   function ackAll(): { acknowledged: number } {
-    const open = notificationsRepo.listUnacknowledged(db);
-    const taskIds = new Set(open.flatMap((n) => (n.taskId ? [n.taskId] : [])));
-    for (const taskId of taskIds) {
-      tasks.ack(taskId);
+    const { open, acks, loose } = tx(db, () => {
+      const open = notificationsRepo.listUnacknowledged(db);
+      const taskIds = new Set(open.flatMap((n) => (n.taskId ? [n.taskId] : [])));
+      const acks = [...taskIds].map((taskId) => tasks.ackWrites(taskId));
+      const loose = ackLooseWrites(open.filter((n) => !n.taskId));
+      return { open, acks, loose };
+    });
+    for (const result of acks) {
+      tasks.emitAck(result);
     }
-    const loose = open.filter((n) => !n.taskId);
-    if (loose.length > 0) ackLoose(loose);
+    emitNotifications(loose);
     return { acknowledged: open.length };
   }
 

@@ -1,106 +1,175 @@
 /**
- * Catalog service: board, sector, field, and template operations
- * Handles cascading deletes and in-use logic
+ * Catalog service: deletes of boards, sectors and fields that are in use.
+ *
+ * Each delete changes the tasks (and boards) that refer to the deleted row,
+ * then deletes it, all in one transaction. After the commit it emits every
+ * row it changed, then the delete, so clients see the new versions.
  */
 
 import type { DatabaseSync } from '../db/db.ts';
-import type { Board, Sector, FieldDef, Template, Id } from '../../../shared/src/types.ts';
+import type { EventBus } from '../events.ts';
+import type { Board, Id, Task } from '../../../shared/src/types.ts';
 import type { Clock } from '../scheduler/clock.ts';
+import { tx } from '../db/db.ts';
+import { NotFoundError } from '../repo/rows.ts';
 import * as boardsRepo from '../repo/boards.ts';
 import * as sectorsRepo from '../repo/sectors.ts';
 import * as fieldsRepo from '../repo/fields.ts';
-import * as templatesRepo from '../repo/templates.ts';
 import * as tasksRepo from '../repo/tasks.ts';
+
+export interface CatalogDeps {
+  db: DatabaseSync;
+  bus: EventBus;
+  clock: Clock;
+  scheduler?: { poke(): void };
+}
+
+const iso = (clock: Clock) => new Date(clock.now()).toISOString();
+
+/** Emits the changed rows, then the delete; tasks also wake the scheduler. */
+function emitAfterCommit(
+  { bus, scheduler }: CatalogDeps,
+  changed: { tasks?: Task[]; boards?: Board[] },
+  deleted: { entity: 'board' | 'sector' | 'field'; id: Id }
+): void {
+  for (const task of changed.tasks ?? []) bus.emit({ type: 'upsert', entity: 'task', data: task });
+  for (const board of changed.boards ?? []) bus.emit({ type: 'upsert', entity: 'board', data: board });
+  bus.emit({ type: 'delete', ...deleted });
+  if (changed.tasks?.length) scheduler?.poke();
+}
 
 /**
  * Delete a sector and null out task.sectorId for tasks using it
  */
-export function deleteSector(db: DatabaseSync, id: Id, clock: Clock): void {
-  // Null out sectorId in tasks
-  const now = new Date(clock.now()).toISOString();
-  db.prepare('UPDATE task SET sector_id = NULL, updated_at = ?, version = version + 1 WHERE sector_id = ?')
-    .run(now, id);
+export function deleteSector(deps: CatalogDeps, id: Id): void {
+  const { db, clock } = deps;
+  const now = iso(clock);
 
-  // Delete the sector
-  sectorsRepo.remove(db, id);
+  const tasks = tx(db, () => {
+    const ids = (db.prepare('SELECT id FROM task WHERE sector_id = ?').all(id) as Array<{ id: Id }>).map((r) => r.id);
+    db.prepare('UPDATE task SET sector_id = NULL, updated_at = ?, version = version + 1 WHERE sector_id = ?').run(
+      now,
+      id
+    );
+    sectorsRepo.remove(db, id);
+    return ids.map((taskId) => tasksRepo.get(db, taskId));
+  });
+
+  emitAfterCommit(deps, { tasks }, { entity: 'sector', id });
 }
 
 /**
  * Delete a field and remove it from task.values and board field lists
  */
-export function deleteField(db: DatabaseSync, id: Id, clock: Clock): void {
-  const now = new Date(clock.now()).toISOString();
+export function deleteField(deps: CatalogDeps, id: Id): void {
+  const { db, clock } = deps;
 
-  // Remove field from task.values
-  const tasks = tasksRepo.list(db);
-  for (const task of tasks) {
-    if (task.values[id] !== undefined) {
-      const newValues = { ...task.values };
-      delete newValues[id];
-      db.prepare('UPDATE task SET "values" = ?, updated_at = ?, version = version + 1 WHERE id = ?')
-        .run(JSON.stringify(newValues), now, task.id);
-    }
+  const field = fieldsRepo.get(db, id);
+  if (field.builtin) {
+    const error = new Error('Cannot delete built-in field') as any;
+    error.statusCode = 400;
+    error.code = 'builtin_field';
+    throw error;
   }
 
-  // Remove field from board faceFields and cardFields
-  const boards = boardsRepo.list(db);
-  for (const board of boards) {
-    let changed = false;
-    const newFaceFields = board.faceFields.filter(fid => fid !== id);
-    const newCardFields = board.cardFields.filter(fid => fid !== id);
+  const now = iso(clock);
 
-    if (newFaceFields.length !== board.faceFields.length || newCardFields.length !== board.cardFields.length) {
-      changed = true;
+  const changed = tx(db, () => {
+    const tasks: Id[] = [];
+    for (const task of tasksRepo.list(db)) {
+      if (task.values[id] !== undefined) {
+        const { [id]: _removed, ...values } = task.values;
+        db.prepare('UPDATE task SET "values" = ?, updated_at = ?, version = version + 1 WHERE id = ?').run(
+          JSON.stringify(values),
+          now,
+          task.id
+        );
+        tasks.push(task.id);
+      }
     }
 
-    if (changed) {
-      db.prepare('UPDATE board SET face_fields = ?, card_fields = ?, updated_at = ?, version = version + 1 WHERE id = ?')
-        .run(JSON.stringify(newFaceFields), JSON.stringify(newCardFields), now, board.id);
+    const boards: Id[] = [];
+    for (const board of boardsRepo.list(db)) {
+      const faceFields = board.faceFields.filter((fid) => fid !== id);
+      const cardFields = board.cardFields.filter((fid) => fid !== id);
+      if (faceFields.length !== board.faceFields.length || cardFields.length !== board.cardFields.length) {
+        db.prepare(
+          'UPDATE board SET face_fields = ?, card_fields = ?, updated_at = ?, version = version + 1 WHERE id = ?'
+        ).run(JSON.stringify(faceFields), JSON.stringify(cardFields), now, board.id);
+        boards.push(board.id);
+      }
     }
-  }
 
-  // Delete the field
-  fieldsRepo.remove(db, id);
+    fieldsRepo.remove(db, id);
+    return {
+      tasks: tasks.map((taskId) => tasksRepo.get(db, taskId)),
+      boards: boards.map((boardId) => boardsRepo.get(db, boardId)),
+    };
+  });
+
+  emitAfterCommit(deps, changed, { entity: 'field', id });
 }
 
 /**
- * Delete a board, optionally moving tasks to another board or trashing them
+ * Delete a board, moving its tasks to `moveTasksTo`, or else to the trash.
+ * Trashed tasks go to the first remaining board (task.board_id must name a
+ * board); those already in the trash keep their trash time.
  */
-export function deleteBoard(db: DatabaseSync, id: Id, moveTasksTo: Id | null, clock: Clock): void {
+export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): void {
+  const { db, clock } = deps;
   const boards = boardsRepo.list(db);
-  const boardToDelete = boards.find(b => b.id === id);
+  const boardToDelete = boards.find((b) => b.id === id);
 
   if (!boardToDelete) {
-    throw new Error('Board not found');
+    throw new NotFoundError('Board', id);
+  }
+
+  // Validate moveTasksTo if provided
+  if (moveTasksTo) {
+    if (moveTasksTo === id) {
+      const error = new Error('Cannot move tasks to the board being deleted') as any;
+      error.statusCode = 400;
+      error.code = 'invalid_move_target';
+      throw error;
+    }
+    if (!boards.some((b) => b.id === moveTasksTo)) {
+      throw new NotFoundError('Board', moveTasksTo);
+    }
   }
 
   // Check if this is the last main board
   if (boardToDelete.placement === 'main') {
-    const mainBoards = boards.filter(b => b.placement === 'main');
+    const mainBoards = boards.filter((b) => b.placement === 'main');
     if (mainBoards.length === 1) {
       const error = new Error('Cannot delete last main board') as any;
+      error.statusCode = 400;
       error.code = 'last_main_board';
       throw error;
     }
   }
 
-  const now = new Date(clock.now()).toISOString();
+  const now = iso(clock);
 
-  if (moveTasksTo) {
-    // Move tasks to target board
-    db.prepare('UPDATE task SET board_id = ?, updated_at = ?, version = version + 1 WHERE board_id = ?')
-      .run(moveTasksTo, now, id);
-  } else {
-    // Trash tasks: mark as trashed and move to first remaining board (FK constraint requires board_id)
-    const remainingBoards = boards.filter(b => b.id !== id);
-    if (remainingBoards.length === 0) {
-      throw new Error('Cannot delete last board');
+  const tasks = tx(db, () => {
+    const ids = tasksRepo.list(db, { scope: 'all', boardId: id }).map((t) => t.id);
+    if (moveTasksTo) {
+      db.prepare('UPDATE task SET board_id = ?, updated_at = ?, version = version + 1 WHERE board_id = ?').run(
+        moveTasksTo,
+        now,
+        id
+      );
+    } else {
+      const targetBoard = boards.find((b) => b.id !== id);
+      if (!targetBoard) throw new Error('Cannot delete last board');
+      db.prepare(
+        `UPDATE task SET board_id = ?, trashed_at = COALESCE(trashed_at, ?), updated_at = ?, version = version + 1
+         WHERE board_id = ?`
+      ).run(targetBoard.id, now, now, id);
     }
-    const targetBoard = remainingBoards[0];
-    db.prepare('UPDATE task SET board_id = ?, trashed_at = ?, updated_at = ?, version = version + 1 WHERE board_id = ? AND trashed_at IS NULL')
-      .run(targetBoard.id, now, now, id);
-  }
 
-  // Delete the board
-  boardsRepo.remove(db, id);
+    boardsRepo.remove(db, id);
+    return ids.map((taskId) => tasksRepo.get(db, taskId));
+  });
+
+  emitAfterCommit(deps, { tasks }, { entity: 'board', id });
 }

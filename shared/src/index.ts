@@ -24,6 +24,8 @@ export type {
   ServerEvent,
   Bootstrap,
   Settings,
+  BackupEntry,
+  CleanupCounts,
   RunReport,
 } from './types.ts';
 
@@ -57,6 +59,7 @@ export {
   AlarmPatch,
   SettingsPatch,
   NtfyConfigInput,
+  BackupFile,
 } from './schemas.ts';
 
 // Re-export quick-add parser

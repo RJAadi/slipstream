@@ -1,11 +1,14 @@
 /**
  * Scheduler: fires alarms and at-ETA notifications, re-notifies unacknowledged
- * alarms, wakes holds and archives landed tasks (the steps live in steps.ts).
+ * alarms, wakes holds, archives landed tasks, and runs the scheduled backup
+ * and the daily cleanup (the steps live in steps.ts).
  *
  * Every trigger is derived from the current rows and deduplicated by a
  * notification `dedupe_key`, so a run is idempotent and the first run after a
  * restart catches up on anything missed while the server was down: each missed
- * trigger fires once, marked late, with no burst of repeats.
+ * trigger fires once, marked late, with no burst of repeats. The backup and
+ * the cleanup record their last run, so each runs once per period, and once
+ * on catching up.
  */
 
 import type { DatabaseSync } from '../db/db.ts';
@@ -16,10 +19,12 @@ import type { Clock } from './clock.ts';
 import {
   archiveLanded,
   createRunContext,
+  dailyCleanup,
   fireAlarms,
   fireEtaNotifications,
   nextDueAt,
   reNotifyAlarms,
+  scheduledBackup,
   wakeHolds,
   type RunContext,
   type Step,
@@ -32,6 +37,8 @@ export interface SchedulerDeps {
   dispatcher: Dispatcher;
   /** Server time zone, used when settings.display.timeZone is unset. */
   tz: string;
+  /** Where scheduled backups go ($DATA_DIR/backups); without it they don't run. */
+  backupDir?: string;
 }
 
 export interface Scheduler {
@@ -48,7 +55,8 @@ export const TICK_MS = 15_000;
 
 /**
  * Run order. Alarms and ETAs come before wakeHolds so a hold that ends in
- * this run still informs their late flag.
+ * this run still informs their late flag. The backup comes before the
+ * cleanup, so it still holds what the cleanup removes.
  */
 const STEPS: ReadonlyArray<{ name: string; run: Step }> = [
   { name: 'fireAlarms', run: fireAlarms },
@@ -56,10 +64,12 @@ const STEPS: ReadonlyArray<{ name: string; run: Step }> = [
   { name: 'reNotifyAlarms', run: reNotifyAlarms },
   { name: 'wakeHolds', run: wakeHolds },
   { name: 'archiveLanded', run: archiveLanded },
+  { name: 'scheduledBackup', run: scheduledBackup },
+  { name: 'dailyCleanup', run: dailyCleanup },
 ];
 
 export function createScheduler(deps: SchedulerDeps): Scheduler {
-  const { db, bus, clock, dispatcher } = deps;
+  const { db, bus, clock, dispatcher, backupDir } = deps;
 
   async function deliverAll(ctx: RunContext): Promise<void> {
     await Promise.all(
@@ -81,7 +91,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     try {
       for (const step of STEPS) {
         try {
-          step.run({ db, bus }, ctx);
+          step.run({ db, bus, backupDir }, ctx);
         } catch (error) {
           console.error(`Scheduler step ${step.name} failed:`, error);
         }

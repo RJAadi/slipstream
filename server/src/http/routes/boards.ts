@@ -4,12 +4,16 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.ts';
+import type { Board } from '../../../../shared/src/types.ts';
 import { BoardCreate, BoardPatch } from '../../../../shared/src/schemas.ts';
+import { z } from 'zod';
+import { tx } from '../../db/db.ts';
 import * as boardsRepo from '../../repo/boards.ts';
 import * as catalogService from '../../services/catalog.ts';
+import { isValidReorder } from '../reorder.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock } = deps;
+  const { db, bus, clock, scheduler } = deps;
 
   app.get('/api/boards', async () => {
     return boardsRepo.list(db);
@@ -49,22 +53,30 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       const { id } = request.params;
       const { moveTasksTo } = request.query;
 
-      catalogService.deleteBoard(db, id, moveTasksTo || null, clock);
-
-      bus.emit({ type: 'delete', entity: 'board', id });
+      catalogService.deleteBoard({ db, bus, clock, scheduler }, id, moveTasksTo || null);
 
       return { ok: true };
     }
   );
 
-  app.post<{ Body: { ids: string[] } }>('/api/boards/reorder', async (request) => {
-    const { ids } = request.body;
-    const now = new Date(clock.now()).toISOString();
+  app.post('/api/boards/reorder', async (request) => {
+    const { ids } = z.object({ ids: z.array(z.string()) }).parse(request.body);
+    const existing = boardsRepo.list(db);
 
-    for (let i = 0; i < ids.length; i++) {
-      const board = boardsRepo.get(db, ids[i]);
-      boardsRepo.update(db, ids[i], { position: i }, board.version, now);
+    if (!isValidReorder(ids, existing.map((b) => b.id))) {
+      const error = new Error('Invalid reorder: must be a permutation of all board ids') as any;
+      error.statusCode = 400;
+      error.code = 'invalid_order';
+      throw error;
     }
+
+    const now = new Date(clock.now()).toISOString();
+    const reordered: Board[] = tx(db, () =>
+      ids.map((id, position) => boardsRepo.update(db, id, { position }, boardsRepo.get(db, id).version, now))
+    );
+
+    const changed = reordered.filter((b, i) => b.position !== existing.find((e) => e.id === b.id)!.position);
+    for (const board of changed) bus.emit({ type: 'upsert', entity: 'board', data: board });
 
     return { ok: true };
   });

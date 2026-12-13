@@ -10,12 +10,21 @@ describe('formatCountdown', () => {
     expect(formatCountdown(100 * 60e3)).toBe('1h 40m');
   });
 
+  test('pads minutes to two digits under 24 hours', () => {
+    expect(formatCountdown(125 * 60e3)).toBe('2h 05m');
+    expect(formatCountdown(120 * 60e3)).toBe('2h 00m');
+  });
+
   test('formats time over 24 hours as "Dd HHh"', () => {
     expect(formatCountdown((5 * 24 + 18) * 3600e3)).toBe('5d 18h');
   });
 
   test('formats overdue time (negative) with "+" prefix, coarse', () => {
     expect(formatCountdown(-12 * 60e3)).toBe('+12m');
+  });
+
+  test('pads overdue minutes the same way under 24 hours', () => {
+    expect(formatCountdown(-(125 * 60e3))).toBe('+2h 05m');
   });
 
   test('formats overdue time over 1 day with "+" prefix', () => {

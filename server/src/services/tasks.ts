@@ -16,7 +16,9 @@ import * as notificationsRepo from '../repo/notifications.ts';
 import * as boardsRepo from '../repo/boards.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import { nextOccurrence } from '../../../shared/src/repeat.ts';
+import { TASK_TITLE_MAX } from '../../../shared/src/schemas.ts';
 import { rawAttention, alarmFireAt } from '../../../shared/src/attention.ts';
+import { assertUrlValues } from './fieldValues.ts';
 
 interface TaskServiceDeps {
   db: DatabaseSync;
@@ -104,6 +106,40 @@ interface TaskPatch {
   version?: number;
 }
 
+/** What acknowledging a task changed: the task, its fired alarms and its open notifications. */
+export interface TaskAck {
+  task: Task;
+  alarms: Alarm[];
+  notifications: Notification[];
+}
+
+/** Whether fractional-indexing accepts the rank; empty or malformed ranks fail. */
+function isValidRank(rank: string): boolean {
+  try {
+    generateKeyBetween(rank, null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The highest valid rank among the tasks, or null; invalid ranks count as absent. */
+function highestRank(tasks: Task[]): string | null {
+  let highest: string | null = null;
+  for (const { manualRank } of tasks) {
+    if (isValidRank(manualRank) && (highest === null || manualRank > highest)) highest = manualRank;
+  }
+  return highest;
+}
+
+/** "<title> (copy)", cut to fit TASK_TITLE_MAX without splitting a character. */
+function copyTitle(title: string): string {
+  const suffix = ' (copy)';
+  let base = title.slice(0, TASK_TITLE_MAX - suffix.length);
+  if (/[\uD800-\uDBFF]$/.test(base)) base = base.slice(0, -1);
+  return base + suffix;
+}
+
 export function createTaskService(deps: TaskServiceDeps) {
   const { db, bus, clock, scheduler } = deps;
 
@@ -162,16 +198,16 @@ export function createTaskService(deps: TaskServiceDeps) {
 
   function create(input: TaskCreateInput): Task {
     const now = new Date(clock.now()).toISOString();
+    assertUrlValues(db, input.values, ['values']);
 
     // Validate and resolve board
     const boardId = resolveBoardId(input.boardId);
 
-    // Determine manualRank: after the board's last task
+    // Determine manualRank: after the board's last task in rank order
     let manualRank = input.manualRank;
     if (!manualRank) {
       const boardTasks = tasksRepo.list(db, { scope: 'board', boardId });
-      const lastRank = boardTasks.length > 0 ? boardTasks[boardTasks.length - 1].manualRank : null;
-      manualRank = generateKeyBetween(lastRank, null);
+      manualRank = generateKeyBetween(highestRank(boardTasks), null);
     }
 
     // Timer mode: set eta = now + timerDurationMs
@@ -225,6 +261,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const { version, ...rest } = p;
     const now = new Date(clock.now()).toISOString();
     const current = tasksRepo.get(db, id);
+    assertUrlValues(db, rest.values, ['values']);
 
     // Check if eta is changing
     const etaChanging = rest.eta !== undefined && rest.eta !== current.eta;
@@ -576,7 +613,12 @@ export function createTaskService(deps: TaskServiceDeps) {
     return updated;
   }
 
-  function ack(id: Id): Task {
+  /**
+   * The writes of acknowledging task `id`, with no transaction and no events:
+   * the caller runs it inside its own tx() and passes the result to emitAck
+   * after the commit (tx() doesn't nest). ack() does both for one task.
+   */
+  function ackWrites(id: Id): TaskAck {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
     const settings = settingsRepo.get(db);
@@ -596,68 +638,35 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Set ackLevel to max(ackLevel, currentLevel)
     const newAckLevel = Math.max(task.ackLevel, currentLevel) as 0 | 1 | 2 | 3;
 
-    let updated: Task;
-    const ackedNotifications: Notification[] = [];
+    const updated = tasksRepo.update(db, id, { ackLevel: newAckLevel, ackAt: now }, task.version, now);
 
-    tx(db, () => {
-      updated = tasksRepo.update(
-        db,
-        id,
-        {
-          ackLevel: newAckLevel,
-          ackAt: now,
-        },
-        task.version,
-        now
-      );
+    // Acknowledge the task's open notifications and fired alarms
+    const notifications = notificationsRepo
+      .list(db)
+      .filter((n) => n.taskId === id && !n.acknowledgedAt)
+      .map((n) => notificationsRepo.update(db, n.id, { acknowledgedAt: now }, n.version, now));
+    const ackedAlarms = alarms
+      .filter((a) => a.firedAt && !a.acknowledgedAt)
+      .map((a) => alarmsRepo.update(db, a.id, { acknowledgedAt: now }, a.version, now));
 
-      // Acknowledge notifications for this task
-      const notifications = notificationsRepo.list(db).filter((n) => n.taskId === id);
-      for (const notification of notifications) {
-        if (!notification.acknowledgedAt) {
-          const acked = notificationsRepo.update(
-            db,
-            notification.id,
-            {
-              acknowledgedAt: now,
-            },
-            notification.version,
-            now
-          );
-          ackedNotifications.push(acked);
-        }
-      }
+    return { task: updated, alarms: ackedAlarms, notifications };
+  }
 
-      // Acknowledge alarms for this task
-      for (const alarm of alarms) {
-        if (alarm.firedAt && !alarm.acknowledgedAt) {
-          alarmsRepo.update(
-            db,
-            alarm.id,
-            {
-              acknowledgedAt: now,
-            },
-            alarm.version,
-            now
-          );
-        }
-      }
-    });
-
-    // Emit after successful transaction
-    emitUpsert(updated!);
-    // Note: alarm updates are emitted for ack operations
+  /** Emits what an acknowledgement changed; call it once its transaction has committed. */
+  function emitAck({ task, alarms, notifications }: TaskAck): void {
+    emitUpsert(task);
     for (const alarm of alarms) {
-      if (alarm.firedAt && !alarm.acknowledgedAt) {
-        const updatedAlarm = alarmsRepo.get(db, alarm.id);
-        emitAlarmUpsert(updatedAlarm);
-      }
+      emitAlarmUpsert(alarm);
     }
-    for (const notification of ackedNotifications) {
+    for (const notification of notifications) {
       bus.emit({ type: 'upsert', entity: 'notification', data: notification });
     }
+  }
 
-    return updated!;
+  function ack(id: Id): Task {
+    const result = tx(db, () => ackWrites(id));
+    emitAck(result);
+    return result.task;
   }
 
   function duplicate(id: Id): Task {
@@ -675,7 +684,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         db,
         {
           boardId: task.boardId,
-          title: `${task.title} (copy)`,
+          title: copyTitle(task.title),
           sectorId: task.sectorId,
           link: task.link,
           notes: task.notes,
@@ -886,6 +895,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     move,
     pin,
     ack,
+    ackWrites,
+    emitAck,
     duplicate,
     trash,
     restore,

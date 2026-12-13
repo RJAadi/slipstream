@@ -37,7 +37,7 @@ export function insert(db: DatabaseSync, draft: Partial<Board>, now: string): Bo
     sortMode: draft.sortMode ?? 'eta',
     faceFields: draft.faceFields ?? [],
     cardFields: draft.cardFields ?? [],
-    overdueFirst: draft.overdueFirst ?? false,
+    overdueFirst: draft.overdueFirst ?? true,
     landedLingerMs: draft.landedLingerMs ?? null,
     dueSoonWindowMs: draft.dueSoonWindowMs ?? null,
     notifyAtEta: draft.notifyAtEta ?? null,

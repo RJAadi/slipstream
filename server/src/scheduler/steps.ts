@@ -5,6 +5,9 @@
  *
  * A trigger that throws (a malformed row, a storage error) is logged and
  * skipped, so it can't block the other rows of its step.
+ *
+ * The periodic steps (scheduled backup, daily cleanup) are the exception: each
+ * runs once per period at a wall-clock time, as a whole (see periodic.ts).
  */
 
 import type { DatabaseSync } from '../db/db.ts';
@@ -12,13 +15,17 @@ import type { EventBus } from '../events.ts';
 import type { Alarm, Board, Id, Notification, RunReport, Settings, Task } from '../../../shared/src/types.ts';
 import { tx } from '../db/db.ts';
 import { effective, alarmFireAt } from '../../../shared/src/attention.ts';
-import { formatClock } from '../../../shared/src/time.ts';
+import { alarmMessage, etaMessage, type ClockFormat } from '../notify/messages.ts';
 import * as tasksRepo from '../repo/tasks.ts';
 import * as alarmsRepo from '../repo/alarms.ts';
 import * as boardsRepo from '../repo/boards.ts';
 import * as notificationsRepo from '../repo/notifications.ts';
 import * as settingsRepo from '../repo/settings.ts';
+import { DEFAULT_SETTINGS } from '../../../shared/src/defaults.ts';
+import { exportAll, pruneBackups, writeBackup } from '../backup/backup.ts';
+import { runCleanup } from '../backup/cleanup.ts';
 import { effectiveTimeZone } from './clock.ts';
+import { isDue, latestSlot, runOnce } from './periodic.ts';
 
 export const LATE_AFTER_MS = 60_000;
 export const LATE_PREFIX = 'Missed while offline: ';
@@ -29,6 +36,8 @@ const ETA_LEVEL = 3;
 export interface StepEnv {
   db: DatabaseSync;
   bus: EventBus;
+  /** Where scheduled backups go; without it they don't run. */
+  backupDir?: string;
 }
 
 export interface RunContext {
@@ -88,14 +97,7 @@ function activeTasks(db: DatabaseSync): Map<Id, Task> {
   return new Map(tasksRepo.list(db, { scope: 'board' }).map((t) => [t.id, t]));
 }
 
-const hhmm = (ctx: RunContext, ms: number) =>
-  formatClock(ms, { tz: ctx.tz, hour12: ctx.settings.display.clock.hour12 });
-
-const alarmMessage = (ctx: RunContext, task: Task) =>
-  task.eta ? `${task.title} — ETA ${hhmm(ctx, Date.parse(task.eta))}` : `${task.title} — alarm`;
-
-const etaMessage = (ctx: RunContext, task: Task) =>
-  `${task.title} is overdue (ETA ${hhmm(ctx, Date.parse(task.eta!))})`;
+const clockOf = (ctx: RunContext): ClockFormat => ({ tz: ctx.tz, hour12: ctx.settings.display.clock.hour12 });
 
 const withLate = (message: string, late: boolean) => (late ? LATE_PREFIX + message : message);
 
@@ -131,7 +133,7 @@ export const fireAlarms: Step = ({ db, bus }, ctx) => {
             taskId: task.id,
             alarmId: alarm.id,
             level: ALARM_LEVEL,
-            message: withLate(alarmMessage(ctx, task), late),
+            message: withLate(alarmMessage(task, clockOf(ctx)), late),
             late,
             dedupeKey: `alarm:${alarm.id}:${fireAt}`,
           },
@@ -173,7 +175,7 @@ export const fireEtaNotifications: Step = ({ db }, ctx) => {
           {
             taskId: task.id,
             level: ETA_LEVEL,
-            message: withLate(etaMessage(ctx, task), late),
+            message: withLate(etaMessage(task, clockOf(ctx)), late),
             late,
             dedupeKey,
           },
@@ -219,7 +221,7 @@ export const reNotifyAlarms: Step = ({ db }, ctx) => {
             taskId: task.id,
             alarmId: alarm.id,
             level: ALARM_LEVEL,
-            message: alarmMessage(ctx, task),
+            message: alarmMessage(task, clockOf(ctx)),
             late: false,
             dedupeKey,
           },
@@ -267,6 +269,35 @@ export const archiveLanded: Step = ({ db, bus }, ctx) => {
     });
     if (acted) ctx.report.archived++;
   }
+};
+
+/**
+ * Step 6: the scheduled backup, once a day or once a week (on the first day
+ * of the week) at backup.at, then pruning to the newest `retention` backups.
+ */
+export const scheduledBackup: Step = ({ db, backupDir }, ctx) => {
+  const { schedule, at, retention, includeSecrets } = ctx.settings.backup;
+  if (schedule === 'off' || !backupDir) return;
+  const weekday = schedule === 'weekly' ? ctx.settings.display.weekStart : null;
+  const slot = latestSlot(ctx.now, ctx.tz, at, DEFAULT_SETTINGS.backup.at, weekday);
+  if (!isDue(db, 'backup', slot)) return;
+
+  runOnce(db, 'backup', ctx.now, () => {
+    writeBackup(backupDir, exportAll(db, { includeSecrets, now: ctx.now }));
+    pruneBackups(backupDir, retention);
+    ctx.report.backedUp = true;
+  });
+};
+
+/** Step 7: the daily cleanup at cleanup.dailyAt. */
+export const dailyCleanup: Step = ({ db, bus }, ctx) => {
+  const slot = latestSlot(ctx.now, ctx.tz, ctx.settings.cleanup.dailyAt, DEFAULT_SETTINGS.cleanup.dailyAt);
+  if (!isDue(db, 'cleanup', slot)) return;
+
+  runOnce(db, 'cleanup', ctx.now, () => {
+    runCleanup(db, ctx.settings, ctx.now, { dryRun: false, bus });
+    ctx.report.cleanedUp = true;
+  });
 };
 
 // ---- Next due instant -----------------------------------------------------

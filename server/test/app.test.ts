@@ -8,7 +8,7 @@ import { seed } from '../src/seed.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
 import type { FastifyInstance } from 'fastify';
 import type { Bootstrap } from '../../shared/src/types.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,7 +47,10 @@ describe('app', () => {
 
     expect(response.statusCode).toBe(200);
     const data = JSON.parse(response.payload);
-    expect(data).toEqual({ ok: true, version: expect.any(String) });
+    // The app version, without npm's npm_package_version (plain `node server/dist/main.js`)
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    expect(data).toEqual({ ok: true, version });
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it('bootstrap shape after seed', async () => {
@@ -159,6 +162,18 @@ describe('app', () => {
 
     expect(staticResponse.statusCode).toBe(200);
     expect(staticResponse.payload).toContain('<html>');
+  });
+
+  it('an encoded /api path that matches no route is a JSON 404, not index.html', async () => {
+    for (const url of ['/%61pi/unknown', '/%61%70%69/unknown?x=1', '/api%2Funknown']) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(404);
+      expect(res.headers['content-type'], url).toContain('application/json');
+    }
+    // Other encoded paths still get the app.
+    const page = await app.inject({ method: 'GET', url: '/some%20path' });
+    expect(page.statusCode).toBe(200);
+    expect(page.payload).toContain('<html>');
   });
 
   it('bad PORT env throws', () => {

@@ -12,6 +12,7 @@ import { EventBus } from './events.ts';
 import { systemClock, serverTimeZone } from './scheduler/clock.ts';
 import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
+import { backupDirFor } from './backup/backup.ts';
 
 async function main() {
   // Load configuration
@@ -27,14 +28,21 @@ async function main() {
   const db = openDb(dbPath);
   migrate(db);
 
-  // Seed initial data
-  await seed(db, systemClock);
+  // Seed initial data (including env passcode if provided)
+  await seed(db, systemClock, config.passcode);
 
   // Scheduler and notification delivery
   const bus = new EventBus();
   const tz = serverTimeZone(config.tz);
   const dispatcher = createDispatcher({ db, bus, clock: systemClock, publicUrl: config.publicUrl, tz });
-  const scheduler = createScheduler({ db, bus, clock: systemClock, dispatcher, tz });
+  const scheduler = createScheduler({
+    db,
+    bus,
+    clock: systemClock,
+    dispatcher,
+    tz,
+    backupDir: backupDirFor(config.dataDir),
+  });
 
   // Build app
   const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher });

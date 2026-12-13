@@ -107,4 +107,108 @@ describe('tasks routes', () => {
     expect(patched.notes).toBe('Important notes');
     expect(patched.values).toEqual({ test: 'value' });
   });
+
+  const JSON_HEADERS = { 'content-type': 'application/json' };
+  const post = (url: string, payload: object = {}) => app.inject({ method: 'POST', url, headers: JSON_HEADERS, payload });
+  const patch = (url: string, payload: object) => app.inject({ method: 'PATCH', url, headers: JSON_HEADERS, payload });
+  const newTask = async (boardId: string, title: string) => (await post('/api/tasks', { boardId, title })).json();
+  const mainBoardId = async () =>
+    (await app.inject({ method: 'GET', url: '/api/boards' })).json().find((b: any) => b.placement === 'main').id;
+
+  describe('errors carry the stable code of the rule they broke', () => {
+    it('hold in the past → 400 hold_in_past', async () => {
+      const task = await newTask(await mainBoardId(), 'Hold me');
+      const res = await post(`/api/tasks/${task.id}/hold`, { until: new Date(Date.now() - 60_000).toISOString() });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'hold_in_past' });
+    });
+
+    it('a move next to a task on another board → 400 invalid_position', async () => {
+      const here = await newTask(await mainBoardId(), 'On the main board');
+      const other = (await post('/api/boards', { name: 'Other', placement: 'main', sortMode: 'manual', position: 2 })).json();
+      const moving = await newTask(other.id, 'Moving');
+      const res = await post(`/api/tasks/${moving.id}/move`, { boardId: other.id, afterId: here.id });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'invalid_position' });
+    });
+
+    it('destroying a task that is not in the trash → 400 not_trashed', async () => {
+      const task = await newTask(await mainBoardId(), 'Not trashed');
+      const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${task.id}`, headers: JSON_HEADERS });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'not_trashed' });
+    });
+
+    it('a Fastify error keeps the generic code', async () => {
+      const res = await app.inject({ method: 'POST', url: '/api/tasks', headers: JSON_HEADERS, payload: '{not json' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'error' });
+    });
+  });
+
+  describe('url field values are links, as task.link is', () => {
+    const BAD_LINKS = ['javascript:alert(document.cookie)', 'data:text/html,<script>alert(1)</script>', '', 42];
+    const urlField = async (key = 'ticket') =>
+      (await post('/api/fields', { key, label: 'Ticket', type: 'url', position: 50 })).json();
+
+    it('a task create or PATCH with a non-link url value → 400, the task unchanged', async () => {
+      const field = await urlField();
+      const boardId = await mainBoardId();
+      const good = { [field.id]: 'https://tickets.example.com/CHG-1' };
+
+      for (const bad of BAD_LINKS) {
+        const created = await post('/api/tasks', { boardId, title: 'Bad link', values: { [field.id]: bad } });
+        expect(created.statusCode, String(bad)).toBe(400);
+        expect(created.json(), String(bad)).toMatchObject({ error: 'invalid', issues: [{ path: ['values', field.id] }] });
+      }
+
+      const task = (await post('/api/tasks', { boardId, title: 'Good link', values: good })).json();
+      expect(task.values).toEqual(good);
+      const res = await patch(`/api/tasks/${task.id}`, {
+        version: task.version,
+        values: { [field.id]: 'javascript:alert(1)' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect((await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).json()).toEqual(task);
+
+      // http, https and mailto links pass, and null clears the value
+      for (const link of ['http://example.com', 'mailto:ops@example.com', null]) {
+        const current = (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).json();
+        const ok = await patch(`/api/tasks/${task.id}`, { version: current.version, values: { [field.id]: link } });
+        expect(ok.statusCode, String(link)).toBe(200);
+      }
+      // Values of other fields are not links, and keys that aren't fields stay as they were
+      const text = (await post('/api/fields', { key: 'note', label: 'Note', type: 'text', position: 51 })).json();
+      const other = await post('/api/tasks', { boardId, title: 'Text', values: { [text.id]: 'javascript: is fine here', x: 1 } });
+      expect(other.statusCode).toBe(200);
+    });
+
+    it('a template whose default values hold a non-link url value → 400', async () => {
+      const field = await urlField();
+      const bad = { name: 'Change', defaults: { values: { [field.id]: 'javascript:alert(1)' } } };
+
+      const created = await post('/api/templates', bad);
+      expect(created.statusCode).toBe(400);
+      expect(created.json()).toMatchObject({ error: 'invalid', issues: [{ path: ['defaults', 'values', field.id] }] });
+      expect((await app.inject({ method: 'GET', url: '/api/templates' })).json()).toEqual([]);
+
+      const template = (await post('/api/templates', { name: 'Change', defaults: { values: { [field.id]: 'https://x.example' } } })).json();
+      const res = await patch(`/api/templates/${template.id}`, { version: template.version, defaults: bad.defaults });
+      expect(res.statusCode).toBe(400);
+      expect((await app.inject({ method: 'GET', url: `/api/templates/${template.id}` })).json()).toEqual(template);
+    });
+
+    it('a field becomes url-type only when its values are links', async () => {
+      const boardId = await mainBoardId();
+      const field = (await post('/api/fields', { key: 'ref', label: 'Ref', type: 'text', position: 50 })).json();
+      const task = (await post('/api/tasks', { boardId, title: 'Ref', values: { [field.id]: 'javascript:alert(1)' } })).json();
+
+      const res = await patch(`/api/fields/${field.id}`, { version: field.version, type: 'url' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'invalid', issues: [{ path: ['type'] }] });
+
+      await patch(`/api/tasks/${task.id}`, { version: task.version, values: { [field.id]: 'https://ref.example' } });
+      expect((await patch(`/api/fields/${field.id}`, { version: field.version, type: 'url' })).statusCode).toBe(200);
+    });
+  });
 });

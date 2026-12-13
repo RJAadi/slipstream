@@ -10,35 +10,17 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppDeps } from '../app.ts';
 import type { Channel } from '../../../../shared/src/types.ts';
-import { NtfyConfigInput } from '../../../../shared/src/schemas.ts';
+import { NtfyConfig, ntfyTopicWhenEnabled } from '../../../../shared/src/schemas.ts';
 import * as channelsRepo from '../../repo/channels.ts';
 import { redactChannel, sendNtfy, REDACTED_TOKEN } from '../../notify/ntfy.ts';
-
-const NtfyPriority = z.number().int().min(1).max(5);
-
-const isHttpUrl = (value: string) => {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
-};
 
 const NtfyPut = z
   .object({
     enabled: z.boolean(),
     version: z.number().int().optional(),
-    config: NtfyConfigInput.extend({
-      server: z.string().trim().refine(isHttpUrl, 'server must be an http(s) URL'),
-      topic: z
-        .string()
-        .trim()
-        .regex(/^[-_A-Za-z0-9]{0,64}$/, 'topic may use letters, digits, - and _ (up to 64)'),
-      priorityMap: z.tuple([NtfyPriority, NtfyPriority, NtfyPriority, NtfyPriority]),
-    }),
+    config: NtfyConfig,
   })
-  .refine((body) => !body.enabled || body.config.topic.length > 0, {
+  .refine(ntfyTopicWhenEnabled, {
     message: 'topic is required when the channel is enabled',
     path: ['config', 'topic'],
   });

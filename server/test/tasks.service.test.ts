@@ -11,6 +11,8 @@ import * as notificationsRepo from '../src/repo/notifications.ts';
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import type { Task } from '../../shared/src/types.ts';
+import { TaskCreate } from '../../shared/src/schemas.ts';
+import { failingSync } from './helpers.ts';
 
 describe('tasks service', () => {
   let db: DatabaseSync;
@@ -141,7 +143,7 @@ describe('tasks service', () => {
     // Try to hold until a time in the past
     expect(() => {
       service.hold(task.id, '2026-12-13T11:00:00Z');
-    }).toThrow();
+    }).toThrow(expect.objectContaining({ statusCode: 400, code: 'hold_in_past' }));
   });
 
   it('eta change resets ackLevel and re-arms future alarms', () => {
@@ -197,6 +199,32 @@ describe('tasks service', () => {
     alarms = alarmsRepo.list(db).filter((a) => a.taskId === task.id);
     expect(alarms[0].firedAt).toBeNull();
     expect(alarms[0].acknowledgedAt).toBeNull();
+  });
+
+  it('create ranks each new task after the board\'s highest rank', () => {
+    const ranks: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      ranks.push(service.create({ boardId: mainBoardId, title: `Task ${i}` }).manualRank);
+      clock.advance(1000);
+    }
+
+    expect(new Set(ranks).size).toBe(4);
+    expect([...ranks].sort()).toEqual(ranks);
+  });
+
+  it('create treats an empty or invalid rank on the board as absent', () => {
+    const iso = new Date(clock.now()).toISOString();
+    const ranked = tasksRepo.insert(db, { boardId: mainBoardId, title: 'Ranked', manualRank: 'a3' }, iso);
+    tasksRepo.insert(db, { boardId: mainBoardId, title: 'Empty rank', manualRank: '' }, iso);
+    tasksRepo.insert(db, { boardId: mainBoardId, title: 'Invalid rank', manualRank: 'not a rank' }, iso);
+
+    const task = service.create({ boardId: mainBoardId, title: 'New task' });
+    expect(task.manualRank > ranked.manualRank).toBe(true);
+
+    // A board whose only rank is invalid starts over
+    const otherBoardId = boardsRepo.list(db).find((b) => b.placement === 'standby')!.id;
+    tasksRepo.insert(db, { boardId: otherBoardId, title: 'Empty rank', manualRank: '' }, iso);
+    expect(service.create({ boardId: otherBoardId, title: 'New task' }).manualRank).toBe('a0');
   });
 
   it('move between manual neighbours yields rank between', () => {
@@ -388,23 +416,10 @@ describe('tasks service', () => {
     const beforeLand = tasksRepo.get(db, task.id);
     const tasksBefore = tasksRepo.list(db, { scope: 'all' });
 
-    // Create a trigger that fails on insert of spawned next task
-    db.exec(`
-      CREATE TRIGGER fail_spawn
-      BEFORE INSERT ON task
-      WHEN NEW.repeat_parent_id IS NOT NULL
-      BEGIN
-        SELECT RAISE(ABORT, 'forced failure');
-      END
-    `);
-
     // Try to land - should fail during spawn
     expect(() => {
-      service.land(task.id);
+      failingSync(db, 'INSERT ON task', () => service.land(task.id), 'NEW.repeat_parent_id IS NOT NULL');
     }).toThrow(/forced failure|ABORT/);
-
-    // Drop the trigger
-    db.exec('DROP TRIGGER fail_spawn');
 
     // Verify original task is unchanged (transaction rolled back)
     const afterFailedLand = tasksRepo.get(db, task.id);
@@ -420,5 +435,19 @@ describe('tasks service', () => {
     expect(events.length).toBe(initialEventCount);
 
     unsub();
+  });
+
+  it('duplicate keeps the title within the 500-character limit', () => {
+    const full = service.create({ boardId: mainBoardId, title: 'x'.repeat(500) });
+    const copy = service.duplicate(full.id);
+    expect(copy.title).toBe('x'.repeat(493) + ' (copy)');
+    expect(TaskCreate.shape.title.safeParse(copy.title).success).toBe(true);
+
+    // The cut never splits a character in two.
+    const emoji = service.create({ boardId: mainBoardId, title: 'x'.repeat(492) + '🛫' + 'yyyy' });
+    expect(service.duplicate(emoji.id).title).toBe('x'.repeat(492) + ' (copy)');
+
+    const short = service.create({ boardId: mainBoardId, title: 'Book flights' });
+    expect(service.duplicate(short.id).title).toBe('Book flights (copy)');
   });
 });

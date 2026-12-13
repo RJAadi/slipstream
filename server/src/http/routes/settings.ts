@@ -17,25 +17,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   app.patch('/api/settings', async (request) => {
     const patch = SettingsPatch.parse(request.body);
 
-    // Get current settings
-    const current = settingsRepo.get(db);
-
-    // Deep merge
-    const updated = {
-      theme: { ...current.theme, ...patch.theme },
-      display: {
-        ...current.display,
-        ...patch.display,
-        clock: { ...current.display.clock, ...patch.display?.clock },
-      },
-      behaviour: { ...current.behaviour, ...patch.behaviour },
-      attention: { ...current.attention, ...patch.attention },
-      quietHours: { ...current.quietHours, ...patch.quietHours },
-      cleanup: { ...current.cleanup, ...patch.cleanup },
-      backup: { ...current.backup, ...patch.backup },
-      security: { ...current.security, ...patch.security },
-      onboarding: { ...current.onboarding, ...patch.onboarding },
-    };
+    // Deep merge over the current settings
+    const updated = settingsRepo.mergeWithDefaults(patch, settingsRepo.get(db));
 
     settingsRepo.put(db, updated);
 
