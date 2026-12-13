@@ -459,11 +459,14 @@ export type TaskDraft = z.infer<typeof TaskCreate>;
 export type AlarmDraft = z.infer<typeof AlarmDraftSchema>;
 
 // ---- Backup file ------------------------------------------------------------
-// A restored row must be one the API could have written, so every field is
-// checked as its write path checks it (lengths, links, enums, nested JSON);
-// fields only the server writes are checked for shape. Times in rows are
-// checked as strings only, so a backup taken before the API checked them
-// still restores; the settings are checked as a PATCH checks them.
+// A restored row must be one the API could have written. Text lengths, links,
+// enums and the nested JSON (a repeat rule, template defaults, a channel's
+// config) are checked as the write path checks them, ranges and ISO times
+// included. A row's own time and number columns are checked for shape only (a
+// string, a number), so a backup taken before the API bounded them still
+// restores; fields only the server writes are checked for shape too. The
+// settings are checked as a PATCH checks them, so settings outside today's
+// ranges make the whole file invalid.
 
 const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 

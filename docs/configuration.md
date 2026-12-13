@@ -76,7 +76,7 @@ Slipstream serves plain HTTP. For HTTPS, put it behind a reverse proxy that term
 - set `PUBLIC_URL` to the HTTPS address; the server then answers that [host name](#host-names), so the proxy must pass the original `Host` header;
 - set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client and the session cookie is marked `Secure`.
 
-Every response carries `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so no other page can show Slipstream in a frame. A proxy that sets a Content-Security-Policy of its own should keep `frame-ancestors 'none'` in it.
+Every response except the `/api/events` stream carries `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so no other page can show Slipstream in a frame. A proxy that sets a Content-Security-Policy of its own should keep `frame-ancestors 'none'` in it.
 
 The proxy must not buffer `/api/events`, the server-sent event stream that keeps tabs up to date. The stream sends `X-Accel-Buffering: no`, which nginx honours by default, so nginx needs no setting for it. It also sends a keep-alive comment every 25 s.
 
