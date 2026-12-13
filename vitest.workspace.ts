@@ -8,13 +8,7 @@ export default defineWorkspace([
       environment: 'node',
     },
   },
-  {
-    test: {
-      name: 'server',
-      include: ['server/test/**/*.test.ts'],
-      environment: 'node',
-    },
-  },
+  'server/vitest.config.ts',
   {
     test: {
       name: 'web',

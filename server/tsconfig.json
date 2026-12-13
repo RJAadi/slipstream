@@ -5,7 +5,11 @@
     "outDir": "dist",
     "types": ["node"],
     "composite": true,
-    "declaration": true
+    "declaration": true,
+    "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  "references": [
+    { "path": "../shared" }
+  ]
 }
