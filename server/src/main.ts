@@ -14,6 +14,75 @@ import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
 import { backupDirFor } from './backup/backup.ts';
 
+let shutdownInProgress = false;
+
+/**
+ * Perform graceful shutdown with hard deadline
+ */
+export async function performShutdown(
+  scheduler: { stop(): Promise<void> },
+  app: { close(): Promise<void> },
+  db: { close(): void },
+  exit: (code: number) => void
+): Promise<void> {
+  // Second signal during shutdown → exit immediately
+  if (shutdownInProgress) {
+    exit(1);
+    return;
+  }
+  shutdownInProgress = true;
+
+  console.log('Shutting down...');
+
+  let deadlineExceeded = false;
+
+  // Set up 5s deadline
+  const deadline = setTimeout(() => {
+    console.warn('Shutdown deadline exceeded, forcing exit');
+    deadlineExceeded = true;
+    exit(1);
+  }, 5000);
+  deadline.unref(); // Don't keep process alive if shutdown completes normally
+
+  try {
+    await Promise.race([
+      (async () => {
+        await scheduler.stop();
+        await app.close();
+        db.close();
+      })(),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('deadline')), 5000);
+      }),
+    ]);
+
+    // Clean shutdown completed
+    if (!deadlineExceeded) {
+      clearTimeout(deadline);
+      exit(0);
+    }
+  } catch (error) {
+    if (!deadlineExceeded) {
+      if (error instanceof Error && error.message === 'deadline') {
+        // Deadline reached
+        exit(1);
+      } else {
+        // Other error during shutdown
+        console.error('Error during shutdown:', error);
+        clearTimeout(deadline);
+        exit(1);
+      }
+    }
+  }
+}
+
+/**
+ * Reset shutdown state (for testing)
+ */
+export function resetShutdownState(): void {
+  shutdownInProgress = false;
+}
+
 async function main() {
   // Load configuration
   const config = loadConfig(process.env);
@@ -52,16 +121,12 @@ async function main() {
 
   // Graceful shutdown
   const shutdown = async () => {
-    console.log('Shutting down...');
-    try {
-      await scheduler.stop();
-      await app.close();
-      db.close();
-      process.exit(0);
-    } catch (error) {
-      console.error('Error during shutdown:', error);
-      process.exit(1);
-    }
+    await performShutdown(
+      scheduler,
+      app,
+      db,
+      (code: number) => process.exit(code)
+    );
   };
 
   process.on('SIGTERM', shutdown);
