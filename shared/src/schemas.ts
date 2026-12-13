@@ -2,14 +2,37 @@ import { z } from 'zod';
 import { FLUENT_COLOR_KEYS } from './types.ts';
 
 // Link validation: only http:, https:, and mailto: URLs are accepted
+const LINK_MESSAGE = 'Link must start with http://, https://, or mailto:';
 const linkValue = z.string().refine(
   (val) => {
     if (!val || val.trim() === '') return false;
     return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('mailto:');
   },
-  { message: 'Link must start with http://, https://, or mailto:' }
+  { message: LINK_MESSAGE }
 );
 const linkSchema = linkValue.nullable().optional();
+
+/** A url-type field's value: a link as `task.link` takes it, or null (cleared). */
+const linkFieldValue = linkValue.nullable();
+
+/**
+ * One issue per value in `values` whose field is url-type (its id is in
+ * `urlFieldIds`) but which isn't a link `task.link` would accept. Each issue's
+ * path is `path` plus the field id. Values of other fields aren't looked at.
+ */
+export function urlValueIssues(
+  values: Record<string, unknown> | undefined,
+  urlFieldIds: ReadonlySet<string>,
+  path: (string | number)[]
+): z.ZodIssue[] {
+  const issues: z.ZodIssue[] = [];
+  for (const [id, value] of Object.entries(values ?? {})) {
+    if (urlFieldIds.has(id) && !linkFieldValue.safeParse(value).success) {
+      issues.push({ code: z.ZodIssueCode.custom, path: [...path, id], message: LINK_MESSAGE });
+    }
+  }
+  return issues;
+}
 
 /** The longest task title, in UTF-16 code units (string length). */
 export const TASK_TITLE_MAX = 500;
@@ -495,21 +518,33 @@ export const BackupFile = z.object({
   schemaVersion: z.number().int().positive(),
   exportedAt: z.string(),
   appVersion: z.string(),
-  data: z.object({
-    boards: z
-      .array(BoardRow)
-      .refine((boards) => boards.some((b) => b.placement === 'main'), 'a backup has at least one main board'),
-    sectors: z.array(SectorRow),
-    fields: z.array(FieldRow),
-    tasks: z.array(TaskRow),
-    alarms: z.array(AlarmRow),
-    notifications: z.array(NotificationRow),
-    templates: z.array(TemplateRow),
-    channels: z.array(ChannelRow),
-    // Stored settings, merged over the defaults on restore; unknown keys are dropped.
-    settings: SettingsPatch.strip(),
-    secrets: BackupSecrets.optional(),
-  }),
+  data: z
+    .object({
+      boards: z
+        .array(BoardRow)
+        .refine((boards) => boards.some((b) => b.placement === 'main'), 'a backup has at least one main board'),
+      sectors: z.array(SectorRow),
+      fields: z.array(FieldRow),
+      tasks: z.array(TaskRow),
+      alarms: z.array(AlarmRow),
+      notifications: z.array(NotificationRow),
+      templates: z.array(TemplateRow),
+      channels: z.array(ChannelRow),
+      // Stored settings, merged over the defaults on restore; unknown keys are dropped.
+      settings: SettingsPatch.strip(),
+      secrets: BackupSecrets.optional(),
+    })
+    // The values of the file's url-type fields are links, as the API writes them.
+    .superRefine((data, ctx) => {
+      const urlFieldIds = new Set(data.fields.filter((f) => f.type === 'url').map((f) => f.id));
+      const issues = [
+        ...data.tasks.flatMap((t, i) => urlValueIssues(t.values, urlFieldIds, ['tasks', i, 'values'])),
+        ...data.templates.flatMap((t, i) =>
+          urlValueIssues(t.defaults.values, urlFieldIds, ['templates', i, 'defaults', 'values'])
+        ),
+      ];
+      for (const issue of issues) ctx.addIssue(issue);
+    }),
 });
 
 export type BackupFile = z.infer<typeof BackupFile>;

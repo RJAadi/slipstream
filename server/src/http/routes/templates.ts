@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.ts';
 import { TemplateCreate, TemplatePatch } from '../../../../shared/src/schemas.ts';
 import * as templatesRepo from '../../repo/templates.ts';
+import { assertUrlValues } from '../../services/fieldValues.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock } = deps;
@@ -21,6 +22,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
 
   app.post('/api/templates', async (request) => {
     const draft = TemplateCreate.parse(request.body);
+    assertUrlValues(db, draft.defaults?.values, ['defaults', 'values']);
     const now = new Date(clock.now()).toISOString();
     const template = templatesRepo.insert(db, draft, now);
 
@@ -33,6 +35,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const { id } = request.params;
     const patch = TemplatePatch.parse(request.body);
     const { version, ...rest } = patch;
+    assertUrlValues(db, rest.defaults?.values, ['defaults', 'values']);
 
     const now = new Date(clock.now()).toISOString();
     const template = templatesRepo.update(db, id, rest, version, now);

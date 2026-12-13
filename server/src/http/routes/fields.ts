@@ -7,6 +7,7 @@ import type { AppDeps } from '../app.ts';
 import { FieldCreate, FieldPatch } from '../../../../shared/src/schemas.ts';
 import * as fieldsRepo from '../../repo/fields.ts';
 import * as catalogService from '../../services/catalog.ts';
+import { assertValuesAreLinks } from '../../services/fieldValues.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock } = deps;
@@ -34,6 +35,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const { id } = request.params;
     const patch = FieldPatch.parse(request.body);
     const { version, ...rest } = patch;
+    if (rest.type === 'url' && fieldsRepo.get(db, id).type !== 'url') assertValuesAreLinks(db, id);
 
     const now = new Date(clock.now()).toISOString();
     const field = fieldsRepo.update(db, id, rest, version, now);

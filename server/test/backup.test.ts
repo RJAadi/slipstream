@@ -17,6 +17,7 @@ import { exportAll, listBackups, pruneBackups, restoreAll, writeBackup } from '.
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
 import * as templatesRepo from '../src/repo/templates.ts';
+import * as fieldsRepo from '../src/repo/fields.ts';
 import * as channelsRepo from '../src/repo/channels.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import * as secretsRepo from '../src/repo/secrets.ts';
@@ -66,13 +67,24 @@ describe('backup and restore', () => {
 
   const mainBoard = () => boardsRepo.list(db).find((b) => b.placement === 'main')!;
 
-  /** Rows the demo lacks: an archived and a trashed task, a template, an ntfy channel with a token. */
+  /**
+   * Rows the demo lacks: an archived and a trashed task, a url field with a link,
+   * a template, an ntfy channel with a token.
+   */
   function addHistory() {
     const boardId = mainBoard().id;
     const now = iso(T0);
+    const ticket = fieldsRepo.insert(db, { key: 'ticket', label: 'Ticket', type: 'url', position: 90 }, now);
     tasksRepo.insert(
       db,
-      { boardId, title: 'Filed report', status: 'landed', landedAt: iso(T0 - 3 * DAY), archivedAt: iso(T0 - 2 * DAY) },
+      {
+        boardId,
+        title: 'Filed report',
+        status: 'landed',
+        landedAt: iso(T0 - 3 * DAY),
+        archivedAt: iso(T0 - 2 * DAY),
+        values: { [ticket.id]: 'https://tickets.example.com/CHG-9' },
+      },
       now
     );
     tasksRepo.insert(db, { boardId, title: 'Old idea', trashedAt: iso(T0 - DAY) }, now);
@@ -82,7 +94,11 @@ describe('backup and restore', () => {
         name: 'Weekly review',
         boardId,
         titlePattern: 'Review',
-        defaults: { priority: 2, alarms: [{ kind: 'before_eta', offsetMs: 10 * MIN }] },
+        defaults: {
+          priority: 2,
+          alarms: [{ kind: 'before_eta', offsetMs: 10 * MIN }],
+          values: { [ticket.id]: 'mailto:ops@example.com' },
+        },
       },
       now
     );
@@ -228,6 +244,8 @@ describe('backup and restore', () => {
       change(copy.data);
       return copy;
     };
+    const ticketId = file.data.fields.find((f) => f.type === 'url')!.id;
+    const ticketTask = (d: any) => d.tasks.find((t: any) => t.values[ticketId] !== undefined);
 
     const rejected = {
       'status outside the enum': variant((d) => (d.tasks[0].status = 'cruising')),
@@ -235,6 +253,11 @@ describe('backup and restore', () => {
       '5000-character title': variant((d) => (d.tasks[0].title = 'x'.repeat(5000))),
       'junk template defaults': variant(
         (d) => (d.templates[0].defaults = { link: 'javascript:alert(1)', alarms: 'junk', priority: 9 })
+      ),
+      'javascript: in a url field value': variant((d) => (ticketTask(d).values[ticketId] = 'javascript:alert(1)')),
+      'data: in a url field value': variant((d) => (ticketTask(d).values[ticketId] = 'data:text/html,<b>x</b>')),
+      'javascript: in a template url default': variant(
+        (d) => (d.templates[0].defaults.values[ticketId] = 'javascript:alert(1)')
       ),
       'non-http ntfy server': variant((d) => (d.channels[0].config.server = 'file:///etc/passwd')),
       'no main board': variant((d) => (d.boards = d.boards.filter((b: any) => b.placement !== 'main'))),

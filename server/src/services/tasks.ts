@@ -18,6 +18,7 @@ import * as settingsRepo from '../repo/settings.ts';
 import { nextOccurrence } from '../../../shared/src/repeat.ts';
 import { TASK_TITLE_MAX } from '../../../shared/src/schemas.ts';
 import { rawAttention, alarmFireAt } from '../../../shared/src/attention.ts';
+import { assertUrlValues } from './fieldValues.ts';
 
 interface TaskServiceDeps {
   db: DatabaseSync;
@@ -190,6 +191,7 @@ export function createTaskService(deps: TaskServiceDeps) {
 
   function create(input: TaskCreateInput): Task {
     const now = new Date(clock.now()).toISOString();
+    assertUrlValues(db, input.values, ['values']);
 
     // Validate and resolve board
     const boardId = resolveBoardId(input.boardId);
@@ -252,6 +254,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const { version, ...rest } = p;
     const now = new Date(clock.now()).toISOString();
     const current = tasksRepo.get(db, id);
+    assertUrlValues(db, rest.values, ['values']);
 
     // Check if eta is changing
     const etaChanging = rest.eta !== undefined && rest.eta !== current.eta;
