@@ -89,6 +89,7 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
     while ((match = regex.exec(input)) !== null) {
       const hour = parseInt(match[1], 10);
       const minute = parseInt(match[2], 10);
+      if (!isValidTime(hour, minute)) continue;
       const etaValue = resolveTime(ctx.now, ctx.tz, hour, minute);
       matches.push({
         kind: 'eta',
@@ -107,6 +108,7 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
     while ((match = regex.exec(input)) !== null) {
       const hour = match[1] ? parseInt(match[1], 10) : 9;
       const minute = match[2] ? parseInt(match[2], 10) : 0;
+      if (!isValidTime(hour, minute)) continue;
       const nowDate = new TZDate(ctx.now, ctx.tz);
       const tomorrow = addDays(nowDate, 1);
       const result = new TZDate(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), hour, minute, 0, 0, ctx.tz);
@@ -129,10 +131,12 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
       const first = match[1].toLowerCase();
       const hour = match[2] ? parseInt(match[2], 10) : 9;
       const minute = match[3] ? parseInt(match[3], 10) : 0;
+      if (!isValidTime(hour, minute)) continue;
 
       // Try date format YYYY-MM-DD
       if (/^\d{4}-\d{2}-\d{2}$/.test(match[1])) {
         const [year, month, day] = match[1].split('-').map((n) => parseInt(n, 10));
+        if (!isValidDate(year, month, day)) continue;
         const result = new TZDate(year, month - 1, day, hour, minute, 0, 0, ctx.tz);
         const etaValue = toUTCISO(result);
         matches.push({
@@ -305,6 +309,20 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
     boardId,
     tokens,
   };
+}
+
+/**
+ * A 24-hour time of day: hour 0 to 23, minute 0 to 59. Anything else would
+ * roll over (25:70 to 02:10 the next day), so the text isn't a token.
+ */
+function isValidTime(hour: number, minute: number): boolean {
+  return hour <= 23 && minute <= 59;
+}
+
+/** A date that exists: month 1 to 12 and a day in that month (29 February in leap years only). */
+function isValidDate(year: number, month: number, day: number): boolean {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth;
 }
 
 function resolveTime(now: number, tz: string, hour: number, minute: number): ISO {

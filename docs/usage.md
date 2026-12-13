@@ -185,7 +185,8 @@ Landing a task that has a repeat rule creates the next one at once: the same fie
 Rules:
 
 - Tokens are case-insensitive and can go anywhere in the line. They are removed from the title, and the spaces left behind collapse.
-- A time is 24-hour: one or two digits for the hour, two for the minutes. Times are in the display time zone (Settings → Appearance → Time zone, else the browser's).
+- A time is 24-hour, from `0:00` to `23:59`: one or two digits for the hour, two for the minutes. Times are in the display time zone (Settings → Appearance → Time zone, else the browser's).
+- A time outside that range (`@25:70`) or a date that doesn't exist (`@2026-02-31`, `@2027-02-29`) is not a token and stays in the title as typed, together with the day it follows (`@fri 24:00`).
 - When the line has several ETA or timer tokens, the last one wins; all of them are removed from the title. The same goes for several priority, sector or board tokens.
 - A priority token may follow a word directly (`Call back!`), but may not be followed by a letter, digit or `_`: in `!important` the `!` stays in the title.
 - A timer needs its units: `+45min` and `+90` stay in the title.
@@ -207,6 +208,8 @@ Examples from the parser's tests, typed at 11:00 on a Sunday in Europe/Amsterdam
 | `Task @09:00 +1h` | Task | Timer of 1 h (the last token wins) |
 | `Task +1h @09:00` | Task | ETA 09:00 tomorrow (the last token wins) |
 | `@09:00 !!` | (empty) | ETA 09:00 tomorrow, Urgent |
+| `Call @25:70` | Call @25:70 | No ETA |
+| `Pay @2026-02-31` | Pay @2026-02-31 | No ETA |
 
 ## Keyboard and pointer
 
