@@ -234,7 +234,7 @@ describe('notification and channel routes', () => {
       priorityMap: [2, 3, 4, 5],
       ...extra,
     });
-    const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/channels/ntfy', payload , headers: { 'content-type': 'application/json' } });
+    const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/channels/ntfy', payload, headers: { 'content-type': 'application/json' } });
     const storedToken = () => channelsRepo.findByType(db, 'ntfy')!.config.token;
 
     it('GET /api/channels/ntfy returns a disabled default before it is configured', async () => {

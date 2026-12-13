@@ -70,7 +70,7 @@ The repository is an npm workspaces monorepo: `shared/` (domain logic used by bo
 npm ci
 npm run build       # web into server/public, server bundle into server/dist
 npm test            # Vitest: shared, server and web
-npm run typecheck   # tsc and svelte-check
+npm run typecheck   # tsc over the sources and the tests, and svelte-check
 npm run e2e         # Playwright, Chromium, against the built app
 npm run dev         # server on :4780 (data in ./data-dev) and the Vite dev server
 ```

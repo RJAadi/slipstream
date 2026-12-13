@@ -1,6 +1,6 @@
 // Suppress ExperimentalWarning for node:sqlite
-const originalEmitWarning = process.emitWarning;
-process.emitWarning = function (warning, type, ...args) {
+const originalEmitWarning = process.emitWarning as (warning: string | Error, ...rest: unknown[]) => void;
+process.emitWarning = function (warning: string | Error, type?: unknown, ...args: unknown[]) {
   if (
     type === 'ExperimentalWarning' &&
     typeof warning === 'string' &&
@@ -8,5 +8,5 @@ process.emitWarning = function (warning, type, ...args) {
   ) {
     return;
   }
-  return originalEmitWarning.call(this, warning, type, ...args);
-};
+  return originalEmitWarning.call(process, warning, type, ...args);
+} as typeof process.emitWarning;

@@ -18,7 +18,7 @@
     "build:server": "node server/build.mjs",
     "start": "node server/dist/main.js",
     "test": "vitest run",
-    "typecheck": "tsc -b && tsc -p e2e && svelte-check --workspace web",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json && tsc -p e2e && svelte-check --workspace web",
     "e2e": "playwright test"
   },
   "devDependencies": {
