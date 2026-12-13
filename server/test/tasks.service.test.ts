@@ -199,6 +199,32 @@ describe('tasks service', () => {
     expect(alarms[0].acknowledgedAt).toBeNull();
   });
 
+  it('create ranks each new task after the board\'s highest rank', () => {
+    const ranks: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      ranks.push(service.create({ boardId: mainBoardId, title: `Task ${i}` }).manualRank);
+      clock.advance(1000);
+    }
+
+    expect(new Set(ranks).size).toBe(4);
+    expect([...ranks].sort()).toEqual(ranks);
+  });
+
+  it('create treats an empty or invalid rank on the board as absent', () => {
+    const iso = new Date(clock.now()).toISOString();
+    const ranked = tasksRepo.insert(db, { boardId: mainBoardId, title: 'Ranked', manualRank: 'a3' }, iso);
+    tasksRepo.insert(db, { boardId: mainBoardId, title: 'Empty rank', manualRank: '' }, iso);
+    tasksRepo.insert(db, { boardId: mainBoardId, title: 'Invalid rank', manualRank: 'not a rank' }, iso);
+
+    const task = service.create({ boardId: mainBoardId, title: 'New task' });
+    expect(task.manualRank > ranked.manualRank).toBe(true);
+
+    // A board whose only rank is invalid starts over
+    const otherBoardId = boardsRepo.list(db).find((b) => b.placement === 'standby')!.id;
+    tasksRepo.insert(db, { boardId: otherBoardId, title: 'Empty rank', manualRank: '' }, iso);
+    expect(service.create({ boardId: otherBoardId, title: 'New task' }).manualRank).toBe('a0');
+  });
+
   it('move between manual neighbours yields rank between', () => {
     // Create three tasks with valid fractional-indexing keys
     const task1 = service.create({

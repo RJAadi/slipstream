@@ -104,6 +104,25 @@ interface TaskPatch {
   version?: number;
 }
 
+/** Whether fractional-indexing accepts the rank; empty or malformed ranks fail. */
+function isValidRank(rank: string): boolean {
+  try {
+    generateKeyBetween(rank, null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The highest valid rank among the tasks, or null; invalid ranks count as absent. */
+function highestRank(tasks: Task[]): string | null {
+  let highest: string | null = null;
+  for (const { manualRank } of tasks) {
+    if (isValidRank(manualRank) && (highest === null || manualRank > highest)) highest = manualRank;
+  }
+  return highest;
+}
+
 export function createTaskService(deps: TaskServiceDeps) {
   const { db, bus, clock, scheduler } = deps;
 
@@ -166,12 +185,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Validate and resolve board
     const boardId = resolveBoardId(input.boardId);
 
-    // Determine manualRank: after the board's last task
+    // Determine manualRank: after the board's last task in rank order
     let manualRank = input.manualRank;
     if (!manualRank) {
       const boardTasks = tasksRepo.list(db, { scope: 'board', boardId });
-      const lastRank = boardTasks.length > 0 ? boardTasks[boardTasks.length - 1].manualRank : null;
-      manualRank = generateKeyBetween(lastRank, null);
+      manualRank = generateKeyBetween(highestRank(boardTasks), null);
     }
 
     // Timer mode: set eta = now + timerDurationMs

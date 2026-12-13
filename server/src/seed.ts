@@ -4,6 +4,7 @@
 
 import { ulid } from 'ulid';
 import { randomBytes } from 'node:crypto';
+import { generateKeyBetween } from 'fractional-indexing';
 import type { DatabaseSync } from './db/db.ts';
 import type { Clock } from './scheduler/clock.ts';
 import { BUILTIN_FIELDS } from '../../shared/src/defaults.ts';
@@ -27,6 +28,12 @@ function faceFieldIds(db: DatabaseSync, keys: string[]): string[] {
     if (!field) throw new Error(`Built-in field "${key}" is missing`);
     return field.id;
   });
+}
+
+/** Manual ranks in display order: each call returns a key after the previous one. */
+function rankSequence(): () => string {
+  let last: string | null = null;
+  return () => (last = generateKeyBetween(last, null));
 }
 
 /**
@@ -356,8 +363,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const opsRank = rankSequence();
   for (const task of opsTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['OPS'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['OPS'], manualRank: opsRank() }, isoNow);
   }
 
   // Create tasks for Home board
@@ -420,8 +428,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const homRank = rankSequence();
   for (const task of homeTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['HOM'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['HOM'], manualRank: homRank() }, isoNow);
   }
 
   // Create tasks for Learning board
@@ -468,8 +477,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const lrnRank = rankSequence();
   for (const task of lrnTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['LRN'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['LRN'], manualRank: lrnRank() }, isoNow);
   }
 
   // Create tasks for Finance board
@@ -504,8 +514,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const finRank = rankSequence();
   for (const task of finTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['FIN'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['FIN'], manualRank: finRank() }, isoNow);
   }
 
   // Create tasks for Travel board
@@ -532,8 +543,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const trvRank = rankSequence();
   for (const task of trvTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['TRV'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['TRV'], manualRank: trvRank() }, isoNow);
   }
 
   // Create tasks for Ideas board
@@ -547,10 +559,11 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     { title: 'Markers for off-screen tasks', priority: 0 as 0, status: 'todo' as const, eta: null },
   ];
 
+  const ideasRank = rankSequence();
   for (const task of ideasTasks) {
     tasksRepo.insert(
       db,
-      { ...task, sectorId: getSectorId('ideas'), boardId: boardMap['IDEAS'] },
+      { ...task, sectorId: getSectorId('ideas'), boardId: boardMap['IDEAS'], manualRank: ideasRank() },
       isoNow
     );
   }
@@ -579,8 +592,9 @@ export async function loadDemo(db: DatabaseSync, clock: Clock): Promise<void> {
     },
   ];
 
+  const hltRank = rankSequence();
   for (const task of hltTasks) {
-    tasksRepo.insert(db, { ...task, boardId: boardMap['HLT'] }, isoNow);
+    tasksRepo.insert(db, { ...task, boardId: boardMap['HLT'], manualRank: hltRank() }, isoNow);
   }
 
   // Set demoLoaded flag
