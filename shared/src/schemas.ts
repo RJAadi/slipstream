@@ -366,7 +366,8 @@ export const ntfyTopicWhenEnabled = <T extends { enabled: boolean; config: { top
 
 // Export draft types
 export type TaskDraft = z.infer<typeof TaskCreate>;
-export type AlarmDraft = Omit<z.infer<typeof AlarmCreate>, 'taskId'>;
+/** A new alarm without its task. (`Omit` over the AlarmCreate union would keep only the common keys.) */
+export type AlarmDraft = z.infer<typeof AlarmDraftSchema>;
 
 // ---- Backup file ------------------------------------------------------------
 // A restored row must be one the API could have written, so every field is
