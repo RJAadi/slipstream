@@ -47,6 +47,7 @@
             sector={task.sectorId ? ctx.sectorsById.get(task.sectorId) : undefined}
             faceFields={ctx.faceFields}
             fields={ctx.fieldsById}
+            sectors={ctx.sectors}
             now={ctx.now}
             level={0}
             pulsing={false}

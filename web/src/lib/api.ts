@@ -97,6 +97,14 @@ export const api = {
   },
 
   tasks: {
+    list: (params?: { scope?: 'board' | 'archive' | 'trash' | 'all'; q?: string; boardId?: string }): Promise<Task[]> => {
+      const query = new URLSearchParams();
+      if (params?.scope) query.set('scope', params.scope);
+      if (params?.q) query.set('q', params.q);
+      if (params?.boardId) query.set('boardId', params.boardId);
+      const qs = query.toString();
+      return fetchJson(`/api/tasks${qs ? `?${qs}` : ''}`);
+    },
     get: (id: string): Promise<Task> => fetchJson(`/api/tasks/${enc(id)}`),
     create: (draft: TaskDraft): Promise<Task> => send('POST', '/api/tasks', draft),
     patch: (id: string, patch: unknown): Promise<Task> => send('PATCH', `/api/tasks/${enc(id)}`, patch),

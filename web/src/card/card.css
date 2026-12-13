@@ -292,10 +292,12 @@
 
 .xo .chk-bar b {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: 3px;
   background: var(--sc);
-  transition: width var(--dur-medium2) var(--ease-emphasized);
+  transform-origin: left center;
+  transition: transform var(--dur-medium2) var(--ease-emphasized);
 }
 
 /* Links in a tile */

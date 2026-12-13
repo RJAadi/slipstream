@@ -40,6 +40,8 @@ export interface TaskActions {
    * (the Undo of an add) does neither: it only takes back what was just made.
    */
   trash(id: Id, opts?: { quiet?: boolean }): Promise<void>;
+  /** Restore from trash or archive. */
+  restore(id: Id): Promise<void>;
 }
 
 /** Where a moved task goes on its board: after one task, before another (by manual rank). */
@@ -258,6 +260,24 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
         undo(() => queue(id, (x) => (x.trashedAt = null), () => api.tasks.restore(id)))
       );
       return trash();
+    },
+
+    async restore(id) {
+      const t = get(id);
+      if (!t || (!t.trashedAt && !t.archivedAt)) return;
+      const wasArchived = !!t.archivedAt;
+      return queue(
+        id,
+        (x) => {
+          x.trashedAt = null;
+          x.archivedAt = null;
+        },
+        async () => {
+          const restored = await api.tasks.restore(id);
+          app.toast([{ strong: restored.title }, wasArchived ? ' restored from archive' : ' restored from trash']);
+          return restored;
+        }
+      );
     },
   };
 }

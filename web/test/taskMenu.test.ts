@@ -43,7 +43,7 @@ function setup(t: Task, timeZone: string | null = null) {
   });
   const actions = {
     land: vi.fn(), start: vi.fn(), toDo: vi.fn(), hold: vi.fn(), unhold: vi.fn(), move: vi.fn(), priority: vi.fn(),
-    pin: vi.fn(), ack: vi.fn(), duplicate: vi.fn(), saveAsTemplate: vi.fn(), trash: vi.fn(),
+    pin: vi.fn(), ack: vi.fn(), duplicate: vi.fn(), saveAsTemplate: vi.fn(), trash: vi.fn(), restore: vi.fn(),
   } satisfies Record<keyof TaskActions, unknown>;
   const pickTime = vi.fn();
   const entries = () => taskMenu(state.tasksById.get(t.id)!, state, { now: NOW, actions: actions as unknown as TaskActions, pickTime });

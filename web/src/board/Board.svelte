@@ -71,6 +71,7 @@
 
   const ctx = $derived<StripContext>({
     sectorsById: app.sectorsById,
+    sectors: app.sectors,
     fieldsById: app.fieldsById,
     faceFields: board.faceFields,
     now,
@@ -238,6 +239,7 @@
                     sector={task.sectorId ? app.sectorsById.get(task.sectorId) : undefined}
                     faceFields={board.faceFields}
                     fields={app.fieldsById}
+                    sectors={app.sectors}
                     {now}
                     level={att.level}
                     pulsing={att.pulsing}

@@ -12,12 +12,15 @@
   import { chipSegment, faceChips } from './face.ts';
   import { sectorLook } from './sector.ts';
   import { whenShort, type ClockOpts } from './when.ts';
+  import { filterTasks } from '../search/filter.ts';
+  import { searchState } from '../search/search.svelte.ts';
 
   interface Props {
     task: Task;
     sector: Sector | undefined;
     faceFields: Id[];
     fields: ReadonlyMap<Id, FieldDef>;
+    sectors: Sector[];
     now: number;
     level: Level;
     pulsing: boolean;
@@ -25,7 +28,7 @@
     clock: ClockOpts;
   }
 
-  let { task, sector, faceFields, fields, now, level, pulsing, variant = 'active', clock }: Props = $props();
+  let { task, sector, faceFields, fields, sectors, now, level, pulsing, variant = 'active', clock }: Props = $props();
 
   const PRIORITY = ['Low', 'Normal', 'High', 'Urgent'] as const;
   const ATTENTION = ['', 'due soon', 'alert', 'overdue'] as const;
@@ -34,6 +37,14 @@
   const look = $derived(sectorLook(sector));
   const chips = $derived(faceChips(task, faceFields, fields));
   const fieldsId = $derived(`strip-${task.id}-fields`);
+
+  // Search filtering
+  const searchQuery = $derived(searchState.query.trim());
+  const searchMatch = $derived.by(() => {
+    if (!searchQuery) return 'none';
+    const matches = filterTasks([task], searchQuery, { sectors, fields: Array.from(fields.values()) });
+    return matches.length > 0 ? 'hit' : 'miss';
+  });
 
   const label = $derived.by(() => {
     const parts: string[] = [task.title, look.name, `${PRIORITY[task.priority]} priority`];
@@ -58,6 +69,8 @@
   class:is-landed={variant === 'landed'}
   class:is-holding={variant === 'holding'}
   class:no-fields={chips.length === 0}
+  class:search-miss={searchMatch === 'miss'}
+  class:search-hit={searchMatch === 'hit'}
   data-id={task.id}
   data-sc={look.colorSet}
   data-level={level > 0 ? level : null}
@@ -160,6 +173,15 @@
 
   .task.no-fields {
     grid-template-areas: 'av main pri eta';
+  }
+
+  /* Search filtering: misses dim, hits get a 2 px primary ring */
+  .task.search-miss {
+    opacity: 0.3;
+  }
+
+  .task.search-hit {
+    box-shadow: 0 0 0 2px var(--md-sys-color-primary);
   }
 
   .task:has(.t-hit:focus-visible) {

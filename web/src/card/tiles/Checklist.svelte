@@ -155,7 +155,7 @@
   {#snippet aside()}{#if items.length}{done} of {items.length}{/if}{/snippet}
 
   {#if items.length}
-    <div class="chk-bar" aria-hidden="true"><b style:width="{Math.round((done / items.length) * 100)}%"></b></div>
+    <div class="chk-bar" aria-hidden="true"><b style:transform="scaleX({(done / items.length).toFixed(3)})"></b></div>
     <ul class="chk-list" bind:this={list} class:dragging={!!drag}>
       {#each items as item, index (item.id)}
         <li

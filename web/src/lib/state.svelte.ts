@@ -108,13 +108,33 @@ export class AppState {
     return this.snack?.message ?? null;
   }
 
+  private initialBootstrap = true;
+
   constructor(bootstrap: Bootstrap) {
     this.loadBootstrap(bootstrap);
+    this.initialBootstrap = false;
   }
 
-  /** Replace everything with a fresh bootstrap (after a `reset` event or a reconnect). */
-  reload(bootstrap: Bootstrap): void {
+  /**
+   * Replace everything with a fresh bootstrap (after a `reset` event or a reconnect).
+   * Returns the ids of new unacknowledged notifications that weren't present before.
+   */
+  reload(bootstrap: Bootstrap): Id[] {
+    const oldNotificationIds = new Set(this.notifications.map((n) => n.id));
     this.loadBootstrap(bootstrap);
+
+    // Don't announce on initial bootstrap
+    if (this.initialBootstrap) {
+      this.initialBootstrap = false;
+      return [];
+    }
+
+    // Find new unacknowledged notifications
+    const newNotifications = this.notifications.filter(
+      (n) => !n.acknowledgedAt && !oldNotificationIds.has(n.id)
+    );
+
+    return newNotifications.map((n) => n.id);
   }
 
   /**
