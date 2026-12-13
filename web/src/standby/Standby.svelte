@@ -68,12 +68,24 @@
         : `calc((100vh - var(--top-h)) * ${standby.ratio})`
   );
 
+  /** False until the row first has its height: the page grid laid out with the tucked row before that. */
+  let placed = false;
+
   // The page grid sizes this row, and eases it except while the splitter is dragged
   $effect(() => {
     const grid = section?.parentElement;
     if (!grid) return;
     grid.style.setProperty('--sb-row', height);
     grid.classList.toggle('sb-resizing', resizing);
+    if (!placed) {
+      // On load the row starts at its height (a standby board left open): no easing up from the tucked row.
+      // The transition stays off while that height is applied and through the first frame drawn with it
+      // (the FAB, which rides the row, included).
+      placed = true;
+      grid.classList.add('sb-resizing');
+      void getComputedStyle(grid).gridTemplateRows;
+      requestAnimationFrame(() => requestAnimationFrame(() => grid.classList.toggle('sb-resizing', resizing)));
+    }
     return () => {
       grid.style.removeProperty('--sb-row');
       grid.classList.remove('sb-resizing');

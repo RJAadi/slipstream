@@ -78,6 +78,11 @@
     }
   }
 
+  /* The right-hand board's list scrolls clear of the New task FAB */
+  .boards > :global(.board:last-child) :global(.board-body) {
+    padding-bottom: 84px;
+  }
+
   /* Small sideways steps while a task is dragged near an edge must not snap back */
   :global(body.is-dragging) .boards {
     scroll-snap-type: none;

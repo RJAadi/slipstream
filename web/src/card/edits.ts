@@ -255,6 +255,33 @@ export function createBody(t: Task): TaskDraft {
   };
 }
 
+/**
+ * Create a new task, then add its alarms, putting each on screen as the server
+ * answers and saying so in the snackbar. Once the task exists a failed alarm is
+ * counted rather than thrown (saving again would add the task twice); a failed
+ * create throws.
+ */
+export async function createTask(app: AppState, body: TaskDraft, alarms: AlarmInput[]): Promise<Task> {
+  const created = await api.tasks.create(body);
+  app.apply({ type: 'upsert', entity: 'task', data: created });
+  let missed = 0;
+  for (const draft of alarms) {
+    try {
+      const alarm = await api.tasks.addAlarm(created.id, draft);
+      app.apply({ type: 'upsert', entity: 'alarm', data: alarm });
+    } catch {
+      missed++;
+    }
+  }
+  const board = app.boards.find((b) => b.id === created.boardId)?.name ?? 'the board';
+  app.toast([
+    'Added ',
+    { strong: created.title },
+    missed ? ` to ${board}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save` : ` to ${board}`,
+  ]);
+  return created;
+}
+
 export function alarmBody(a: Alarm): AlarmInput {
   return a.kind === 'at'
     ? { kind: 'at', at: a.at!, repeatEveryMs: a.repeatEveryMs }

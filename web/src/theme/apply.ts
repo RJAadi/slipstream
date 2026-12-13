@@ -91,6 +91,8 @@ export function applyTheme(theme: Settings['theme'], display: Settings['display'
   root.style.setProperty('--elev-3', `0 0 2px rgba(0,0,0,${shadowAlpha[0]}), 0 4px 8px rgba(0,0,0,${shadowAlpha[1]})`);
   root.style.setProperty('--elev-4', `0 0 2px rgba(0,0,0,${shadowAlpha[0]}), 0 8px 16px rgba(0,0,0,${shadowAlpha[1]})`);
   root.style.setProperty('--elev-5', `0 0 8px rgba(0,0,0,${shadowAlpha[0]}), 0 14px 28px rgba(0,0,0,${shadowAlpha[1]})`);
+  // The same ramp as filters, for morphing shells (they follow the animated clip-path): Level 4 and the card's
+  root.style.setProperty('--drop-4', `drop-shadow(0 0 2px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 8px 16px rgba(0,0,0,${shadowAlpha[1]}))`);
   root.style.setProperty('--drop-28', `drop-shadow(0 0 8px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 14px 28px rgba(0,0,0,${shadowAlpha[1]}))`);
 
   // Sector colors (for future use)

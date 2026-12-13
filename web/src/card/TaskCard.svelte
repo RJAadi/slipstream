@@ -13,7 +13,6 @@
   import { MediaQuery } from 'svelte/reactivity';
   import type { Alarm, Board, Id, Priority, Task } from '@slipstream/shared';
   import { effective, rawAttention } from '@slipstream/shared';
-  import { api } from '../lib/api.ts';
   import { taskActions } from '../lib/actions.ts';
   import { keepFocus } from '../lib/keyboard.ts';
   import type { AppState } from '../lib/state.svelte.ts';
@@ -34,6 +33,7 @@
     draftEdits,
     draftTask,
     errorWords,
+    createTask,
     newTaskBoard,
     taskEdits,
   } from './edits.ts';
@@ -362,32 +362,16 @@
       return;
     }
     saving = true;
-    let created: Task;
     try {
-      created = await api.tasks.create(createBody(t));
+      // Once the task exists a failed alarm doesn't keep the form open (saving again would add it twice)
+      await createTask(app, createBody(t), draftAlarms.list.map(alarmBody));
     } catch (e) {
       saving = false;
       app.toast(errorWords(e, 'Couldn’t add the task'));
       return;
     }
-    app.apply({ type: 'upsert', entity: 'task', data: created });
-    // The task exists now, so a failed alarm doesn't keep the form open (saving again would add it twice)
-    let missed = 0;
-    for (const a of draftAlarms.list) {
-      try {
-        const alarm = await api.tasks.addAlarm(created.id, alarmBody(a));
-        app.apply({ type: 'upsert', entity: 'alarm', data: alarm });
-      } catch {
-        missed++;
-      }
-    }
     saving = false;
     saved = true;
-    app.toast([
-      'Added ',
-      { strong: created.title },
-      missed ? ` to ${board.name}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save` : ` to ${board.name}`,
-    ]);
     requestClose();
   }
 

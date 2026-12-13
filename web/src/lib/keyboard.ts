@@ -1,5 +1,5 @@
 /**
- * Board keyboard shortcuts (spec: Interaction): `n` new task, `/` search,
+ * Board keyboard shortcuts (spec: Interaction): `n` new task (quick add), `/` search,
  * `j`/`k` next and previous task, `Enter` open, `Esc` close, `l` land, `h` hold
  * 1 h, `p` pin, `1`–`4` priority, `a` acknowledge, `Delete` move to trash,
  * `?` the shortcut sheet; the Menu key or Shift+F10 opens a strip's menu.
@@ -140,6 +140,7 @@ function moveFrom(from: HTMLElement | null, kind: Shortcut['kind'], doc: Documen
 export interface ShortcutHost {
   /** A task card is open, opening or closing. */
   cardOpen(): boolean;
+  /** `n`: quick add, on the focused strip's board. */
   newTask(): void;
   search(): void;
   help(): void;

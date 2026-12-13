@@ -16,7 +16,9 @@
   import { standby } from '../standby/standby.svelte.ts';
   import { createDragController, handleDrop } from '../dnd/drag.ts';
   import CardHost from '../card/CardHost.svelte';
-  import { openCreateCard } from '../card/open.svelte.ts';
+  import Fab from '../quickadd/Fab.svelte';
+  import QuickAdd from '../quickadd/QuickAdd.svelte';
+  import { boardOf, quickAdd } from '../quickadd/quickadd.svelte.ts';
   import ContextMenu, { taskMenus } from '../menu/ContextMenu.svelte';
   import { taskKey } from '../menu/taskMenu.ts';
   import Snackbar from '../ui/Snackbar.svelte';
@@ -64,6 +66,16 @@
     if (ctx?.appState.needsBootstrap) void rebootstrap(ctx.appState);
   });
 
+  // ---- Quick add: from the FAB, or `n` (on the board that has focus) ----
+
+  let fab = $state<HTMLButtonElement>();
+
+  function openQuickAdd() {
+    const active = document.activeElement;
+    const from = active instanceof HTMLElement && active !== document.body ? active : null;
+    quickAdd.open({ boardId: boardOf(from), returnFocus: from });
+  }
+
   // ---- Keyboard shortcuts ----
 
   let helpOpen = $state(false);
@@ -75,8 +87,9 @@
     const { appState: app, timeStore: time } = ctx;
     const actions = taskActions(app, { now: () => time.now });
     return installShortcuts({
-      cardOpen: () => !!document.querySelector('.xo'),
-      newTask: () => openCreateCard({}),
+      // A task card or quick add is open (or on its way in or out)
+      cardOpen: () => !!document.querySelector('.xo, .qa'),
+      newTask: openQuickAdd,
       // Until search arrives this focuses the top bar's field, if there is one
       search: () => document.querySelector<HTMLInputElement>('.topbar .search input')?.focus(),
       help: () => (helpOpen = true),
@@ -121,6 +134,21 @@
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
 
   <Standby state={ctx.appState} time={ctx.timeStore} {reduced} />
+
+  <Fab bind:el={fab} onopen={(el) => quickAdd.open({ boardId: null, returnFocus: el })} />
+
+  {#if quickAdd.request}
+    {#key quickAdd.request}
+      <QuickAdd
+        state={ctx.appState}
+        time={ctx.timeStore}
+        boardId={quickAdd.request.boardId}
+        fab={fab ?? null}
+        returnFocus={quickAdd.request.returnFocus}
+        onclosed={() => quickAdd.closed()}
+      />
+    {/key}
+  {/if}
 
   <CardHost state={ctx.appState} time={ctx.timeStore} />
 
