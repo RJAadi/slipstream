@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { openDb, migrate } from '../src/db/db.ts';
 import { buildApp } from '../src/http/app.ts';
+import { EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
 import { EventBus } from '../src/events.ts';
 import { fakeClock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';
@@ -23,7 +24,7 @@ describe('events signout', () => {
     bus = new EventBus();
     const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
     await seed(db, clock, config.passcode);
-    app = buildApp({ db, bus, config, clock });
+    app = buildApp({ db, bus, config, clock , eventStreamRegistry: new EventStreamRegistry(db, clock) });
     await app.ready();
   });
 

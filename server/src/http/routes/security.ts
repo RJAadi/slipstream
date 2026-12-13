@@ -9,6 +9,7 @@ import * as secretsRepo from '../../repo/secrets.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import { hashPasscode, verifyPasscode } from '../../security/passcode.ts';
 import { issueSession, getSessionCookieOptions, SESSION_COOKIE_NAME } from '../../security/session.ts';
+import { bumpSessionEpoch } from '../../security/sessionEpochHelper.ts';
 
 const PasscodeBody = z.object({
   current: z.string().optional(),
@@ -16,7 +17,7 @@ const PasscodeBody = z.object({
 });
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, clock } = deps;
+  const { db, clock, eventStreamRegistry } = deps;
 
   app.post('/api/security/passcode', async (request, reply) => {
     const { current, next } = PasscodeBody.parse(request.body);
@@ -42,17 +43,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       // Remove passcode
       secretsRepo.remove(db, 'passcode_hash');
 
-      // Bump epoch to invalidate all sessions
-      const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-      const currentEpoch = parseInt(currentEpochStr, 10);
-      const oldEpoch = currentEpoch;
-      secretsRepo.put(db, 'session_epoch', (currentEpoch + 1).toString());
-
-      // End streams from old epoch
-      const endStreams = (app as any).endStreamsForEpochs;
-      if (endStreams) {
-        endStreams(new Set([oldEpoch]));
-      }
+      // Bump epoch and revalidate streams
+      bumpSessionEpoch(db, eventStreamRegistry);
 
       // Clear the requester's cookie
       reply.clearCookie(SESSION_COOKIE_NAME, {
@@ -65,23 +57,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       const newHash = await hashPasscode(next);
       secretsRepo.put(db, 'passcode_hash', newHash);
 
-      // Bump epoch to invalidate all old sessions
-      const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-      const currentEpoch = parseInt(currentEpochStr, 10);
-      const oldEpoch = currentEpoch;
-      const newEpoch = currentEpoch + 1;
-      secretsRepo.put(db, 'session_epoch', newEpoch.toString());
-
-      // End streams: if setting first passcode, end all no-session streams;
-      // otherwise end streams from old epoch
-      const endStreams = (app as any).endStreamsForEpochs;
-      if (endStreams) {
-        if (!hadPasscode) {
-          endStreams('all-without-session');
-        } else {
-          endStreams(new Set([oldEpoch]));
-        }
-      }
+      // Bump epoch and revalidate streams
+      const newEpoch = bumpSessionEpoch(db, eventStreamRegistry);
 
       // Issue a new session for the requester
       const secret = secretsRepo.get(db, 'server_secret');
@@ -101,18 +78,8 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   });
 
   app.post('/api/security/signout-all', async () => {
-    // Bump session epoch to invalidate all existing sessions
-    const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-    const currentEpoch = parseInt(currentEpochStr, 10);
-    const oldEpoch = currentEpoch;
-    const newEpoch = currentEpoch + 1;
-    secretsRepo.put(db, 'session_epoch', newEpoch.toString());
-
-    // End all streams from old epoch
-    const endStreams = (app as any).endStreamsForEpochs;
-    if (endStreams) {
-      endStreams(new Set([oldEpoch]));
-    }
+    // Bump epoch and revalidate streams
+    bumpSessionEpoch(db, eventStreamRegistry);
 
     return { ok: true };
   });

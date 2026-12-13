@@ -3,6 +3,7 @@ import { openDb, migrate } from '../src/db/db.ts';
 import { seed, loadDemo } from '../src/seed.ts';
 import { systemClock, fakeClock } from '../src/scheduler/clock.ts';
 import { buildApp } from '../src/http/app.ts';
+import { EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
 import { EventBus } from '../src/events.ts';
 import { loadConfig } from '../src/config.ts';
 import * as boardsRepo from '../src/repo/boards.ts';

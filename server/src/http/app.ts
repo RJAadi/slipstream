@@ -17,7 +17,8 @@ import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
 import { BackupError } from '../backup/backup.ts';
 import * as secretsRepo from '../repo/secrets.ts';
 import * as settingsRepo from '../repo/settings.ts';
-import { validateSession } from './routes/auth.ts';
+import { validateSession, extractAndValidateSession } from './routes/auth.ts';
+import { EventStreamRegistry, type ValidatedSession } from './eventStreamRegistry.ts';
 
 // Route modules
 import * as bootstrapRoute from './routes/bootstrap.ts';
@@ -45,6 +46,14 @@ export interface AppDeps {
   scheduler?: { poke(): void };
   dispatcher?: unknown;
   webRoot?: string;
+  eventStreamRegistry: EventStreamRegistry;
+}
+
+// Module augmentation for Fastify request
+declare module 'fastify' {
+  interface FastifyRequest {
+    validatedSession?: ValidatedSession | null;
+  }
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -53,6 +62,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     bodyLimit: 1024 * 1024, // 1 MB
     trustProxy: (deps.config.trustProxy ?? false) as any,
   });
+
+  // Ensure event stream registry is provided
+  if (!deps.eventStreamRegistry) {
+    throw new Error('eventStreamRegistry is required in AppDeps');
+  }
 
   // Cookie support
   app.register(fastifyCookie);
@@ -77,6 +91,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // Read passcode hash once
       const passcodeHash = secretsRepo.get(db, 'passcode_hash');
 
+      // Extract and store validated session for use by event streams
+      const cookie = request.cookies.slipstream_session;
+      const settings = settingsRepo.get(db);
+      const validatedSession = extractAndValidateSession(db, cookie, clock.now(), settings.security.sessionDays);
+
+      // Store on request for use by routes (null if no passcode or invalid session)
+      request.validatedSession = passcodeHash ? validatedSession : null;
+
       // If no passcode, skip auth
       if (!passcodeHash) return;
 
@@ -100,12 +122,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // Require session for all other /api* routes
       if (!routeUrl.startsWith('/api')) return;
 
-      // Validate session
-      const cookie = request.cookies.slipstream_session;
-      const settings = settingsRepo.get(db);
-      const isValid = validateSession(db, cookie, clock.now(), settings.security.sessionDays);
-
-      if (!isValid) {
+      // Check if session is valid
+      if (!validatedSession) {
         return reply.status(401).send({ error: 'unauthorized' });
       }
     });

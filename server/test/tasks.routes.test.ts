@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { openDb, migrate } from '../src/db/db.ts';
 import { buildApp } from '../src/http/app.ts';
+import { EventStreamRegistry } from '../src/http/eventStreamRegistry.ts';
 import { EventBus } from '../src/events.ts';
 import { systemClock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';
