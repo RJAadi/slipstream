@@ -62,4 +62,24 @@ describe('seed', () => {
     const settings = settingsRepo.get(db);
     expect((settings as any).onboarding?.demoLoaded).toBe(true);
   });
+
+  it('gives every seed and demo board up to three face fields', async () => {
+    await seed(db, systemClock);
+    await loadDemo(db, systemClock);
+
+    // Real field ids from the library, plus the task's own Link
+    const keyOf = new Map<string, string>(fieldsRepo.list(db).map(f => [f.id, f.key]));
+    keyOf.set('builtin:link', 'link');
+    const face = Object.fromEntries(boardsRepo.list(db).map(b => [b.code ?? b.name, b.faceFields]));
+
+    for (const ids of Object.values(face)) {
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.length).toBeLessThanOrEqual(3);
+      for (const id of ids) expect(keyOf.has(id)).toBe(true);
+    }
+    const keys = (code: string) => face[code].map(id => keyOf.get(id));
+    expect(keys('Tasks')).toEqual(['checklist', 'progress', 'link']);
+    expect(keys('OPS')).toEqual(['checklist', 'link']);
+    expect(keys('LRN')).toEqual(['progress', 'checklist', 'link']);
+  });
 });
