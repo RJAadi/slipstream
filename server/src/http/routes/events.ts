@@ -44,7 +44,17 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
     const unsubscribe = bus.subscribe((event: ServerEvent) => {
       raw.write(`data: ${JSON.stringify(event)}\n\n`);
     });
-    const ping = setInterval(() => raw.write(': ping\n\n'), PING_MS);
+    // Each ping checks the session again first, so a stream doesn't outlive it
+    // if its expiry timer is late (the timer runs on the monotonic clock, the
+    // check on wall time). A stream that fails ends without the ping.
+    const ping = setInterval(() => {
+      if (eventStreams.allows(session)) {
+        raw.write(': ping\n\n');
+        return;
+      }
+      eventStreams.remove(stream);
+      stream.end();
+    }, PING_MS);
 
     const stream: EventStream = {
       session,

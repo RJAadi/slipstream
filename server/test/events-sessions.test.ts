@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/http/app.ts';
 import { EventBus } from '../src/events.ts';
-import { fakeClock } from '../src/scheduler/clock.ts';
+import { fakeClock, type Clock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import { exportAll } from '../src/backup/backup.ts';
@@ -29,18 +29,27 @@ describe('event streams and sessions', () => {
   let app: FastifyInstance;
   let port: number;
   let clock: ReturnType<typeof fakeClock>;
+  /** Moves the app's now() without running the clock's timers, as a wall-clock jump does. */
+  let wallSkew: number;
   const streams: LiveStream[] = [];
 
   beforeEach(async () => {
     clock = fakeClock(Date.UTC(2026, 11, 13, 9, 0));
+    wallSkew = 0;
+    const appClock: Clock = {
+      now: () => clock.now() + wallSkew,
+      setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
+      clearTimeout: (handle) => clock.clearTimeout(handle),
+    };
     dataDir = mkdtempSync(join(tmpdir(), 'slipstream-events-'));
     db = createTestDb();
     await seed(db, clock);
     bus = new EventBus();
-    app = buildApp({ db, bus, clock, config: loadConfig({ DATA_DIR: dataDir }) });
+    app = buildApp({ db, bus, clock: appClock, config: loadConfig({ DATA_DIR: dataDir }) });
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     for (const stream of streams.splice(0)) stream.destroy();
     await app.close();
     db.close();
@@ -315,6 +324,24 @@ describe('event streams and sessions', () => {
     clock.advance(1);
     expect(bus.subscriberCount).toBe(0);
     await fresh.ended;
+  });
+
+  it('› a ping re-checks the session: past expiry, its timer not yet fired, the stream ends with no ping', async () => {
+    await start();
+    const cookie = await passcode({ next: 'first-pass' });
+    // Only the ping interval is faked; the sockets run on real I/O.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const s = await stream(cookie);
+    vi.advanceTimersByTime(25_000);
+    await s.receive(': ping\n\n');
+
+    wallSkew = settingsRepo.get(db).security.sessionDays * DAY;
+    expect(bus.subscriberCount).toBe(1);
+
+    vi.advanceTimersByTime(25_000);
+    expect(bus.subscriberCount).toBe(0);
+    await s.ended;
+    expect(s.text).toBe(': connected\n\n: ping\n\n');
   });
 
   it('› lengthening sessionDays keeps a stream open past its old expiry', async () => {
