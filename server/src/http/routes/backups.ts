@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { AppDeps } from '../app.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import {
+  BackupError,
   backupDirFor,
   deleteBackup,
   existingBackup,
@@ -26,6 +27,17 @@ import {
 const RESTORE_BODY_LIMIT = 50 * 1024 * 1024;
 
 const RestoreByName = z.object({ name: z.string() }).strict();
+
+/**
+ * An upload that isn't JSON is invalid_backup, as an unreadable file restored
+ * by name is. Everything else goes on to the app's error handler.
+ */
+function unparsableAsInvalid(error: unknown): never {
+  if ((error as { code?: unknown }).code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
+    throw new BackupError('invalid_backup', 'The uploaded backup is not valid JSON');
+  }
+  throw error;
+}
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock, config } = deps;
@@ -55,8 +67,9 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     return { ok: true };
   });
 
+  const restoreOptions = { bodyLimit: RESTORE_BODY_LIMIT, errorHandler: unparsableAsInvalid };
   /** The body is a backup file, or `{ name }` of one in the backups directory. */
-  app.post('/api/backups/restore', { bodyLimit: RESTORE_BODY_LIMIT }, async (request) => {
+  app.post('/api/backups/restore', restoreOptions, async (request) => {
     const byName = RestoreByName.safeParse(request.body);
     const input = byName.success ? readBackup(dir, byName.data.name) : request.body;
 

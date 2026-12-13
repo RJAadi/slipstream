@@ -1,8 +1,29 @@
+import type { z } from 'zod';
 import type { DatabaseSync } from '../db/db.ts';
 import type { Settings } from '../../../shared/src/types.ts';
+import type { SettingsPatch } from '../../../shared/src/schemas.ts';
 import { DEFAULT_SETTINGS } from '../../../shared/src/defaults.ts';
 
 const SETTINGS_KEY = 'settings';
+
+/** Stored settings: any subset of the keys, as older rows and backups may have. */
+export type StoredSettings = z.infer<typeof SettingsPatch>;
+
+/** `stored` deep-merged over the defaults, so every key is present. */
+export function mergeWithDefaults(stored: StoredSettings): Settings {
+  const d = DEFAULT_SETTINGS;
+  return {
+    theme: { ...d.theme, ...stored.theme },
+    display: { ...d.display, ...stored.display, clock: { ...d.display.clock, ...stored.display?.clock } },
+    behaviour: { ...d.behaviour, ...stored.behaviour },
+    attention: { ...d.attention, ...stored.attention },
+    quietHours: { ...d.quietHours, ...stored.quietHours },
+    cleanup: { ...d.cleanup, ...stored.cleanup },
+    backup: { ...d.backup, ...stored.backup },
+    security: { ...d.security, ...stored.security },
+    onboarding: { ...d.onboarding, ...stored.onboarding },
+  };
+}
 
 /**
  * Get settings, merging over defaults for any missing keys
@@ -16,24 +37,7 @@ export function get(db: DatabaseSync): Settings {
     return DEFAULT_SETTINGS;
   }
 
-  const stored = JSON.parse(row.value) as Settings;
-
-  // Deep merge with defaults
-  return {
-    theme: { ...DEFAULT_SETTINGS.theme, ...stored.theme },
-    display: {
-      ...DEFAULT_SETTINGS.display,
-      ...stored.display,
-      clock: { ...DEFAULT_SETTINGS.display.clock, ...stored.display?.clock },
-    },
-    behaviour: { ...DEFAULT_SETTINGS.behaviour, ...stored.behaviour },
-    attention: { ...DEFAULT_SETTINGS.attention, ...stored.attention },
-    quietHours: { ...DEFAULT_SETTINGS.quietHours, ...stored.quietHours },
-    cleanup: { ...DEFAULT_SETTINGS.cleanup, ...stored.cleanup },
-    backup: { ...DEFAULT_SETTINGS.backup, ...stored.backup },
-    security: { ...DEFAULT_SETTINGS.security, ...stored.security },
-    onboarding: { ...DEFAULT_SETTINGS.onboarding, ...(stored as any).onboarding },
-  };
+  return mergeWithDefaults(JSON.parse(row.value) as StoredSettings);
 }
 
 /**

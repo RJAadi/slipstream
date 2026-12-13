@@ -16,6 +16,7 @@ import * as notificationsRepo from '../repo/notifications.ts';
 import * as boardsRepo from '../repo/boards.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import { nextOccurrence } from '../../../shared/src/repeat.ts';
+import { TASK_TITLE_MAX } from '../../../shared/src/schemas.ts';
 import { rawAttention, alarmFireAt } from '../../../shared/src/attention.ts';
 
 interface TaskServiceDeps {
@@ -121,6 +122,14 @@ function highestRank(tasks: Task[]): string | null {
     if (isValidRank(manualRank) && (highest === null || manualRank > highest)) highest = manualRank;
   }
   return highest;
+}
+
+/** "<title> (copy)", cut to fit TASK_TITLE_MAX without splitting a character. */
+function copyTitle(title: string): string {
+  const suffix = ' (copy)';
+  let base = title.slice(0, TASK_TITLE_MAX - suffix.length);
+  if (/[\uD800-\uDBFF]$/.test(base)) base = base.slice(0, -1);
+  return base + suffix;
 }
 
 export function createTaskService(deps: TaskServiceDeps) {
@@ -693,7 +702,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         db,
         {
           boardId: task.boardId,
-          title: `${task.title} (copy)`,
+          title: copyTitle(task.title),
           sectorId: task.sectorId,
           link: task.link,
           notes: task.notes,

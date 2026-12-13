@@ -24,12 +24,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { z } from 'zod';
+import { z, type ZodError } from 'zod';
 import { SCHEMA_VERSION, tx, type DatabaseSync } from '../db/db.ts';
 import { APP_VERSION } from '../version.ts';
 import { BackupFile } from '../../../shared/src/schemas.ts';
-import { DEFAULT_SETTINGS } from '../../../shared/src/defaults.ts';
-import type { BackupEntry, Settings } from '../../../shared/src/types.ts';
+import type { BackupEntry } from '../../../shared/src/types.ts';
 import { NotFoundError, objectToRow, rowToObject } from '../repo/rows.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import * as secretsRepo from '../repo/secrets.ts';
@@ -51,16 +50,23 @@ export const backupDirFor = (dataDir: string) => join(dataDir, 'backups');
 
 export type BackupErrorCode = 'invalid_name' | 'invalid_backup' | 'newer_backup' | 'safety_backup_failed';
 
-/** A rejected backup operation; the HTTP layer answers `{ error: code, message }`. */
+/** A rejected backup operation; the HTTP layer answers `{ error: code, message, issues? }`. */
 export class BackupError extends Error {
   public readonly code: BackupErrorCode;
   public readonly statusCode: number;
+  /** The schema's findings, when the file failed validation. */
+  public readonly issues?: ZodError['issues'];
 
-  constructor(code: BackupErrorCode, message: string, statusCode = 400, options?: ErrorOptions) {
-    super(message, options);
+  constructor(
+    code: BackupErrorCode,
+    message: string,
+    { statusCode = 400, issues, cause }: { statusCode?: number; issues?: ZodError['issues']; cause?: unknown } = {}
+  ) {
+    super(message, { cause });
     this.name = 'BackupError';
     this.code = code;
     this.statusCode = statusCode;
+    this.issues = issues;
   }
 }
 
@@ -248,13 +254,24 @@ const Envelope = z.object({
   schemaVersion: z.number().int().positive(),
 });
 
+/** A ZodError as invalid_backup, its first finding in the message. */
+function invalid(error: ZodError): BackupError {
+  const [first] = error.issues;
+  const where = first?.path.length ? `${first.path.join('.')}: ` : '';
+  return new BackupError('invalid_backup', `Not a valid Slipstream backup (${where}${first?.message})`, {
+    issues: error.issues,
+  });
+}
+
 /**
  * Validates a backup and upgrades it to the current schema. Throws
  * newer_backup for a later schema (before the data is looked at, since its
- * shape may differ), and a ZodError when the file doesn't match.
+ * shape may differ), and invalid_backup when the file doesn't match.
  */
 export function parseBackup(input: unknown): BackupFile {
-  const { schemaVersion } = Envelope.parse(input);
+  const envelope = Envelope.safeParse(input);
+  if (!envelope.success) throw invalid(envelope.error);
+  const { schemaVersion } = envelope.data;
   if (schemaVersion > SCHEMA_VERSION) {
     throw new BackupError(
       'newer_backup',
@@ -267,7 +284,9 @@ export function parseBackup(input: unknown): BackupFile {
     if (!upgrade) throw new BackupError('invalid_backup', `Backups with schema version ${v} can't be upgraded`);
     file = upgrade(file);
   }
-  return BackupFile.parse(file);
+  const parsed = BackupFile.safeParse(file);
+  if (!parsed.success) throw invalid(parsed.error);
+  return parsed.data;
 }
 
 export interface RestoreOptions {
@@ -277,12 +296,21 @@ export interface RestoreOptions {
   now?: number;
 }
 
+/** SQLITE_CONSTRAINT, the primary code of every constraint failure. */
+const SQLITE_CONSTRAINT = 19;
+
+const isConstraintError = (error: unknown) =>
+  (error as { code?: unknown }).code === 'ERR_SQLITE_ERROR' &&
+  (((error as { errcode?: number }).errcode ?? 0) & 0xff) === SQLITE_CONSTRAINT;
+
 /**
  * Replaces all data with the backup `input` (parsed JSON). It validates the
- * file, writes a safety backup of the current data (following the "include
- * secrets" setting), then deletes and inserts every table in one transaction.
- * Secrets and channel tokens the file leaves out keep their current values.
- * Nothing changes unless all of it succeeds. The caller emits `reset`.
+ * file, writes a safety backup of the current data, secrets included (it
+ * lives beside the database, and undoing a restore must bring them back),
+ * then deletes and inserts every table in one transaction. Secrets and
+ * channel tokens the file leaves out keep their current values. Nothing
+ * changes unless all of it succeeds; a failed restore removes its safety
+ * backup again. The caller emits `reset`.
  */
 export function restoreAll(
   db: DatabaseSync,
@@ -293,22 +321,22 @@ export function restoreAll(
 
   let safetyBackup: string;
   try {
-    const { includeSecrets } = settingsRepo.get(db).backup;
-    safetyBackup = writeBackup(dir, exportAll(db, { includeSecrets, now }));
+    safetyBackup = writeBackup(dir, exportAll(db, { includeSecrets: true, now }));
   } catch (error) {
-    throw new BackupError(
-      'safety_backup_failed',
-      'Could not write the safety backup, so nothing was restored',
-      500,
-      { cause: error }
-    );
+    throw new BackupError('safety_backup_failed', 'Could not write the safety backup, so nothing was restored', {
+      statusCode: 500,
+      cause: error,
+    });
   }
 
   try {
     tx(db, () => replaceAll(db, file.data));
   } catch (error) {
+    // The data is as it was, so the safety backup would only count against retention.
+    rmSync(join(dir, safetyBackup), { force: true });
     // A constraint the schema can't see, such as a task whose board isn't in the file.
-    if ((error as { code?: unknown }).code === 'ERR_SQLITE_ERROR') {
+    // Anything else (a full disk, an I/O error) is the server's problem: a 500.
+    if (isConstraintError(error)) {
       throw new BackupError('invalid_backup', `The backup doesn't fit the database: ${(error as Error).message}`);
     }
     throw error;
@@ -339,19 +367,27 @@ function replaceAll(db: DatabaseSync, data: Data): void {
     })
   );
 
-  settingsRepo.put(db, withDefaults(data.settings));
+  settingsRepo.put(db, settingsRepo.mergeWithDefaults(data.settings));
   for (const key of SECRET_KEYS) {
     const value = data.secrets?.[key];
     if (value !== undefined) secretsRepo.put(db, key, value);
   }
 }
 
-/** The stored token of the same channel, matched by id, else by type. */
+/**
+ * The stored token of the same channel: matched by id, else by type, server
+ * and topic (the first such channel). A token never moves to another server.
+ */
 function currentTokens(db: DatabaseSync): (channel: ChannelRow) => string | null {
-  const current = readRows<ChannelRow>(db, 'channel');
-  const byId = new Map(current.map((c) => [c.id, c.config.token ?? null]));
-  const byType = new Map(current.map((c) => [c.type, c.config.token ?? null]));
-  return (channel) => (byId.has(channel.id) ? byId.get(channel.id)! : byType.get(channel.type) ?? null);
+  const endpoint = (c: ChannelRow) => JSON.stringify([c.type, c.config.server, c.config.topic]);
+  const byId = new Map<string, string | null>();
+  const byEndpoint = new Map<string, string | null>();
+  for (const c of readRows<ChannelRow>(db, 'channel')) {
+    byId.set(c.id, c.config.token ?? null);
+    if (!byEndpoint.has(endpoint(c))) byEndpoint.set(endpoint(c), c.config.token ?? null);
+  }
+  return (channel) =>
+    byId.has(channel.id) ? (byId.get(channel.id) ?? null) : (byEndpoint.get(endpoint(channel)) ?? null);
 }
 
 /** Inserts rows by the table's own column list, so only known columns are ever named. */
@@ -364,19 +400,4 @@ function insertRows(db: DatabaseSync, table: Table, rows: readonly object[]): vo
     const values = objectToRow(table, row as Record<string, unknown>);
     stmt.run(...(columns.map((c) => values[c] ?? null) as any[]));
   }
-}
-
-function withDefaults(s: Data['settings']): Settings {
-  const d = DEFAULT_SETTINGS;
-  return {
-    theme: { ...d.theme, ...s.theme },
-    display: { ...d.display, ...s.display, clock: { ...d.display.clock, ...s.display?.clock } },
-    behaviour: { ...d.behaviour, ...s.behaviour },
-    attention: { ...d.attention, ...s.attention },
-    quietHours: { ...d.quietHours, ...s.quietHours },
-    cleanup: { ...d.cleanup, ...s.cleanup },
-    backup: { ...d.backup, ...s.backup },
-    security: { ...d.security, ...s.security },
-    onboarding: { ...d.onboarding, ...s.onboarding },
-  };
 }

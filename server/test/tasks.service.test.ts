@@ -11,6 +11,7 @@ import * as notificationsRepo from '../src/repo/notifications.ts';
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as settingsRepo from '../src/repo/settings.ts';
 import type { Task } from '../../shared/src/types.ts';
+import { TaskCreate } from '../../shared/src/schemas.ts';
 
 describe('tasks service', () => {
   let db: DatabaseSync;
@@ -446,5 +447,19 @@ describe('tasks service', () => {
     expect(events.length).toBe(initialEventCount);
 
     unsub();
+  });
+
+  it('duplicate keeps the title within the 500-character limit', () => {
+    const full = service.create({ boardId: mainBoardId, title: 'x'.repeat(500) });
+    const copy = service.duplicate(full.id);
+    expect(copy.title).toBe('x'.repeat(493) + ' (copy)');
+    expect(TaskCreate.shape.title.safeParse(copy.title).success).toBe(true);
+
+    // The cut never splits a character in two.
+    const emoji = service.create({ boardId: mainBoardId, title: 'x'.repeat(492) + '🛫' + 'yyyy' });
+    expect(service.duplicate(emoji.id).title).toBe('x'.repeat(492) + ' (copy)');
+
+    const short = service.create({ boardId: mainBoardId, title: 'Book flights' });
+    expect(service.duplicate(short.id).title).toBe('Book flights (copy)');
   });
 });

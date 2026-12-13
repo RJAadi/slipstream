@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createTestDb } from './helpers.ts';
 import { seed } from '../src/seed.ts';
 import { EventBus } from '../src/events.ts';
@@ -318,6 +321,42 @@ describe('scheduler', () => {
       expect(errors).toHaveBeenCalled();
     } finally {
       errors.mockRestore();
+    }
+  });
+
+  it('a failing scheduled backup is logged; the cleanup still runs and notifications are delivered', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tmp = mkdtempSync(join(tmpdir(), 'slipstream-scheduler-'));
+    const backupDir = join(tmp, 'backups');
+    writeFileSync(backupDir, 'a file where the backups directory should be');
+    const s = settingsRepo.get(db);
+    settingsRepo.put(db, { ...s, backup: { ...s.backup, schedule: 'daily' } });
+    const ring = addTask({ title: 'Ring' });
+    addAlarm(ring, { kind: 'at', at: iso(T0 + MIN) });
+    const old = addTask({ title: 'Old', archivedAt: iso(T0 - 91 * 24 * HOUR) });
+    const dispatcher = createDispatcher({ db, bus, clock, publicUrl: null, tz: 'UTC' });
+    const scheduler = createScheduler({ db, bus, clock, dispatcher, tz: 'UTC', backupDir });
+
+    try {
+      const report = await runAt(scheduler, T0 + 2 * MIN);
+
+      expect(report).toMatchObject({ fired: 1, backedUp: false, cleanedUp: true });
+      expect(tasksRepo.get(db, old.id).trashedAt).toBe(iso(T0 + 2 * MIN));
+      const [note] = rowsFor(ring.id);
+      expect(events).toContainEqual({
+        type: 'notification',
+        data: expect.objectContaining({ id: note.id }),
+        quiet: false,
+      });
+      expect(errors).toHaveBeenCalledWith('Scheduler step scheduledBackup failed:', expect.any(Error));
+
+      // The failed run counts as today's: it waits for the next slot instead of failing every tick.
+      errors.mockClear();
+      expect((await runAt(scheduler, T0 + 3 * MIN)).backedUp).toBe(false);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
 

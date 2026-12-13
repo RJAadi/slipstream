@@ -2,17 +2,17 @@ import { z } from 'zod';
 import { FLUENT_COLOR_KEYS } from './types.ts';
 
 // Link validation: only http:, https:, and mailto: URLs are accepted
-const linkSchema = z
-  .string()
-  .refine(
-    (val) => {
-      if (!val || val.trim() === '') return false;
-      return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('mailto:');
-    },
-    { message: 'Link must start with http://, https://, or mailto:' }
-  )
-  .nullable()
-  .optional();
+const linkValue = z.string().refine(
+  (val) => {
+    if (!val || val.trim() === '') return false;
+    return val.startsWith('http://') || val.startsWith('https://') || val.startsWith('mailto:');
+  },
+  { message: 'Link must start with http://, https://, or mailto:' }
+);
+const linkSchema = linkValue.nullable().optional();
+
+/** The longest task title, in UTF-16 code units (string length). */
+export const TASK_TITLE_MAX = 500;
 
 // RepeatRule schema
 const RepeatRuleSchema = z.object({
@@ -46,7 +46,7 @@ const FieldConfigSchema = z.object({
 // Task schemas
 export const TaskCreate = z.object({
   boardId: z.string(),
-  title: z.string().min(1).max(500),
+  title: z.string().min(1).max(TASK_TITLE_MAX),
   sectorId: z.string().nullable().optional(),
   link: linkSchema,
   notes: z.string().nullable().optional(),
@@ -339,14 +339,40 @@ export const NtfyConfigInput = z.object({
   priorityMap: z.tuple([z.number(), z.number(), z.number(), z.number()]),
 });
 
+const isHttpUrl = (value: string) => {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const NtfyPriority = z.number().int().min(1).max(5);
+
+/** The ntfy config as it is stored: what PUT /api/channels/ntfy accepts. */
+export const NtfyConfig = NtfyConfigInput.extend({
+  server: z.string().trim().refine(isHttpUrl, 'server must be an http(s) URL'),
+  topic: z
+    .string()
+    .trim()
+    .regex(/^[-_A-Za-z0-9]{0,64}$/, 'topic may use letters, digits, - and _ (up to 64)'),
+  priorityMap: z.tuple([NtfyPriority, NtfyPriority, NtfyPriority, NtfyPriority]),
+});
+
+/** An enabled channel needs a topic. */
+export const ntfyTopicWhenEnabled = <T extends { enabled: boolean; config: { topic: string } }>(channel: T) =>
+  !channel.enabled || channel.config.topic.length > 0;
+
 // Export draft types
 export type TaskDraft = z.infer<typeof TaskCreate>;
 export type AlarmDraft = Omit<z.infer<typeof AlarmCreate>, 'taskId'>;
 
 // ---- Backup file ------------------------------------------------------------
-// The rows mirror the stored columns, so every export restores. Times stay
-// plain strings, as the input schemas store them. Nested JSON reuses the
-// schemas its values were written through.
+// A restored row must be one the API could have written, so every field is
+// checked as its write path checks it (lengths, links, enums, nested JSON);
+// fields only the server writes are checked for shape. Times stay plain
+// strings, as the input schemas store them.
 
 const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
@@ -359,7 +385,7 @@ const RowBase = z.object({
 });
 
 const BoardRow = RowBase.extend({
-  name: z.string(),
+  name: z.string().min(1),
   code: z.string().nullable(),
   position: z.number(),
   placement: z.enum(['main', 'standby']),
@@ -373,15 +399,15 @@ const BoardRow = RowBase.extend({
 });
 
 const SectorRow = RowBase.extend({
-  name: z.string(),
+  name: z.string().min(1),
   color: z.enum(FLUENT_COLOR_KEYS),
   icon: z.string().nullable(),
   position: z.number(),
 });
 
 const FieldRow = RowBase.extend({
-  key: z.string(),
-  label: z.string(),
+  key: z.string().min(1),
+  label: z.string().min(1),
   type: FieldTypeSchema,
   config: FieldConfigSchema,
   builtin: z.boolean(),
@@ -391,9 +417,9 @@ const FieldRow = RowBase.extend({
 
 const TaskRow = RowBase.extend({
   boardId: z.string(),
-  title: z.string(),
+  title: z.string().min(1).max(TASK_TITLE_MAX),
   sectorId: z.string().nullable(),
-  link: z.string().nullable(),
+  link: linkValue.nullable(),
   notes: z.string().nullable(),
   eta: z.string().nullable(),
   etaMode: z.enum(['eta', 'timer']),
@@ -440,23 +466,18 @@ const NotificationRow = RowBase.extend({
 });
 
 const TemplateRow = RowBase.extend({
-  name: z.string(),
+  name: z.string().min(1),
   boardId: z.string().nullable(),
   titlePattern: z.string().nullable(),
-  defaults: z.record(z.unknown()),
+  defaults: TemplateDefaultsSchema,
 });
 
+// config.token is absent when the backup leaves secrets out; restore then keeps the current token.
 const ChannelRow = RowBase.extend({
   type: z.literal('ntfy'),
   enabled: z.boolean(),
-  config: z.object({
-    server: z.string(),
-    topic: z.string(),
-    // Absent when the backup leaves secrets out; restore then keeps the current token.
-    token: z.string().nullable().optional(),
-    priorityMap: z.tuple([z.number(), z.number(), z.number(), z.number()]),
-  }),
-});
+  config: NtfyConfig,
+}).refine(ntfyTopicWhenEnabled, { message: 'topic is required when the channel is enabled', path: ['config', 'topic'] });
 
 /** The `secret` table. Each one present replaces the stored value; absent ones keep it. */
 const BackupSecrets = z.object({

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,8 +154,12 @@ describe('backup and restore', () => {
     const file = exportAll(db, { includeSecrets: true, now: T0 });
     tasksRepo.insert(db, { boardId: mainBoard().id, title: 'Added after the backup' }, iso(T0 + HOUR));
     const current = snapshot();
-    // The safety backup follows the "include secrets" setting (off by default).
-    const expectedSafety = exportAll(db, { includeSecrets: false, now: T0 + 2 * HOUR });
+    // The safety backup always carries the secrets, whatever "include secrets" says,
+    // so undoing a restore also brings back the passcode and the ntfy token.
+    expect(settingsRepo.get(db).backup.includeSecrets).toBe(false);
+    const expectedSafety = exportAll(db, { includeSecrets: true, now: T0 + 2 * HOUR });
+    expect(expectedSafety.data.secrets?.server_secret).toBeTruthy();
+    expect(expectedSafety.data.channels[0].config.token).toBe('tk_one');
 
     // When the safety backup can't be written, nothing is restored.
     writeFileSync(dir, 'a file where the backups directory should be');
@@ -206,39 +210,68 @@ describe('backup and restore', () => {
       payload: truncated,
     });
     expect(upload.statusCode).toBe(400);
+    expect(upload.json()).toMatchObject({ error: 'invalid_backup' });
 
     expect(snapshot()).toEqual(before);
     expect(listBackups(dir).map((b) => b.name)).toEqual(['slipstream-20261201-030000.json']);
     expect(events).toEqual([]);
   });
 
-  it('› a backup that fails validation or the database constraints changes nothing', async () => {
-    const before = snapshot();
+  it('› a backup with rows the API could not have written, or that breaks a constraint, changes nothing', async () => {
     const file = exportAll(db, { includeSecrets: false, now: T0 });
+    const existing = writeBackup(dir, file);
+    const before = snapshot();
     const restore = (payload: unknown) =>
       app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: payload as object });
+    const variant = (change: (data: any) => void) => {
+      const copy = structuredClone(file) as any;
+      change(copy.data);
+      return copy;
+    };
 
-    const badStatus = structuredClone(file) as any;
-    badStatus.data.tasks[0].status = 'cruising';
-    const noMainBoard = structuredClone(file);
-    noMainBoard.data.boards = noMainBoard.data.boards.filter((b) => b.placement !== 'main');
-    const badHash = structuredClone(file);
-    badHash.data.secrets = { passcode_hash: 'not-a-hash' };
-
-    for (const payload of [badStatus, noMainBoard, badHash, { format: 'something-else' }]) {
+    const rejected = {
+      'status outside the enum': variant((d) => (d.tasks[0].status = 'cruising')),
+      'javascript: link': variant((d) => (d.tasks[0].link = 'javascript:alert(document.cookie)')),
+      '5000-character title': variant((d) => (d.tasks[0].title = 'x'.repeat(5000))),
+      'junk template defaults': variant(
+        (d) => (d.templates[0].defaults = { link: 'javascript:alert(1)', alarms: 'junk', priority: 9 })
+      ),
+      'non-http ntfy server': variant((d) => (d.channels[0].config.server = 'file:///etc/passwd')),
+      'no main board': variant((d) => (d.boards = d.boards.filter((b: any) => b.placement !== 'main'))),
+      'malformed passcode hash': variant((d) => (d.secrets = { passcode_hash: 'not-a-hash' })),
+      'not a backup': { format: 'something-else' },
+      // Valid in shape, but a task points at a board that isn't in the file.
+      'task without its board': variant((d) => (d.tasks[0].boardId = 'no-such-board')),
+    };
+    for (const [why, payload] of Object.entries(rejected)) {
       const res = await restore(payload);
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: 'invalid' });
+      expect(res.statusCode, why).toBe(400);
+      expect(res.json(), why).toMatchObject({ error: 'invalid_backup' });
     }
 
-    // Valid in shape, but a task points at a board that isn't in the file.
-    const orphan = structuredClone(file);
-    orphan.data.tasks[0].boardId = 'no-such-board';
-    const res = await restore(orphan);
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: 'invalid_backup' });
+    expect(snapshot()).toEqual(before);
+    expect(events).toEqual([]);
+    // The safety backup of a restore that failed is removed again.
+    expect(readdirSync(dir)).toEqual([existing]);
+  });
+
+  it('› a storage error during restore is a 500, and nothing changes', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const file = exportAll(db, { includeSecrets: false, now: T0 });
+    const existing = writeBackup(dir, file);
+    const before = snapshot();
+
+    db.exec('PRAGMA query_only = ON'); // every write fails with SQLITE_READONLY, not a constraint
+    try {
+      const res = await app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload: file });
+      expect(res.statusCode).toBe(500);
+    } finally {
+      db.exec('PRAGMA query_only = OFF');
+      errors.mockRestore();
+    }
 
     expect(snapshot()).toEqual(before);
+    expect(readdirSync(dir)).toEqual([existing]);
     expect(events).toEqual([]);
   });
 
@@ -281,6 +314,18 @@ describe('backup and restore', () => {
     restoreAll(db, file, { dir, now: T0 });
     expect(channelsRepo.list(db)).toEqual([
       expect.objectContaining({ id: file.data.channels[0].id, config: expect.objectContaining({ token: 'tk_three' }) }),
+    ]);
+
+    // A token for another ntfy server doesn't carry over.
+    db.exec('DELETE FROM channel');
+    channelsRepo.insert(
+      db,
+      { enabled: true, config: { server: 'https://other.example.com', topic: 'strips', token: 'tk_four', priorityMap: [2, 3, 4, 5] } },
+      iso(T0)
+    );
+    restoreAll(db, file, { dir, now: T0 });
+    expect(channelsRepo.list(db)).toEqual([
+      expect.objectContaining({ id: file.data.channels[0].id, config: expect.objectContaining({ token: null }) }),
     ]);
   });
 

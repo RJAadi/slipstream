@@ -144,7 +144,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     } else if (error instanceof BackupError) {
       // The cause (a filesystem error) is logged, never the backup's contents.
       if (error.statusCode >= 500) console.error(`Backup error: ${error.message}:`, error.cause);
-      reply.status(error.statusCode).send({ error: error.code, message: error.message });
+      reply.status(error.statusCode).send({ error: error.code, message: error.message, issues: error.issues });
     } else if (error && typeof error === 'object' && 'code' in error && error.code === 'last_main_board') {
       reply.status(400).send({ error: 'last_main_board' });
     } else if (error && typeof error === 'object' && 'validation' in error) {
