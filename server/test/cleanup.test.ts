@@ -91,7 +91,7 @@ describe('cleanup', () => {
 
     const RESTORED = T0 + HOUR;
     clock.set(RESTORED);
-    const restored = createTaskService({ db, bus, clock }).restore(old.id);
+    const restored = createTaskService({ db, bus, clock, tz: 'UTC' }).restore(old.id);
     expect(restored).toMatchObject({ trashedAt: null, archivedAt: iso(RESTORED), status: 'landed' });
 
     // The next daily run, when its old archive time had long run out, leaves it in the Archive

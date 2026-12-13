@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { openDb, migrate, type DatabaseSync } from '../src/db/db.ts';
 import { seed } from '../src/seed.ts';
-import { fakeClock } from '../src/scheduler/clock.ts';
+import { fakeClock, serverTimeZone } from '../src/scheduler/clock.ts';
 import { EventBus } from '../src/events.ts';
 import { createTaskService } from '../src/services/tasks.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
@@ -29,7 +29,7 @@ describe('tasks service', () => {
 
     bus = new EventBus();
     scheduler = { poke: () => {} };
-    service = createTaskService({ db, bus, clock, scheduler });
+    service = createTaskService({ db, bus, clock, scheduler, tz: serverTimeZone(null) });
 
     // Get main board id
     const boards = boardsRepo.list(db);

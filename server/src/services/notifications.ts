@@ -21,6 +21,8 @@ interface NotificationServiceDeps {
   bus: EventBus;
   clock: Clock;
   scheduler?: { poke(): void };
+  /** The server zone (TZ, else the host's), for the task operations it runs. */
+  tz: string;
 }
 
 export function createNotificationService(deps: NotificationServiceDeps) {

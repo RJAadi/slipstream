@@ -89,6 +89,42 @@ describe('app', () => {
     }
   });
 
+  it('the server zone in the deps is the one the routes use (worked out once, in main)', async () => {
+    const zoned = openDb(':memory:');
+    migrate(zoned);
+    await seed(zoned, systemClock);
+    // The config says New York; the zone main worked out (and passes) says Tokyo
+    const config = loadConfig({ DATA_DIR: './data', TZ: 'America/New_York' });
+    const zonedApp = buildApp({ db: zoned, bus: new EventBus(), config, clock: systemClock, tz: 'Asia/Tokyo' });
+    await zonedApp.ready();
+    try {
+      const bootstrap: Bootstrap = (await zonedApp.inject({ method: 'GET', url: '/api/bootstrap' })).json();
+      expect.soft(bootstrap.serverTimeZone).toBe('Asia/Tokyo');
+      const boardId = bootstrap.boards.find((b) => b.placement === 'main')!.id;
+
+      // A daily 09:00 repeat lands into the next 09:00 in that zone (00:00 UTC), not New York's (14:00 UTC)
+      const created = await zonedApp.inject({
+        method: 'POST',
+        url: '/api/tasks',
+        payload: {
+          boardId,
+          title: 'Water the plants',
+          eta: new Date(systemClock.now() + 3_600_000).toISOString(),
+          repeat: { freq: 'day', interval: 1, anchor: 'landed', time: '09:00' },
+        },
+      });
+      expect(created.statusCode, created.payload).toBe(200);
+      const landed = await zonedApp.inject({ method: 'POST', url: `/api/tasks/${created.json().id}/land`, payload: {} });
+      expect(landed.statusCode).toBe(200);
+      const tasks: Bootstrap['tasks'] = (await zonedApp.inject({ method: 'GET', url: '/api/tasks' })).json();
+      const next = tasks.find((t) => t.title === 'Water the plants' && t.status !== 'landed');
+      expect(next?.eta?.slice(11, 16)).toBe('00:00');
+    } finally {
+      await zonedApp.close();
+      zoned.close();
+    }
+  });
+
   it('the event stream tells proxies not to buffer it', async () => {
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as { port: number };

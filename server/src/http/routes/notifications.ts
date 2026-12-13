@@ -5,7 +5,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { AppDeps } from '../app.ts';
+import type { RouteDeps } from '../app.ts';
 import * as notificationsRepo from '../../repo/notifications.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import { createNotificationService } from '../../services/notifications.ts';
@@ -15,9 +15,9 @@ const ListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(50),
 });
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock, scheduler } = deps;
-  const service = createNotificationService({ db, bus, clock, scheduler });
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { db, bus, clock, scheduler, tz } = deps;
+  const service = createNotificationService({ db, bus, clock, scheduler, tz });
 
   app.get('/api/notifications', async (request) => {
     const { limit } = ListQuery.parse(request.query);

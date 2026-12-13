@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from '../db/db.ts';
 import type { EventBus } from '../events.ts';
 import type { Config, TrustProxy } from '../config.ts';
-import type { Clock } from '../scheduler/clock.ts';
+import { serverTimeZone, type Clock } from '../scheduler/clock.ts';
 import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
 import { BackupError } from '../backup/backup.ts';
 import * as secretsRepo from '../repo/secrets.ts';
@@ -48,12 +48,16 @@ export interface AppDeps {
   scheduler?: { poke(): void };
   dispatcher?: unknown;
   webRoot?: string;
+  /** The server zone, `serverTimeZone(config.tz)`, as main works it out once; worked out here when left out. */
+  tz?: string;
 }
 
 /** What route modules get: the app's deps plus what buildApp creates for them. */
 export interface RouteDeps extends AppDeps {
   /** The app's open event streams (created here, one per app). */
   eventStreams: EventStreamRegistry;
+  /** The server zone (TZ, else the host's), for when Settings has no time zone. */
+  tz: string;
 }
 
 declare module 'fastify' {
@@ -96,7 +100,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     trustProxy: fastifyTrustProxy(deps.config.trustProxy),
   });
 
-  const routeDeps: RouteDeps = { ...deps, eventStreams: createEventStreamRegistry(deps) };
+  const routeDeps: RouteDeps = {
+    ...deps,
+    tz: deps.tz ?? serverTimeZone(deps.config.tz),
+    eventStreams: createEventStreamRegistry(deps),
+  };
 
   app.decorateRequest('session', null);
 

@@ -46,7 +46,7 @@ async function main() {
   });
 
   // Build app
-  const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher });
+  const app = buildApp({ db, bus, config, clock: systemClock, scheduler, dispatcher, tz });
 
   // Catch up on anything missed while the server was down, then keep running.
   void scheduler.start();

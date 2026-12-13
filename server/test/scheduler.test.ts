@@ -241,7 +241,7 @@ describe('scheduler', () => {
     expect((await runAt(scheduler, T0 + 15 * MIN + 15_000)).reNotified).toBe(0);
     expect((await runAt(scheduler, T0 + 25 * MIN)).reNotified).toBe(1);
 
-    createTaskService({ db, bus, clock }).ack(task.id);
+    createTaskService({ db, bus, clock, tz: 'UTC' }).ack(task.id);
 
     expect((await runAt(scheduler, T0 + 35 * MIN)).reNotified).toBe(0);
     expect((await runAt(scheduler, T0 + 45 * MIN)).reNotified).toBe(0);
@@ -261,7 +261,7 @@ describe('scheduler', () => {
 
     // Moving the ETA re-arms the alarm; its repeats count again from the new firing.
     clock.set(T0 + 11 * MIN);
-    createTaskService({ db, bus, clock }).patch(task.id, { eta: iso(T0 + 60 * MIN) });
+    createTaskService({ db, bus, clock, tz: 'UTC' }).patch(task.id, { eta: iso(T0 + 60 * MIN) });
     expect(alarmsRepo.get(db, alarm.id).firedAt).toBeNull();
 
     expect((await runAt(scheduler, T0 + 35 * MIN)).fired).toBe(1);
