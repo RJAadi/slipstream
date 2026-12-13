@@ -3,21 +3,25 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { AppDeps } from '../app.ts';
 import { TaskCreate, TaskPatch } from '../../../../shared/src/schemas.ts';
 import * as tasksRepo from '../../repo/tasks.ts';
 import { createTaskService } from '../../services/tasks.ts';
+
+/** GET /api/tasks: one value per key (a repeated key is an array, and refused), the scope one of four. */
+const TaskListQuery = z.object({
+  scope: z.enum(['board', 'archive', 'trash', 'all']).default('board'),
+  q: z.string().optional(),
+  boardId: z.string().optional(),
+});
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock, scheduler } = deps;
   const service = createTaskService({ db, bus, clock, scheduler });
 
   app.get('/api/tasks', async (request) => {
-    const { scope = 'board', q, boardId } = request.query as {
-      scope?: 'board' | 'archive' | 'trash' | 'all';
-      q?: string;
-      boardId?: string;
-    };
+    const { scope, q, boardId } = TaskListQuery.parse(request.query);
     return service.list({ scope, q, boardId });
   });
 

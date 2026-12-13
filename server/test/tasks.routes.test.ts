@@ -212,6 +212,26 @@ describe('tasks routes', () => {
     });
   });
 
+  describe('GET /api/tasks checks its query', () => {
+    const list = (qs: string) => app.inject({ method: 'GET', url: `/api/tasks?${qs}` });
+
+    it('a repeated q is refused with 400 invalid and its issues, not a 500', async () => {
+      const res = await list('q=one&q=two');
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'invalid', issues: [expect.objectContaining({ path: ['q'] })] });
+    });
+
+    it('an unknown scope and a repeated boardId are refused too; a good query still lists', async () => {
+      expect((await list('scope=everything')).json()).toMatchObject({ error: 'invalid', issues: [expect.objectContaining({ path: ['scope'] })] });
+      expect((await list('boardId=a&boardId=b')).statusCode).toBe(400);
+      const boardId = await mainBoardId();
+      const task = await newTask(boardId, 'Listed');
+      const ok = await list(`scope=board&boardId=${boardId}&q=listed`);
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().map((t: any) => t.id)).toEqual([task.id]);
+    });
+  });
+
   describe('GET /api/tasks?q= finds a task as the web search does', () => {
     const find = async (scope: string, q: string) =>
       (await app.inject({ method: 'GET', url: `/api/tasks?scope=${scope}&q=${encodeURIComponent(q)}` })).json().map((t: any) => t.title);
