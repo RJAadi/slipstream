@@ -60,7 +60,8 @@
 <style>
   .snackbar {
     position: fixed;
-    bottom: 24px;
+    /* Above the tucked standby row when there is one (set in app.css) */
+    bottom: var(--snack-bottom, 24px);
     left: 50%;
     z-index: 85;
     display: flex;

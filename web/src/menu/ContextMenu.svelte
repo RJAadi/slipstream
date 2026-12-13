@@ -3,7 +3,9 @@
   on touch or pen (Settings → Behaviour → long-press time; moving more than
   8 px cancels it), or the Menu key or Shift+F10 on a focused strip. It opens
   at the pointer (from the keyboard: just inside the strip) and flips at the
-  window edges. "Pick time…" opens a small time picker under the strip.
+  window edges. "Pick time…" opens a small time picker under the strip. On
+  touch, moving on after the long-press closes the menu again and drags the
+  strip (dnd/drag.ts).
 -->
 <script lang="ts" module>
   import type { Id } from '@slipstream/shared';
@@ -47,6 +49,7 @@
   import DateTimePicker from '../ui/DateTimePicker.svelte';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import { drag } from '../dnd/session.svelte.ts';
   import { LongPress } from './longPress.ts';
   import { taskMenu } from './taskMenu.ts';
 
@@ -145,6 +148,8 @@
     const press = new LongPress({
       delay: () => app.settings.behaviour.longPressMs,
       onpress: (strip, x, y) => {
+        // A pen that already moved into a drag: the drag goes on, no menu
+        if (drag.active) return;
         taskMenus.openedAt = performance.now();
         swallow = { strip, until: taskMenus.openedAt + 800 };
         taskMenus.open({ taskId: strip.dataset.id!, strip, at: { x, y }, viaKeyboard: false });

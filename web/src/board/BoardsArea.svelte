@@ -78,19 +78,8 @@
     }
   }
 
-  /* Density: normal is the reference rhythm; compact and comfortable adjust the strips */
-  .boards[data-density='compact'] {
-    --task-pad: 8px 10px;
-    --task-min-h: 62px;
-    --task-row-gap: 4px;
-    --task-disc: 32px;
-    --list-gap: 6px;
-  }
-
-  .boards[data-density='comfortable'] {
-    --task-pad: 14px;
-    --task-min-h: 88px;
-    --task-row-gap: 8px;
-    --list-gap: 10px;
+  /* Small sideways steps while a task is dragged near an edge must not snap back */
+  :global(body.is-dragging) .boards {
+    scroll-snap-type: none;
   }
 </style>

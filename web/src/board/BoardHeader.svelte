@@ -1,13 +1,15 @@
 <!--
   Board header: name, code, the summary line, the sort chip and the board menu.
+  An open standby board adds a control that tucks it away again (a click on
+  the header itself does too).
 -->
 <script lang="ts">
   import type { Board, SortMode } from '@slipstream/shared';
-  import { formatCountdown } from '@slipstream/shared';
   import Icon from '../ui/Icon.svelte';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
+  import BoardSub from './BoardSub.svelte';
   import { SORT_LABELS } from './sort.ts';
-  import { whenShort, type BoardSummary, type ClockOpts } from './when.ts';
+  import type { BoardSummary, ClockOpts } from './when.ts';
 
   interface Props {
     board: Board;
@@ -17,9 +19,11 @@
     reduced: boolean;
     onsort: (mode: SortMode) => void;
     onplacement: (placement: Board['placement']) => void;
+    /** An open standby board: tuck it away. */
+    ontuck?: () => void;
   }
 
-  let { board, summary, now, clock, reduced, onsort, onplacement }: Props = $props();
+  let { board, summary, now, clock, reduced, onsort, onplacement, ontuck }: Props = $props();
 
   const SORT_ORDER: SortMode[] = ['eta', 'priority', 'blend', 'manual'];
 
@@ -53,6 +57,7 @@
     board.placement === 'main'
       ? { kind: 'item', label: 'Move to standby', icon: 'keyboard_arrow_down', onselect: () => onplacement('standby') }
       : { kind: 'item', label: 'Show on main', icon: 'keyboard_arrow_up', onselect: () => onplacement('main') },
+    ...(ontuck ? [{ kind: 'item', label: 'Tuck away', icon: 'keyboard_arrow_down', onselect: ontuck } satisfies MenuEntry] : []),
     { kind: 'separator' },
     {
       kind: 'item',
@@ -63,28 +68,23 @@
       },
     },
   ]);
+
+  /** A click on the header of an open standby board, away from its controls, tucks it too. */
+  function tuckFromHeader(e: MouseEvent) {
+    if (!ontuck || (e.target instanceof Element && e.target.closest('button, a'))) return;
+    ontuck();
+  }
 </script>
 
-<header class="board-head">
+<!-- The header click is a pointer shortcut; the tuck button is the control for keys and assistive tech -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<header class="board-head" class:is-standby={!!ontuck} onclick={tuckFromHeader}>
   <span class="bh-text">
     <span class="bh-title">
       <h2 class="bh-name" id={nameId}>{board.name}</h2>
       {#if board.code}<span class="bh-code">{board.code}</span>{/if}
     </span>
-    <span class="bh-sub">
-      {summary.count}
-      {summary.count === 1 ? 'task' : 'tasks'}
-      {#if summary.overdueMs !== null}
-        · <span class="is-over">overdue <b>{formatCountdown(-summary.overdueMs)}</b></span>
-      {:else if summary.next}
-        ·
-        {#if summary.next.dueSoon}
-          <span class="is-due">next <b>{whenShort(summary.next.eta, now, clock)}</b></span>
-        {:else}
-          next <b>{whenShort(summary.next.eta, now, clock)}</b>
-        {/if}
-      {/if}
-    </span>
+    <BoardSub {summary} {now} {clock} />
   </span>
 
   <button
@@ -111,6 +111,19 @@
   >
     <Icon name="more_vert" size={24} />
   </button>
+
+  {#if ontuck}
+    <button
+      type="button"
+      class="icon-btn chev-btn"
+      aria-expanded="true"
+      aria-label="Tuck {board.name} away"
+      title="Tuck away"
+      onclick={ontuck}
+    >
+      <Icon name="keyboard_arrow_up" size={24} />
+    </button>
+  {/if}
 </header>
 
 {#if open === 'sort' && sortBtn}
@@ -158,6 +171,16 @@
     font: 500 22px/28px var(--font-ui);
   }
 
+  /* Open standby boards sit lower and smaller than the main ones */
+  .board-head.is-standby .bh-name {
+    font-size: 20px;
+    line-height: 26px;
+  }
+
+  .chev-btn :global(.i) {
+    transform: rotate(180deg);
+  }
+
   .bh-code {
     flex: none;
     padding: 0 7px;
@@ -166,33 +189,6 @@
     color: var(--md-sys-color-on-primary-container);
     font: 600 11px/18px var(--font-ui);
     letter-spacing: 0.06em;
-  }
-
-  .bh-sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font: 400 13px/18px var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    color: var(--md-sys-color-on-surface-3);
-  }
-
-  .bh-sub b {
-    font-weight: 600;
-    color: var(--md-sys-color-on-surface-variant);
-  }
-
-  .bh-sub .is-over {
-    color: var(--over-text);
-  }
-
-  .bh-sub .is-due {
-    color: var(--due-ring);
-  }
-
-  .bh-sub .is-over b,
-  .bh-sub .is-due b {
-    color: inherit;
   }
 
   /* Filter chip (sort) */

@@ -5,14 +5,19 @@
 import type { Id } from '@slipstream/shared';
 
 interface Prefs {
+  /** The standby boards open in the split, in the order they were opened. */
   openStandby: Id[];
-  splitRatio: number;
+  /**
+   * The share of the window under the top bar that open standby boards take,
+   * once the splitter has been dragged; null is the default height.
+   */
+  splitRatio: number | null;
   browserNotifications: boolean;
 }
 
 const DEFAULTS: Prefs = {
   openStandby: [],
-  splitRatio: 0.5,
+  splitRatio: null,
   browserNotifications: false,
 };
 

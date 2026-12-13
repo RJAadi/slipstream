@@ -1,7 +1,10 @@
 <!--
-  One main board: header, holding stack, the sorted task list, landed tasks.
-  The list scrolls inside the board; edge markers point at tasks that need
-  attention and are scrolled out of view.
+  One board, main or an open standby one: header, holding stack, the sorted
+  task list, landed tasks. The list scrolls inside the board; edge markers
+  point at tasks that need attention and are scrolled out of view. While a
+  task is dragged over it, the board shows the drop ring and wash and a gap
+  where the task would land (dnd/drag.ts); the dragged strip's own slot
+  collapses meanwhile.
 -->
 <script lang="ts">
   import type { Board, Id, Level, SortMode, Task } from '@slipstream/shared';
@@ -9,6 +12,8 @@
   import type { AppState } from '../lib/state.svelte.ts';
   import { api } from '../lib/api.ts';
   import { reorder } from '../motion/flip.ts';
+  import { withPlaceholder } from '../dnd/drag.ts';
+  import { drag } from '../dnd/session.svelte.ts';
   import Icon from '../ui/Icon.svelte';
   import BoardHeader from './BoardHeader.svelte';
   import HoldingStack from './HoldingStack.svelte';
@@ -23,9 +28,11 @@
     now: number;
     clock: ClockOpts;
     reduced: boolean;
+    /** An open standby board: it can be tucked away again. */
+    ontuck?: () => void;
   }
 
-  let { board, state: app, now, clock, reduced }: Props = $props();
+  let { board, state: app, now, clock, reduced, ontuck }: Props = $props();
 
   const SORT_WORDS: Record<SortMode, string> = {
     eta: 'ETA',
@@ -35,12 +42,24 @@
   };
   const ATTENTION_WORDS = ['', 'due soon', 'alert', 'overdue'] as const;
   const SIDES = ['above', 'below'] as const;
+  /** Neighbours make room for a dragged task faster than a re-sort moves them. */
+  const DRAG_FLIP_MS = 240;
 
   const view = $derived(app.boardView(board.id, now));
   const landed = $derived(
     [...view.landed].sort((a, b) => Date.parse(b.landedAt ?? '') - Date.parse(a.landedAt ?? ''))
   );
   const isEmpty = $derived(!view.active.length && !view.holding.length && !view.landed.length);
+
+  // ---- Drag and drop: the gap where a dragged task would land, as a row of the list ----
+
+  const dropTarget = $derived(drag.target === board.id);
+  const rows = $derived.by(() => {
+    const byId = new Map(view.active.map((t) => [t.id, t]));
+    const keys = view.active.map((t) => t.id);
+    const placed = dropTarget && drag.slot ? withPlaceholder(keys, drag.taskId, drag.slot.index) : keys;
+    return placed.map((key) => ({ key, task: byId.get(key) ?? null }));
+  });
   const lingerMs = $derived(board.landedLingerMs ?? app.settings.cleanup.landedLingerMs);
 
   function dueSoonWindow(task: Task): number {
@@ -117,8 +136,9 @@
     }
   }
 
-  /** Watch one active strip; the observer's root is the board's scroll area, minus the fades. */
-  function watch(node: HTMLElement, id: Id) {
+  /** Watch one active strip (not the drop gap); the observer's root is the board's scroll area, minus the fades. */
+  function watch(node: HTMLElement, id: Id | null) {
+    if (id === null) return;
     observer ??= new IntersectionObserver(onEntries, {
       root: node.closest('.board-body'),
       rootMargin: '-28px 0px -36px 0px',
@@ -141,6 +161,8 @@
   const markers = $derived.by(() => {
     const out: { above: Marker | null; below: Marker | null } = { above: null, below: null };
     for (const task of view.active) {
+      // The dragged strip is out of the list for now
+      if (task.id === drag.taskId) continue;
       const side = hidden[task.id];
       const att = levels.get(task.id);
       if (!side || !att || att.level < 1) continue;
@@ -164,8 +186,14 @@
   }
 </script>
 
-<section class="board" aria-labelledby="bh-{board.id}">
-  <BoardHeader {board} {summary} {now} {clock} {reduced} onsort={sort} onplacement={place} />
+<section
+  class="board"
+  class:is-standby={!!ontuck}
+  class:is-drop-target={dropTarget}
+  data-board-id={board.id}
+  aria-labelledby="bh-{board.id}"
+>
+  <BoardHeader {board} {summary} {now} {clock} {reduced} onsort={sort} onplacement={place} {ontuck} />
 
   <div class="board-scroll">
     <div
@@ -178,7 +206,7 @@
       <div class="board-content" bind:this={content}>
         <HoldingStack tasks={view.holding} boardId={board.id} {ctx} />
 
-        {#if isEmpty}
+        {#if isEmpty && !dropTarget}
           <div class="empty-note">
             <p>No tasks yet — press <kbd>N</kbd> or use <b>New task</b></p>
             {#if !app.settings.onboarding?.demoLoaded}
@@ -186,20 +214,30 @@
             {/if}
           </div>
         {:else}
-          <ol class="task-list" role="list" aria-label="{board.name} tasks">
-            {#each view.active as task (task.id)}
-              {@const att = levels.get(task.id) ?? { level: 0 as Level, pulsing: false }}
-              <li animate:reorder={{ reduced }} use:watch={task.id}>
-                <TaskStrip
-                  {task}
-                  sector={task.sectorId ? app.sectorsById.get(task.sectorId) : undefined}
-                  faceFields={board.faceFields}
-                  fields={app.fieldsById}
-                  {now}
-                  level={att.level}
-                  pulsing={att.pulsing}
-                  {clock}
-                />
+          <ol class="task-list" data-list="active" role="list" aria-label="{board.name} tasks">
+            {#each rows as row (row.key)}
+              <li
+                animate:reorder={{ reduced, duration: drag.active ? DRAG_FLIP_MS : undefined }}
+                class:task-ph={!row.task}
+                class:is-drag-src={!!row.task && row.task.id === drag.taskId}
+                style:height={row.task ? null : `${drag.height}px`}
+                aria-hidden={row.task ? null : 'true'}
+                use:watch={row.task?.id ?? null}
+              >
+                {#if row.task}
+                  {@const task = row.task}
+                  {@const att = levels.get(task.id) ?? { level: 0 as Level, pulsing: false }}
+                  <TaskStrip
+                    {task}
+                    sector={task.sectorId ? app.sectorsById.get(task.sectorId) : undefined}
+                    faceFields={board.faceFields}
+                    fields={app.fieldsById}
+                    {now}
+                    level={att.level}
+                    pulsing={att.pulsing}
+                    {clock}
+                  />
+                {/if}
               </li>
             {/each}
           </ol>
@@ -241,7 +279,18 @@
     border-radius: var(--shape-xl);
     background: var(--board-bg);
     scroll-snap-align: start;
-    transition: background-color var(--dur-medium2) var(--ease-standard);
+    transition:
+      background-color var(--dur-medium2) var(--ease-standard),
+      box-shadow var(--dur-short4) var(--ease-standard);
+  }
+
+  /* The board under a dragged task: an inset primary ring and a light primary wash */
+  .board.is-drop-target {
+    box-shadow: inset 0 0 0 2px var(--md-sys-color-primary);
+  }
+
+  .board.is-drop-target .board-body {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 35%, transparent);
   }
 
   .board-scroll {
@@ -260,6 +309,7 @@
     padding: 2px 10px 12px;
     border-radius: 0 0 var(--shape-xl) var(--shape-xl);
     overscroll-behavior: contain;
+    transition: background-color var(--dur-short4) var(--ease-standard);
   }
 
   /* Clipped lists fade at the edge, so they read as scrollable */
@@ -295,6 +345,18 @@
 
   .task-list > li {
     flex: none;
+  }
+
+  /* The dragged strip's slot collapses; the gap shows where it would land */
+  .task-list > li.is-drag-src {
+    display: none;
+  }
+
+  .task-list > li.task-ph {
+    border-radius: var(--shape-lg);
+    background: color-mix(in srgb, var(--md-sys-color-primary-container) 55%, transparent);
+    outline: 2px dashed color-mix(in srgb, var(--md-sys-color-primary) 60%, transparent);
+    outline-offset: -2px;
   }
 
   .empty-note {

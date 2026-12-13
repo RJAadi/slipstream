@@ -109,4 +109,12 @@ describe('reorder (animate: directive)', () => {
     expect(reorder(node, { from, to }, { reduced: true }).duration).toBe(0);
     expect(reorder(node, { from, to: from }).duration).toBe(0);
   });
+
+  it('takes a shorter duration when asked (neighbours making room for a drag)', () => {
+    expect(reorder(node, { from, to }, { duration: 240 }).duration).toBe(240);
+  });
+
+  it('does not slide a strip that was not laid out (hidden while it was dragged)', () => {
+    expect(reorder(node, { from: new DOMRect(0, 0, 0, 0), to }).duration).toBe(0);
+  });
 });

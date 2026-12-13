@@ -24,7 +24,11 @@ export interface TaskActions {
   toDo(id: Id): Promise<void>;
   hold(id: Id, untilMs: number): Promise<void>;
   unhold(id: Id): Promise<void>;
-  move(id: Id, boardId: Id): Promise<void>;
+  /**
+   * To another board (with a snackbar and Undo), or, given a place between two
+   * of its tasks (a drop on a manual board), to that place, on this board too.
+   */
+  move(id: Id, boardId: Id, at?: DropAt): Promise<void>;
   priority(id: Id, priority: Priority): Promise<void>;
   pin(id: Id, pinned: boolean): Promise<void>;
   ack(id: Id): Promise<void>;
@@ -33,7 +37,27 @@ export interface TaskActions {
   trash(id: Id): Promise<void>;
 }
 
+/** Where a moved task goes on its board: after one task, before another (by manual rank). */
+export interface DropAt {
+  afterId?: Id;
+  beforeId?: Id;
+}
+
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * A rank that sorts strictly between two others (either may be open), for
+ * showing a moved task in its new place until the server's own rank arrives.
+ * It need not be one the server would make, only order the same way.
+ */
+export function rankBetween(after: string | null, before: string | null): string {
+  if (before === null) return `${after ?? 'a0'}V`;
+  // Anything longer than `after` that isn't a prefix of `before` sorts between them
+  if (after !== null && !before.startsWith(after)) return `${after}V`;
+  // Else just under `before`: the same, but one step lower in its last place and open after it
+  const last = before.length - 1;
+  return `${before.slice(0, last)}${String.fromCharCode(before.charCodeAt(last) - 1)}V`;
+}
 
 /**
  * The tasks a task sat between on a board, by manual rank, for putting it back
@@ -101,8 +125,8 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
     app.optimistic(id, change, send).catch(fail);
   const undo = (run: () => unknown): { action: SnackAction } => ({ action: { label: 'Undo', run: () => void run() } });
 
-  function moveTo(id: Id, boardId: Id, rank: string | null) {
-    const near = rank === null ? {} : moveNeighbours(app.tasks, id, boardId, rank);
+  /** Move through the queue; `rank` (when known) shows the task in its new place at once. */
+  function moveTo(id: Id, boardId: Id, near: DropAt, rank: string | null) {
     return queue(
       id,
       (t) => {
@@ -145,20 +169,24 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       return edits(id).op('unhold');
     },
 
-    move(id, boardId) {
+    move(id, boardId, at) {
       const t = get(id);
       const to = app.boards.find((b) => b.id === boardId);
-      if (!t || !to || t.boardId === boardId) return Promise.resolve();
+      if (!t || !to || (t.boardId === boardId && !at)) return Promise.resolve();
+      const rankOf = (other?: Id) => (other ? (get(other)?.manualRank ?? null) : null);
+      const rank = at ? rankBetween(rankOf(at.afterId), rankOf(at.beforeId)) : null;
+      // A new place on the same board is a reorder: no snackbar
+      if (t.boardId === boardId) return moveTo(id, boardId, at ?? {}, rank);
       const from = { boardId: t.boardId, rank: t.manualRank };
       app.toast(
         ['Moved ', { strong: t.title }, ` to ${to.name}`],
         undo(() => {
           if (!app.boards.some((b) => b.id === from.boardId)) return app.toast('That board isn’t here any more');
           // Back to its old board, between the tasks it sat between (on an auto-sorted board the rank is moot)
-          return moveTo(id, from.boardId, from.rank);
+          return moveTo(id, from.boardId, moveNeighbours(app.tasks, id, from.boardId, from.rank), from.rank);
         })
       );
-      return moveTo(id, boardId, null);
+      return moveTo(id, boardId, at ?? {}, rank);
     },
 
     priority(id, priority) {

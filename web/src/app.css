@@ -33,9 +33,12 @@
   --font-ui: 'Google Sans Flex', system-ui, 'Segoe UI', sans-serif;
   --rond: 'ROND' 100;
 
-  /* Layout */
+  /* Layout: the top bar, and the standby row tucked and open (until the splitter is dragged) */
   --top-h: 64px;
   --sb-tucked: 82px;
+  --sb-open: clamp(340px, 46vh, 480px);
+  /* The snackbar rides above the tucked standby row, never over it */
+  --snack-bottom: calc(var(--sb-tucked) + 14px);
 }
 
 *,
@@ -62,8 +65,25 @@ body {
 #app {
   height: 100%;
   display: grid;
-  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  /* Top bar, main boards, standby (its own height: tucked, or the split) */
+  grid-template-rows: var(--top-h) minmax(0, 1fr) auto;
   overflow: hidden;
+}
+
+/* Density (main and open standby boards, and a dragged strip): normal is the reference rhythm */
+[data-density='compact'] {
+  --task-pad: 8px 10px;
+  --task-min-h: 62px;
+  --task-row-gap: 4px;
+  --task-disc: 32px;
+  --list-gap: 6px;
+}
+
+[data-density='comfortable'] {
+  --task-pad: 14px;
+  --task-min-h: 88px;
+  --task-row-gap: 8px;
+  --list-gap: 10px;
 }
 
 ::selection {
@@ -326,4 +346,102 @@ input {
 }
 .sl:active {
   --sl: 10%;
+}
+
+/* Attention pulses, shared by strips and tucked standby headers: opacity and transform only */
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes pulse-fast {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.008, 1.04);
+  }
+}
+
+@keyframes pulse-strong {
+  0% {
+    opacity: 1;
+    transform: scale(1, 1);
+  }
+  65%,
+  100% {
+    opacity: 0;
+    transform: scale(1.03, 1.2);
+  }
+}
+
+/* A tucked header is wider than tall, so its ring grows less sideways */
+@keyframes pulse-strong-hd {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  65%,
+  100% {
+    opacity: 0;
+    transform: scale(1.04, 1.18);
+  }
+}
+
+/* ---- Drag and drop (dnd/drag.ts) ---- */
+
+body.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+}
+
+body.is-dragging .task .t-av {
+  transform: none !important;
+}
+
+/* The ghost's layer: as wide as the strip's board, so the strip's container queries answer the same */
+.drag-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  height: 0;
+  container: bd / inline-size;
+  pointer-events: none;
+}
+
+/* The lifted clone: Level 1 at pickup, Level 4 once up; no ring or marker while it flies */
+.drag-layer .task.drag-ghost {
+  position: fixed;
+  margin: 0;
+  box-shadow: var(--elev-1) !important;
+  transform-origin: 50% 50%;
+}
+
+.drag-layer .task.drag-ghost.is-up {
+  box-shadow: var(--elev-4) !important;
+}
+
+.drag-layer .drag-ghost::after,
+.drag-layer .drag-ghost > .flag {
+  display: none !important;
+}
+
+/* A dropped strip settling into its slot floats above its neighbours */
+.task.is-settling {
+  z-index: 5;
+  box-shadow: var(--elev-3) !important;
 }

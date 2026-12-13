@@ -23,7 +23,7 @@ vi.mock('../src/lib/api.ts', async (importOriginal) => {
 
 import { api, ApiError } from '../src/lib/api.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
-import { moveNeighbours, taskActions, templateBody } from '../src/lib/actions.ts';
+import { moveNeighbours, rankBetween, taskActions, templateBody } from '../src/lib/actions.ts';
 import { confirms } from '../src/ui/confirm.svelte.ts';
 
 const NOW = Date.parse('2026-12-13T14:30:00Z');
@@ -125,6 +125,23 @@ describe('land, trash and move offer Undo', () => {
     expect(tasksApi.move).toHaveBeenLastCalledWith('x', { boardId: 'ops', afterId: 'before', beforeId: 'after' });
   });
 
+  it('ranks a moved task strictly between its neighbours while the server places it', () => {
+    const cases: [string | null, string | null][] = [
+      ['a0', 'a1'],
+      ['a0', 'a0V'],
+      ['a1', null],
+      [null, 'a0'],
+      [null, 'Zz'],
+      ['a0', 'b00'],
+      [null, null],
+    ];
+    for (const [lo, hi] of cases) {
+      const r = rankBetween(lo, hi);
+      if (lo !== null) expect(r > lo, `${r} > ${lo}`).toBe(true);
+      if (hi !== null) expect(r < hi, `${r} < ${hi}`).toBe(true);
+    }
+  });
+
   it('finds the old neighbours by rank, ignoring trashed tasks and the task itself', () => {
     const list = [
       task('x', { manualRank: 'a5' }),
@@ -194,6 +211,32 @@ describe('land, trash and move offer Undo', () => {
     expect(tasksApi.move).toHaveBeenCalledTimes(2);
     expect(state.tasksById.get('x')!.boardId).toBe('home');
     expect(state.snack?.message).toBe('That value isn’t valid');
+  });
+
+  it('a move to a place on a board sends its neighbours and shows it there before the server answers', async () => {
+    const reply = deferred<Task>();
+    tasksApi.move.mockImplementation(() => reply.promise);
+    // x (a1) goes between before (a0) and... nothing: to the end of the same board, after `after` (a2)
+    const done = actions.move('x', 'ops', { afterId: 'after' });
+    const shown = state.tasksById.get('x')!;
+    expect(shown.manualRank > 'a2').toBe(true);
+    await flush();
+    expect(tasksApi.move).toHaveBeenLastCalledWith('x', { boardId: 'ops', afterId: 'after' });
+    // A reorder within the board isn't a move to another board: no snackbar
+    expect(state.snack).toBeNull();
+    reply.resolve(task('x', { manualRank: 'a3', version: 2 }));
+    await done;
+    expect(state.tasksById.get('x')!.manualRank).toBe('a3');
+  });
+
+  it('a move to another board between two tasks offers Undo back to the old place', async () => {
+    tasksApi.move.mockImplementation(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, manualRank: 'a0V', version: 2 }));
+    await actions.move('x', 'home', { beforeId: 'other' });
+    expect(tasksApi.move).toHaveBeenLastCalledWith('x', { boardId: 'home', beforeId: 'other' });
+    expect(state.snack?.message).toBe('Moved Task x to Home');
+    state.snack!.action!.run();
+    await flush();
+    expect(tasksApi.move).toHaveBeenLastCalledWith('x', { boardId: 'ops', afterId: 'before', beforeId: 'after' });
   });
 
   it('one snackbar at a time: a newer one replaces the older', async () => {

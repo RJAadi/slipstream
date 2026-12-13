@@ -449,52 +449,20 @@
     display: block;
   }
 
-  :global(.boards[data-motion='reduced']) .task[data-level]::after,
-  :global(.boards[data-motion='reduced']) .task[data-level] .bell {
+  :global([data-motion='reduced']) .task[data-level]::after,
+  :global([data-motion='reduced']) .task[data-level] .bell {
     animation: none;
   }
 
-  :global(.boards[data-motion='reduced']) .task[data-level] > .flag {
+  :global([data-motion='reduced']) .task[data-level] > .flag {
     display: block;
   }
 
-  :global(.boards[data-motion='reduced']) .t-av {
+  :global([data-motion='reduced']) .t-av {
     transition-duration: 1ms;
   }
 
-  @keyframes pulse-soft {
-    0%,
-    100% {
-      opacity: 0.15;
-    }
-    50% {
-      opacity: 0.9;
-    }
-  }
-
-  @keyframes pulse-fast {
-    0%,
-    100% {
-      opacity: 0.2;
-      transform: scale(1);
-    }
-    50% {
-      opacity: 1;
-      transform: scale(1.008, 1.04);
-    }
-  }
-
-  @keyframes pulse-strong {
-    0% {
-      opacity: 1;
-      transform: scale(1, 1);
-    }
-    65%,
-    100% {
-      opacity: 0;
-      transform: scale(1.03, 1.2);
-    }
-  }
+  /* pulse-soft, pulse-fast and pulse-strong are global (app.css): tucked standby headers pulse the same way */
 
   @keyframes bell {
     0%,

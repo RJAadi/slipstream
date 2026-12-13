@@ -12,6 +12,9 @@
   import TopBar from './TopBar.svelte';
   import ShortcutSheet from './ShortcutSheet.svelte';
   import BoardsArea from '../board/BoardsArea.svelte';
+  import Standby from '../standby/Standby.svelte';
+  import { standby } from '../standby/standby.svelte.ts';
+  import { createDragController, handleDrop } from '../dnd/drag.ts';
   import CardHost from '../card/CardHost.svelte';
   import { openCreateCard } from '../card/open.svelte.ts';
   import ContextMenu, { taskMenus } from '../menu/ContextMenu.svelte';
@@ -88,6 +91,24 @@
     });
   });
 
+  // ---- Drag and drop between boards ----
+
+  $effect(() => {
+    if (!ctx) return;
+    const { appState: app, timeStore: time } = ctx;
+    const actions = taskActions(app, { now: () => time.now });
+    const now = () => time.now;
+    const controller = createDragController({
+      state: app,
+      now,
+      reduced: () => reduced,
+      onDrop: (plan) => handleDrop(plan, { state: app, actions, now }),
+      closeMenu: () => taskMenus.close(),
+      springOpen: (boardId) => standby.set(boardId, true),
+    });
+    return () => controller.destroy();
+  });
+
   onDestroy(() => {
     if (ctx?.disconnectSSE) ctx.disconnectSSE();
     if (ctx?.timeStore) ctx.timeStore.stop();
@@ -98,6 +119,8 @@
   <TopBar state={ctx.appState} time={ctx.timeStore} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
+
+  <Standby state={ctx.appState} time={ctx.timeStore} {reduced} />
 
   <CardHost state={ctx.appState} time={ctx.timeStore} />
 

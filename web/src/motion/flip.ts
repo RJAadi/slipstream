@@ -103,7 +103,9 @@ export function reorder(
   params: { reduced?: boolean; duration?: number } = {}
 ): AnimationConfig {
   const t = invert(from, to);
-  if (params.reduced || isIdentity({ ...t, scale: { x: 1, y: 1 } })) return { duration: 0 };
+  // A strip that wasn't laid out (hidden while it was dragged) has no old slot to slide from
+  const unplaced = from.width === 0 && from.height === 0;
+  if (params.reduced || unplaced || isIdentity({ ...t, scale: { x: 1, y: 1 } })) return { duration: 0 };
   const { x, y } = t.translate;
   return {
     duration: params.duration ?? RESORT_MS,
