@@ -166,7 +166,7 @@
     <h3>Chime</h3>
     <div class="st-toggle">
       <span class="st-cap" id="nt-ch-{uid}">Play a chime</span>
-      <p class="st-hint">When an alarm goes off, one open tab plays a short chime.</p>
+      <p class="st-hint">For every notification, alarms and at-ETA alike, one open tab plays a short chime.</p>
       <Switch checked={attention.chime} labelledby="nt-ch-{uid}" onchange={(chime) => void saveSettings(app, { attention: { chime } })} />
     </div>
     <div class="st-line">

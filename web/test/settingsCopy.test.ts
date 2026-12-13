@@ -46,6 +46,14 @@ describe('Settings → Notifications → ntfy', () => {
   });
 });
 
+describe('Settings → Notifications → Chime', () => {
+  it('says the chime plays for every notification, not only alarms', async () => {
+    render(Notifications, { props: { state: new AppState(boardsBootstrap()) } });
+    expect(screen.getByText('For every notification, alarms and at-ETA alike, one open tab plays a short chime.')).toBeTruthy();
+    expect(screen.queryByText(/When an alarm goes off, one open tab plays/)).toBeNull();
+  });
+});
+
 describe('Settings → About', () => {
   it('links the project repository', async () => {
     render(About, { props: { state: new AppState(boardsBootstrap()) } });
