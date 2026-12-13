@@ -193,7 +193,7 @@ Rules:
 - A time outside that range (`@25:70`) or a date that doesn't exist (`@2026-02-31`, `@2027-02-29`) is not a token and stays in the title as typed, together with the day it follows (`@fri 24:00`).
 - When the line has several ETA or timer tokens, the last one wins, and the earlier ones are not tokens: they stay in the title as typed, so nothing you typed is dropped unseen (`Book @tomorrow 9:30 +45m` is a 45 min timer titled "Book @tomorrow 9:30"). Several priority, sector or board tokens are different: the last one wins and all of them are removed from the title.
 - A priority token may follow a word directly (`Call back!`), but may not be followed by a letter, digit or `_`: in `!important` the `!` stays in the title.
-- A timer needs its units: `+45min` and `+90` stay in the title.
+- A timer needs its units: `+45min` and `+90` stay in the title. A timer longer than 100 years (`+36501d`) is not a token either.
 - A `#name` or `>name` that matches no sector or board stays in the title.
 - Without a `>board` token, the task goes to the template's board, else the board quick add was opened from, else Settings → Behaviour → **Quick add files tasks on**, else the first main board.
 - Typed tokens win over a template's values. When nothing but tokens is typed, the title comes from the template's title, else its name; with no template, quick add asks for a title.

@@ -141,6 +141,18 @@ describe('parseQuickAdd', () => {
     expect(result.priority).toBe(3);
   });
 
+  test('a timer too long to be an ETA is not a token, and does not throw', () => {
+    const ctx = { now: Date.UTC(2026, 11, 13, 7, 0, 0), tz: 'Europe/Amsterdam', sectors: baseSectors, boards: baseBoards };
+    for (const input of ['Wait +99999999d', 'Wait +36501d', 'Wait +876001h']) {
+      const result = parseQuickAdd(input, ctx);
+      expect(result.title, input).toBe(input);
+      expect(result.etaMode, input).not.toBe('timer');
+      expect(result.tokens, input).toEqual([]);
+    }
+    // 100 years is the longest
+    expect(parseQuickAdd('Wait +36500d', ctx).timerDurationMs).toBe(36500 * 24 * 3_600_000);
+  });
+
   test('last token wins when both eta and timer appear', () => {
     const now = Date.UTC(2026, 11, 13, 10, 0, 0);
 

@@ -1,6 +1,7 @@
 import { TZDate } from '@date-fns/tz';
 import { addDays, addWeeks, addMonths, startOfDay } from 'date-fns';
 import type { Id, ISO, Priority, Sector, Board } from './types.ts';
+import { TIMER_MAX_MS } from './schemas.ts';
 
 export interface QuickAddToken {
   kind: 'eta' | 'timer' | 'priority' | 'sector' | 'board';
@@ -194,6 +195,8 @@ export function parseQuickAdd(input: string, ctx: ParseContext): QuickAddResult 
       const hours = match[2] ? parseInt(match[2], 10) : 0;
       const minutes = match[3] ? parseInt(match[3], 10) : 0;
       const durationMs = (days * 24 * 60 + hours * 60 + minutes) * 60 * 1000;
+      // Longer than the longest timer (or than a date can be) is not a token, as with times and dates
+      if (durationMs > TIMER_MAX_MS) continue;
       const etaValue = new Date(ctx.now + durationMs).toISOString();
 
       matches.push({
