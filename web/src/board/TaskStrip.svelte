@@ -110,7 +110,7 @@
         {:else if chip.kind === 'checklist'}
           <span class="fc" data-k="checklist"><Icon name="checklist" size={16} />{chip.label}</span>
         {:else if chip.kind === 'progress'}
-          <span class="fc fc-prog" data-k="progress"><span class="bar"><b style:width="{chip.value}%"></b></span>{chip.label}</span>
+          <span class="fc fc-prog" data-k="progress"><span class="bar"><b style:clip-path="inset(0 {100 - chip.value}% 0 0 round 2px)"></b></span>{chip.label}</span>
         {:else if chip.kind === 'select'}
           <span
             class="fc fc-sel"
@@ -360,9 +360,12 @@
 
   .fc-prog .bar b {
     display: block;
+    width: 100%;
     height: 100%;
     border-radius: 2px;
     background: var(--sc);
+    clip-path: inset(0 0 0 0 round 2px);
+    transition: clip-path var(--dur-medium2) var(--ease-emphasized);
   }
 
   /* Narrow boards drop the trailing chips first */

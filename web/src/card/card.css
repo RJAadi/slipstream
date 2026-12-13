@@ -296,8 +296,8 @@
   height: 100%;
   border-radius: 3px;
   background: var(--sc);
-  transform-origin: left center;
-  transition: transform var(--dur-medium2) var(--ease-emphasized);
+  clip-path: inset(0 0 0 0 round 3px);
+  transition: clip-path var(--dur-medium2) var(--ease-emphasized);
 }
 
 /* Links in a tile */
