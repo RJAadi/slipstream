@@ -32,6 +32,7 @@ export function get(db: DatabaseSync): Settings {
     cleanup: { ...DEFAULT_SETTINGS.cleanup, ...stored.cleanup },
     backup: { ...DEFAULT_SETTINGS.backup, ...stored.backup },
     security: { ...DEFAULT_SETTINGS.security, ...stored.security },
+    onboarding: { ...DEFAULT_SETTINGS.onboarding, ...(stored as any).onboarding },
   };
 }
 

@@ -1,0 +1,56 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { openDb, migrate } from '../src/db/db.ts';
+import { seed, loadDemo } from '../src/seed.ts';
+import { systemClock } from '../src/scheduler/clock.ts';
+import * as boardsRepo from '../src/repo/boards.ts';
+import * as sectorsRepo from '../src/repo/sectors.ts';
+import * as fieldsRepo from '../src/repo/fields.ts';
+import * as settingsRepo from '../src/repo/settings.ts';
+import type { DatabaseSync } from '../src/db/db.ts';
+
+describe('seed', () => {
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    migrate(db);
+  });
+
+  afterEach(() => {
+    if (db) db.close();
+  });
+
+  it('creates initial boards, sectors, fields', async () => {
+    await seed(db, systemClock);
+
+    const boards = boardsRepo.list(db);
+    expect(boards.length).toBeGreaterThanOrEqual(2);
+    expect(boards.find(b => b.name === 'Tasks')).toBeDefined();
+
+    const sectors = sectorsRepo.list(db);
+    expect(sectors).toHaveLength(5);
+
+    const fields = fieldsRepo.list(db);
+    expect(fields).toHaveLength(7);
+    expect(fields.every(f => f.builtin)).toBe(true);
+  });
+
+  it('does not seed twice', async () => {
+    await seed(db, systemClock);
+    await seed(db, systemClock);
+
+    const boards = boardsRepo.list(db);
+    expect(boards.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('loadDemo adds boards and tasks', async () => {
+    await seed(db, systemClock);
+    await loadDemo(db, systemClock);
+
+    const boards = boardsRepo.list(db);
+    expect(boards.length).toBeGreaterThan(2);
+
+    const settings = settingsRepo.get(db);
+    expect((settings as any).onboarding?.demoLoaded).toBe(true);
+  });
+});

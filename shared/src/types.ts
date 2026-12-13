@@ -315,6 +315,9 @@ export interface Settings {
   security: {
     sessionDays: number;
   };
+  onboarding: {
+    demoLoaded: boolean;
+  };
 }
 
 // Run report

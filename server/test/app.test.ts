@@ -1,0 +1,151 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { openDb, migrate } from '../src/db/db.ts';
+import { buildApp } from '../src/http/app.ts';
+import { EventBus } from '../src/events.ts';
+import { systemClock } from '../src/scheduler/clock.ts';
+import { loadConfig } from '../src/config.ts';
+import { seed } from '../src/seed.ts';
+import type { DatabaseSync } from '../src/db/db.ts';
+import type { FastifyInstance } from 'fastify';
+import type { Bootstrap } from '../../shared/src/types.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+describe('app', () => {
+  let db: DatabaseSync;
+  let app: FastifyInstance;
+  let tempDir: string;
+
+  beforeEach(async () => {
+    db = openDb(':memory:');
+    migrate(db);
+
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+
+    // Create temp dir for static files
+    tempDir = mkdtempSync(join(tmpdir(), 'slipstream-test-'));
+    writeFileSync(join(tempDir, 'index.html'), '<html><body>Test</body></html>');
+
+    await seed(db, systemClock);
+    app = buildApp({ db, bus, config, clock: systemClock, webRoot: tempDir });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    if (app) await app.close();
+    if (db) db.close();
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('health', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/health',
+    });
+
+    expect(response.statusCode).toBe(200);
+    const data = JSON.parse(response.payload);
+    expect(data).toEqual({ ok: true, version: expect.any(String) });
+  });
+
+  it('bootstrap shape after seed', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+    });
+
+    expect(response.statusCode).toBe(200);
+    const data: Bootstrap = JSON.parse(response.payload);
+
+    expect(data.boards.length).toBeGreaterThanOrEqual(2);
+    expect(data.sectors).toHaveLength(5);
+    expect(data.fields).toHaveLength(7);
+    expect(data.auth.required).toBe(false);
+  });
+
+  it('SSE delivers upsert after POST /api/sectors', async () => {
+    // Listen on a real port for SSE
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as any).port;
+
+    // Open SSE connection
+    const eventSource = new Promise<any>((resolve, reject) => {
+      let buffer = '';
+
+      fetch(`http://127.0.0.1:${port}/api/events`)
+        .then(response => {
+          if (!response.body) {
+            reject(new Error('No response body'));
+            return;
+          }
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+
+          const readChunk = (): void => {
+            reader.read().then(({ done, value }) => {
+              if (done) return;
+
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n\n');
+              buffer = lines.pop() || '';
+
+              for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                  const data = JSON.parse(line.slice(6));
+                  resolve(data);
+                  reader.cancel();
+                  return;
+                }
+              }
+
+              readChunk();
+            }).catch(reject);
+          };
+
+          readChunk();
+        })
+        .catch(reject);
+    });
+
+    // Create a sector
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/sectors',
+      payload: { name: 'Test', color: 'teal', position: 0 },
+    });
+
+    expect(createResponse.statusCode).toBe(200);
+
+    // Wait for the SSE event
+    const event = await eventSource;
+    expect(event.type).toBe('upsert');
+    expect(event.entity).toBe('sector');
+    expect(event.data.name).toBe('Test');
+  });
+
+  it('unknown /api route 404 JSON; non-api GET serves index.html', async () => {
+    // Unknown API route should return JSON 404
+    const apiResponse = await app.inject({
+      method: 'GET',
+      url: '/api/unknown',
+    });
+
+    expect(apiResponse.statusCode).toBe(404);
+    expect(apiResponse.headers['content-type']).toContain('application/json');
+
+    // Non-API route should serve index.html
+    const staticResponse = await app.inject({
+      method: 'GET',
+      url: '/some/path',
+    });
+
+    expect(staticResponse.statusCode).toBe(200);
+    expect(staticResponse.payload).toContain('<html>');
+  });
+
+  it('bad PORT env throws', () => {
+    expect(() => loadConfig({ PORT: 'not-a-number' })).toThrow();
+  });
+});

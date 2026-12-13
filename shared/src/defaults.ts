@@ -59,6 +59,9 @@ export const DEFAULT_SETTINGS: Settings = {
   security: {
     sessionDays: 30,
   },
+  onboarding: {
+    demoLoaded: false,
+  },
 };
 
 export const BUILTIN_FIELDS: Omit<FieldDef, 'owner' | 'createdAt' | 'updatedAt' | 'version'>[] = [

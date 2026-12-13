@@ -1,0 +1,57 @@
+/**
+ * Bootstrap route: initial data load
+ */
+
+import type { FastifyInstance } from 'fastify';
+import type { AppDeps } from '../app.ts';
+import type { Bootstrap } from '../../../../shared/src/types.ts';
+import * as boardsRepo from '../../repo/boards.ts';
+import * as sectorsRepo from '../../repo/sectors.ts';
+import * as fieldsRepo from '../../repo/fields.ts';
+import * as tasksRepo from '../../repo/tasks.ts';
+import * as alarmsRepo from '../../repo/alarms.ts';
+import * as templatesRepo from '../../repo/templates.ts';
+import * as channelsRepo from '../../repo/channels.ts';
+import * as notificationsRepo from '../../repo/notifications.ts';
+import * as settingsRepo from '../../repo/settings.ts';
+
+export function register(app: FastifyInstance, deps: AppDeps): void {
+  app.get('/api/bootstrap', async () => {
+    const { db, clock } = deps;
+
+    // Get board-scoped tasks (not trashed or archived)
+    const allTasks = tasksRepo.list(db);
+    const boardScopeTasks = allTasks.filter((t) => !t.trashedAt && !t.archivedAt);
+
+    // Get alarms for board-scoped tasks
+    const taskIds = new Set(boardScopeTasks.map((t) => t.id));
+    const allAlarms = alarmsRepo.list(db);
+    const boardScopeAlarms = allAlarms.filter((a) => taskIds.has(a.taskId));
+
+    // Get unacknowledged notifications (≤ 100)
+    const allNotifications = notificationsRepo.list(db);
+    const unackedNotifications = allNotifications
+      .filter((n) => !n.acknowledgedAt)
+      .slice(0, 100);
+
+    const bootstrap: Bootstrap = {
+      serverTime: new Date(clock.now()).toISOString(),
+      version: deps.config.version,
+      boards: boardsRepo.list(db),
+      sectors: sectorsRepo.list(db),
+      fields: fieldsRepo.list(db),
+      tasks: boardScopeTasks,
+      alarms: boardScopeAlarms,
+      templates: templatesRepo.list(db),
+      channels: channelsRepo.list(db),
+      settings: settingsRepo.get(db),
+      notifications: unackedNotifications,
+      auth: {
+        required: false,
+        exposedWithoutPasscode: false,
+      },
+    };
+
+    return bootstrap;
+  });
+}

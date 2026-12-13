@@ -153,12 +153,68 @@ export const FieldPatch = FieldCreate.partial().extend({
   version: z.number().int(),
 });
 
+// AlarmDraft schema (without taskId)
+const AlarmDraftSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('before_eta'),
+    offsetMs: z.number(),
+    repeatEveryMs: z.number().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal('at'),
+    at: z.string(),
+    repeatEveryMs: z.number().nullable().optional(),
+  }),
+]);
+
+// Template defaults schema: partial TaskCreate fields (excluding title) + alarms
+const TemplateDefaultsSchema = z.object({
+  boardId: z.string().optional(),
+  sectorId: z.string().nullable().optional(),
+  link: linkSchema,
+  notes: z.string().nullable().optional(),
+  eta: z.string().nullable().optional(),
+  etaMode: z.enum(['eta', 'timer']).optional(),
+  timerDurationMs: z.number().nullable().optional(),
+  dueSoonWindowMs: z.number().nullable().optional(),
+  notifyAtEta: z.boolean().nullable().optional(),
+  priority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  status: z.enum(['todo', 'in_progress', 'landed']).optional(),
+  pinned: z.boolean().optional(),
+  holdUntil: z.string().nullable().optional(),
+  manualRank: z.string().optional(),
+  ackLevel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  ackAt: z.string().nullable().optional(),
+  landedAt: z.string().nullable().optional(),
+  archivedAt: z.string().nullable().optional(),
+  trashedAt: z.string().nullable().optional(),
+  values: z.record(z.unknown()).optional(),
+  checklist: z
+    .array(
+      z.object({
+        id: z.string(),
+        text: z.string(),
+        done: z.boolean(),
+      })
+    )
+    .optional(),
+  repeat: RepeatRuleSchema.nullable().optional(),
+  repeatParentId: z.string().nullable().optional(),
+  timeTracked: z
+    .object({
+      runningSince: z.string().nullable(),
+      accumulatedMs: z.number(),
+    })
+    .optional(),
+  alarms: z.array(AlarmDraftSchema).optional(),
+});
+
 // Template schemas
 export const TemplateCreate = z.object({
   name: z.string().min(1),
   boardId: z.string().nullable().optional(),
   titlePattern: z.string().nullable().optional(),
-  defaults: z.any().optional(), // Partial<TaskDraft> & { alarms?: AlarmDraft[] }
+  defaults: TemplateDefaultsSchema.optional(),
 });
 
 export const TemplatePatch = TemplateCreate.partial().extend({
@@ -263,6 +319,11 @@ export const SettingsPatch = z
     security: z
       .object({
         sessionDays: z.number().optional(),
+      })
+      .optional(),
+    onboarding: z
+      .object({
+        demoLoaded: z.boolean().optional(),
       })
       .optional(),
   })

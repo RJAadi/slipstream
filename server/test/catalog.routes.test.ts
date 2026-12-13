@@ -1,0 +1,216 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { openDb, migrate } from '../src/db/db.ts';
+import { buildApp } from '../src/http/app.ts';
+import { EventBus } from '../src/events.ts';
+import { systemClock } from '../src/scheduler/clock.ts';
+import { loadConfig } from '../src/config.ts';
+import { seed } from '../src/seed.ts';
+import type { DatabaseSync } from '../src/db/db.ts';
+import type { FastifyInstance } from 'fastify';
+
+describe('catalog routes', () => {
+  let db: DatabaseSync;
+  let app: FastifyInstance;
+
+  beforeEach(async () => {
+    db = openDb(':memory:');
+    migrate(db);
+
+    const bus = new EventBus();
+    const config = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+
+    await seed(db, systemClock);
+    app = buildApp({ db, bus, config, clock: systemClock });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    if (app) await app.close();
+    if (db) db.close();
+  });
+
+  it('delete sector nulls task.sectorId', async () => {
+    // Get a sector from seed
+    const sectorsResponse = await app.inject({ method: 'GET', url: '/api/sectors' });
+    const sectors = JSON.parse(sectorsResponse.payload);
+    const sector = sectors[0];
+
+    // Create a task with this sector
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const board = boards[0];
+
+    const taskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      payload: { boardId: board.id, title: 'Test task', sectorId: sector.id },
+    });
+    expect(taskResponse.statusCode).toBe(200);
+    const task = JSON.parse(taskResponse.payload);
+
+    // Delete the sector
+    await app.inject({ method: 'DELETE', url: `/api/sectors/${sector.id}` });
+
+    // Check the task's sectorId is now null
+    const taskAfter = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).payload
+    );
+    expect(taskAfter.sectorId).toBeNull();
+  });
+
+  it('delete field removes key from task.values', async () => {
+    // Create a custom field
+    const fieldResponse = await app.inject({
+      method: 'POST',
+      url: '/api/fields',
+      payload: { key: 'test_field', label: 'Test Field', type: 'text', position: 100 },
+    });
+    expect(fieldResponse.statusCode).toBe(200);
+    const field = JSON.parse(fieldResponse.payload);
+
+    // Create a task with this field value
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const board = boards[0];
+
+    const taskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      payload: {
+        boardId: board.id,
+        title: 'Test task',
+        values: { [field.id]: 'test value' },
+      },
+    });
+    expect(taskResponse.statusCode).toBe(200);
+    const task = JSON.parse(taskResponse.payload);
+
+    // Delete the field
+    await app.inject({ method: 'DELETE', url: `/api/fields/${field.id}` });
+
+    // Check the field is removed from task.values
+    const taskAfter = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).payload
+    );
+    expect(taskAfter.values[field.id]).toBeUndefined();
+  });
+
+  it('builtin field delete → 400, disable ok', async () => {
+    // Try to delete a builtin field
+    const fields = JSON.parse((await app.inject({ method: 'GET', url: '/api/fields' })).payload);
+    const builtinField = fields.find((f: any) => f.builtin);
+
+    const deleteResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/fields/${builtinField.id}`,
+    });
+    expect(deleteResponse.statusCode).toBe(400);
+
+    // Disable should work
+    const disableResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/fields/${builtinField.id}`,
+      payload: { version: builtinField.version, enabled: false },
+    });
+    expect(disableResponse.statusCode).toBe(200);
+  });
+
+  it('board delete with moveTasksTo moves tasks', async () => {
+    // Get boards from seed
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const sourceBoard = boards[0];
+    const targetBoard = boards[1];
+
+    // Create a task on source board
+    const taskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      payload: { boardId: sourceBoard.id, title: 'Test task' },
+    });
+    const task = JSON.parse(taskResponse.payload);
+
+    // Delete source board with moveTasksTo
+    await app.inject({
+      method: 'DELETE',
+      url: `/api/boards/${sourceBoard.id}?moveTasksTo=${targetBoard.id}`,
+    });
+
+    // Check task is on target board
+    const taskAfter = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).payload
+    );
+    expect(taskAfter.boardId).toBe(targetBoard.id);
+  });
+
+  it('board delete without moveTasksTo trashes tasks', async () => {
+    // Get boards from seed
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const sourceBoard = boards[0];
+
+    // Create a task
+    const taskResponse = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      payload: { boardId: sourceBoard.id, title: 'Test task' },
+    });
+    const task = JSON.parse(taskResponse.payload);
+
+    // Delete board without moveTasksTo
+    await app.inject({ method: 'DELETE', url: `/api/boards/${sourceBoard.id}` });
+
+    // Check task is trashed
+    const taskAfter = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).payload
+    );
+    expect(taskAfter.trashedAt).not.toBeNull();
+  });
+
+  it('last main board → 400', async () => {
+    // Get boards from seed
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const mainBoards = boards.filter((b: any) => b.placement === 'main');
+
+    // Delete all but one main board
+    for (let i = 0; i < mainBoards.length - 1; i++) {
+      await app.inject({ method: 'DELETE', url: `/api/boards/${mainBoards[i].id}` });
+    }
+
+    // Try to delete the last main board
+    const lastMain = mainBoards[mainBoards.length - 1];
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/boards/${lastMain.id}`,
+    });
+
+    expect(response.statusCode).toBe(400);
+    const data = JSON.parse(response.payload);
+    expect(data.error).toBe('last_main_board');
+  });
+
+  it('stale PATCH → 409', async () => {
+    // Create a sector
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/sectors',
+      payload: { name: 'Test', color: 'teal', position: 0 },
+    });
+    const sector = JSON.parse(createResponse.payload);
+
+    // Update it
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/sectors/${sector.id}`,
+      payload: { version: sector.version, name: 'Updated' },
+    });
+
+    // Try to update with stale version
+    const staleResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/sectors/${sector.id}`,
+      payload: { version: sector.version, name: 'Stale update' },
+    });
+
+    expect(staleResponse.statusCode).toBe(409);
+    const data = JSON.parse(staleResponse.payload);
+    expect(data.error).toBe('version_conflict');
+    expect(data.current).toBe(sector.version + 1);
+  });
+});
