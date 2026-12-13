@@ -5,10 +5,9 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte';
   import { repeatLabel } from '../../board/face.ts';
-  import { whenShort } from '../../board/when.ts';
+  import { formatLinger, whenShort } from '../../board/when.ts';
   import { autosize } from '../autosize.ts';
   import { useCard } from '../context.ts';
-  import { durationWords } from '../format.ts';
   import TileFrame from '../TileFrame.svelte';
   import type { TileSpec } from '../tiles.ts';
 
@@ -38,7 +37,7 @@
     else if (t.status === 'in_progress') {
       parts.push(
         t.timeTracked.runningSince
-          ? `In progress for ${durationWords(card.now - Date.parse(t.timeTracked.runningSince))}`
+          ? `In progress for ${formatLinger(card.now - Date.parse(t.timeTracked.runningSince))}`
           : 'In progress'
       );
     } else parts.push(card.edit.creating ? 'New task' : 'To do');
