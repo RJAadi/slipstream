@@ -4,7 +4,9 @@
   rows hold their own buttons (`menu`: the menu's 6 px padding, no gap). It
   hangs from the anchor's left edge, or its right (`align="end"`). It renders
   into the nearest overlay (the open task card) or the body, keeps Tab inside
-  itself, and closes on Escape or a press outside, returning focus to its anchor.
+  itself, and closes on Escape or a press outside. However it closes (Escape,
+  or its owner's Cancel, Done or a pick), focus that was inside it goes back to
+  `opener` (the anchor by default, or the anchor once the opener is gone).
   Inside a dialog it renders into the dialog, so it shows above it.
   It takes focus when it opens, unless `autofocus` is off (search results,
   whose field keeps the caret and the keys).
@@ -24,11 +26,13 @@
     menu?: boolean;
     /** Focus its first control on opening (off: focus stays where it is). */
     autofocus?: boolean;
+    /** Where focus goes back to when it closes, when not the anchor (a second button that opens it). */
+    opener?: HTMLElement | null;
     onclose: () => void;
     children: Snippet;
   }
 
-  let { anchor, label, width = 320, align = 'start', menu = false, autofocus = true, onclose, children }: Props = $props();
+  let { anchor, label, width = 320, align = 'start', menu = false, autofocus = true, opener = null, onclose, children }: Props = $props();
 
   let panel: HTMLDivElement;
   let pos = $state({ left: 0, top: 0 });
@@ -50,9 +54,22 @@
     pos = { left, top: Math.max(8, top) };
   }
 
+  /** Whether focus is in the panel: then closing gives it back, rather than leaving it on <body>. */
+  let focusInside = false;
+
+  function onfocusout(e: FocusEvent) {
+    // No related target: the focused control is going away (or the window lost focus), so focus is still ours
+    if (e.relatedTarget) focusInside = panel.contains(e.relatedTarget as Node);
+  }
+
+  function restoreFocus() {
+    const to = opener?.isConnected ? opener : anchor;
+    if (to.isConnected) to.focus({ preventScroll: true });
+  }
+
   function close() {
     onclose();
-    anchor.focus({ preventScroll: true });
+    restoreFocus();
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -80,6 +97,13 @@
       ro.disconnect();
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('resize', place);
+      // Closed by its owner (Cancel, Done, a pick): the control that had focus is gone, so focus goes back
+      if (focusInside) {
+        void tick().then(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body || !active.isConnected) restoreFocus();
+        });
+      }
     };
   });
 </script>
@@ -99,6 +123,8 @@
     style:top="{pos.top}px"
     style:width="{width}px"
     {onkeydown}
+    onfocusin={() => (focusInside = true)}
+    {onfocusout}
   >
     {@render children()}
   </div>

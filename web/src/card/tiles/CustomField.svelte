@@ -70,17 +70,18 @@
     if (next !== (value ?? '')) save(next);
   }
 
+  const saved = () => (value === undefined || value === null ? '' : String(value));
+
+  /** Enter saves and Escape puts the value back, with focus staying in the field; Escape with nothing to put back closes the card. */
   function onTextKey(e: KeyboardEvent) {
-    const target = e.currentTarget as HTMLInputElement | HTMLTextAreaElement;
     if (e.key === 'Enter' && (field.type !== 'longtext' || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      target.blur();
-    } else if (e.key === 'Escape') {
+      commitText();
+    } else if (e.key === 'Escape' && text !== saved()) {
       e.preventDefault();
       e.stopPropagation();
       focused = false;
-      text = value === undefined || value === null ? '' : String(value);
-      target.blur();
+      text = saved();
     }
   }
 
@@ -177,7 +178,7 @@
   {#snippet aside()}
     {#if field.type === 'progress' && typeof value === 'number'}{Math.round(value)} %{/if}
     {#if field.type === 'url' && typeof value === 'string' && value}
-      <button type="button" class="x-mini sl" aria-label="Edit {field.label}" onclick={() => link?.edit()}>
+      <button type="button" class="x-mini sl" aria-label="Edit {field.label}" data-opener onclick={() => link?.edit()}>
         <Icon name="edit" size={16} />
       </button>
     {/if}
@@ -195,7 +196,7 @@
         placeholder={config.placeholder ?? (field.type === 'number' ? 'Add a number' : 'Add text')}
         aria-label={field.label}
         value={text}
-        oninput={(e) => (text = (e.currentTarget as HTMLInputElement).value)}
+        oninput={(e) => ((text = (e.currentTarget as HTMLInputElement).value), (focused = true))}
         onfocus={() => (focused = true)}
         onblur={commitText}
         onkeydown={onTextKey}
@@ -210,6 +211,7 @@
       placeholder={config.placeholder ?? 'Add text'}
       aria-label={field.label}
       bind:value={text}
+      oninput={() => (focused = true)}
       onfocus={() => (focused = true)}
       onblur={commitText}
       onkeydown={onTextKey}

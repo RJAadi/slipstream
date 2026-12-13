@@ -7,6 +7,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { renderMarkdown } from '../../lib/markdown.ts';
   import { autosize } from '../autosize.ts';
+  import { refocusOpener } from '../opener.ts';
   import { useCard } from '../context.ts';
   import TileFrame from '../TileFrame.svelte';
   import type { TileSpec } from '../tiles.ts';
@@ -30,8 +31,10 @@
     void tick().then(() => area?.focus());
   }
 
-  function commit() {
+  /** Save the notes; by Ctrl+Enter (`refocus`), focus then goes back to the tile's opener. */
+  function commit(refocus = false) {
     if (!editing) return;
+    if (refocus) refocusOpener(area);
     editing = false;
     const next = text.trim() ? text.replace(/\s+$/, '') : null;
     if (next !== (card.task.notes ?? null)) void card.edit.patch({ notes: next });
@@ -40,10 +43,11 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      commit();
+      commit(true);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      refocusOpener(area);
       editing = false;
     }
   }
@@ -61,7 +65,7 @@
     {#if editing}
       Markdown · Ctrl+Enter saves
     {:else if html}
-      <button type="button" class="x-mini sl" aria-label="Edit notes" onclick={edit}><Icon name="edit" size={16} /></button>
+      <button type="button" class="x-mini sl" aria-label="Edit notes" data-opener onclick={edit}><Icon name="edit" size={16} /></button>
     {/if}
   {/snippet}
 
@@ -74,14 +78,14 @@
       aria-label="Notes (markdown)"
       placeholder="Write notes. **Bold**, `code`, lists and links work."
       use:autosize={text}
-      onblur={commit}
+      onblur={() => commit()}
       {onkeydown}
     ></textarea>
   {:else if html}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="x-remarks" onclick={onViewClick}>{@html html}</div>
   {:else}
-    <button type="button" class="x-empty notes-empty" onclick={edit}>No notes. Markdown is supported.</button>
+    <button type="button" class="x-empty notes-empty" data-opener onclick={edit}>No notes. Markdown is supported.</button>
   {/if}
 </TileFrame>
 

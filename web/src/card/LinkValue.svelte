@@ -6,6 +6,7 @@
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import { cleanLink, linkParts } from './format.ts';
+  import { refocusOpener } from './opener.ts';
 
   interface Props {
     value: string | null;
@@ -39,18 +40,15 @@
     });
   }
 
-  function commit(): boolean {
+  /** Save what was typed; by Enter (`refocus`), focus then goes back to the tile's opener. */
+  function commit(refocus = false): boolean {
     const raw = text.trim();
-    if (!raw) {
-      editing = false;
-      if (value !== null) onsave(null);
-      return true;
-    }
-    const link = cleanLink(raw);
-    if (!link) {
+    const link = raw ? cleanLink(raw) : null;
+    if (raw && !link) {
       error = 'Use an http://, https:// or mailto: link';
       return false;
     }
+    if (refocus) refocusOpener(input);
     editing = false;
     if (link !== value) onsave(link);
     return true;
@@ -59,10 +57,11 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      commit();
+      commit(true);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      refocusOpener(input);
       editing = false;
       error = '';
     }
@@ -83,7 +82,7 @@
     aria-label={label}
     aria-invalid={!!error}
     {onkeydown}
-    onblur={commit}
+    onblur={() => commit()}
   />
   {#if error}<div class="x-error" role="alert">{error}</div>{/if}
 {:else if href && parts}
@@ -96,7 +95,7 @@
   <div class="x-empty">Not an http, https or mailto link, so it doesn’t open.</div>
 {:else}
   <div class="x-empty">{emptyText}</div>
-  <Button variant="text" small icon="add" onclick={edit}>Add link</Button>
+  <Button variant="text" small icon="add" opener onclick={edit}>Add link</Button>
 {/if}
 
 <style>

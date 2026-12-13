@@ -19,6 +19,8 @@
     el?: HTMLButtonElement;
     /** The control a dialog focuses when it opens. */
     autofocus?: boolean;
+    /** It opens an inline editor in a card tile: focus comes back to it when the editor closes (card/opener.ts). */
+    opener?: boolean;
     /** A link instead of a button; `download` names the file it saves as. */
     href?: string;
     download?: string;
@@ -35,6 +37,7 @@
     onclick,
     el = $bindable(),
     autofocus = false,
+    opener = false,
     href,
     download,
     children,
@@ -56,6 +59,7 @@
     {disabled}
     aria-label={ariaLabel}
     data-autofocus={autofocus || undefined}
+    data-opener={opener || undefined}
     {onclick}
   >
     {#if icon}<Icon name={icon} size={18} />{/if}

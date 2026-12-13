@@ -21,7 +21,7 @@
   {#snippet label()}<Icon name="link" size={16} />Link{/snippet}
   {#snippet aside()}
     {#if card.task.link}
-      <button type="button" class="x-mini sl" aria-label="Edit link" onclick={() => value?.edit()}>
+      <button type="button" class="x-mini sl" aria-label="Edit link" data-opener onclick={() => value?.edit()}>
         <Icon name="edit" size={16} />
       </button>
     {/if}

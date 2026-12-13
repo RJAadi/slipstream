@@ -57,8 +57,11 @@
   let editing = $state(false);
   let draft = $state<RepeatRule>({ freq: 'week', interval: 1, anchor: 'eta' });
   let withTime = $state(false);
+  /** The button that opened the editor (the repeat button, or + Repeat): focus goes back to it. */
+  let opener = $state<HTMLElement | null>(null);
 
-  function openEditor() {
+  function openEditor(e: MouseEvent) {
+    opener = e.currentTarget as HTMLElement;
     draft = rule ? { ...rule, weekdays: rule.weekdays ? [...rule.weekdays] : undefined } : { freq: 'week', interval: 1, anchor: 'eta' };
     withTime = !!draft.time;
     editing = true;
@@ -108,7 +111,7 @@
 </TileFrame>
 
 {#if editing && anchor}
-  <Popover {anchor} label="Repeat" width={360} onclose={() => (editing = false)}>
+  <Popover {anchor} {opener} label="Repeat" width={360} onclose={() => (editing = false)}>
     <div class="pop-title">Repeat</div>
     <div class="pop-seg" role="group" aria-label="How often">
       <button type="button" aria-pressed={draft.freq === 'day'} onclick={() => (draft = { ...draft, freq: 'day' })}>Daily</button>

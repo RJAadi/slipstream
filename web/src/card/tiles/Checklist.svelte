@@ -8,6 +8,7 @@
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import { useCard } from '../context.ts';
+  import { refocusOpener } from '../opener.ts';
   import TileFrame from '../TileFrame.svelte';
   import { checklistShown, type TileSpec } from '../tiles.ts';
 
@@ -92,20 +93,21 @@
       e.preventDefault();
       e.stopPropagation();
       draft = '';
+      refocusOpener(addInput);
       adding = false;
     }
   }
 
   function onItemKey(e: KeyboardEvent, item: Item, index: number) {
     const input = e.currentTarget as HTMLInputElement;
+    // Enter saves and Escape puts the text back, with focus staying on the item; Escape with nothing to put back closes the card
     if (e.key === 'Enter') {
       e.preventDefault();
-      input.blur();
-    } else if (e.key === 'Escape') {
+      rename(item, input.value);
+    } else if (e.key === 'Escape' && input.value !== item.text) {
       e.preventDefault();
       e.stopPropagation();
       input.value = item.text;
-      input.blur();
     } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       move(index, index + (e.key === 'ArrowUp' ? -1 : 1));
@@ -242,7 +244,7 @@
       />
     </div>
   {:else}
-    <Button variant="text" small icon="add" onclick={startAdding}>Add item</Button>
+    <Button variant="text" small icon="add" opener onclick={startAdding}>Add item</Button>
   {/if}
 </TileFrame>
 

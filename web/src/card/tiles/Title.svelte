@@ -56,16 +56,16 @@
     text = next;
   }
 
+  // Enter saves and Escape puts the title back, with focus staying on it; Escape with nothing to put back closes the card
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      input?.blur();
-    } else if (e.key === 'Escape') {
+      commit();
+    } else if (e.key === 'Escape' && text !== card.task.title) {
       e.preventDefault();
       e.stopPropagation();
       text = card.task.title;
       editing = false;
-      input?.blur();
     }
   }
 </script>
@@ -87,6 +87,7 @@
     aria-label="Title"
     placeholder="What needs doing?"
     onfocus={() => (editing = true)}
+    oninput={() => (editing = true)}
     onblur={commit}
     {onkeydown}
   ></textarea>
