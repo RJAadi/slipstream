@@ -6,12 +6,19 @@ import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.ts';
 import { TaskCreate, TaskPatch } from '../../../../shared/src/schemas.ts';
 import * as tasksRepo from '../../repo/tasks.ts';
+import { createTaskService } from '../../services/tasks.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus, clock } = deps;
+  const { db, bus, clock, scheduler } = deps;
+  const service = createTaskService({ db, bus, clock, scheduler });
 
-  app.get('/api/tasks', async () => {
-    return tasksRepo.list(db);
+  app.get('/api/tasks', async (request) => {
+    const { scope = 'board', q, boardId } = request.query as {
+      scope?: 'board' | 'archive' | 'trash' | 'all';
+      q?: string;
+      boardId?: string;
+    };
+    return tasksRepo.list(db, { scope, q, boardId });
   });
 
   app.get('/api/tasks/:id', async (request) => {
@@ -20,47 +27,126 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   });
 
   app.post('/api/tasks', async (request) => {
-    const draft = TaskCreate.parse(request.body);
-    const now = new Date(clock.now()).toISOString();
-    const task = tasksRepo.insert(db, draft, now);
-
-    bus.emit({ type: 'upsert', entity: 'task', data: task });
-
-    return task;
+    const input = TaskCreate.parse(request.body);
+    return service.create(input as any);
   });
 
   app.patch<{ Params: { id: string } }>('/api/tasks/:id', async (request) => {
     const { id } = request.params;
     const patch = TaskPatch.parse(request.body);
-    const { version, ...rest } = patch;
-
-    const now = new Date(clock.now()).toISOString();
-    const task = tasksRepo.update(db, id, rest, version, now);
-
-    bus.emit({ type: 'upsert', entity: 'task', data: task });
-
-    return task;
+    return service.patch(id, patch as any);
   });
 
   app.delete<{ Params: { id: string } }>('/api/tasks/:id', async (request) => {
     const { id } = request.params;
-
-    tasksRepo.remove(db, id);
-
-    bus.emit({ type: 'delete', entity: 'task', id });
-
+    service.destroy(id);
     return { ok: true };
   });
 
-  app.post<{ Body: { ids: string[] } }>('/api/tasks/reorder', async (request) => {
-    const { ids } = request.body;
-    const now = new Date(clock.now()).toISOString();
+  // Task operations
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/land', async (request) => {
+    const { id } = request.params;
+    return service.land(id);
+  });
 
-    for (let i = 0; i < ids.length; i++) {
-      const task = tasksRepo.get(db, ids[i]);
-      tasksRepo.update(db, ids[i], { position: i } as any, task.version, now);
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/unland', async (request) => {
+    const { id } = request.params;
+    return service.unland(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/start', async (request) => {
+    const { id } = request.params;
+    return service.start(id);
+  });
+
+  app.post<{ Params: { id: string }; Body: { until: string } }>(
+    '/api/tasks/:id/hold',
+    async (request) => {
+      const { id } = request.params;
+      const { until } = request.body as { until: string };
+      return service.hold(id, until);
     }
+  );
 
-    return { ok: true };
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/unhold', async (request) => {
+    const { id } = request.params;
+    return service.unhold(id);
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: { boardId: string; beforeId?: string; afterId?: string };
+  }>('/api/tasks/:id/move', async (request) => {
+    const { id } = request.params;
+    const { boardId, beforeId, afterId } = request.body as {
+      boardId: string;
+      beforeId?: string;
+      afterId?: string;
+    };
+    return service.move(id, { boardId, beforeId, afterId });
+  });
+
+  app.post<{ Params: { id: string }; Body: { pinned: boolean } }>(
+    '/api/tasks/:id/pin',
+    async (request) => {
+      const { id } = request.params;
+      const { pinned } = request.body as { pinned: boolean };
+      return service.pin(id, pinned);
+    }
+  );
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/ack', async (request) => {
+    const { id } = request.params;
+    return service.ack(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/duplicate', async (request) => {
+    const { id } = request.params;
+    return service.duplicate(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/trash', async (request) => {
+    const { id } = request.params;
+    return service.trash(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/restore', async (request) => {
+    const { id } = request.params;
+    return service.restore(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/timer-start', async (request) => {
+    const { id } = request.params;
+    return service.timerStart(id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/timer-stop', async (request) => {
+    const { id } = request.params;
+    return service.timerStop(id);
+  });
+
+  // Alarm operations on task
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/alarms', async (request) => {
+    const { id } = request.params;
+    const body = request.body as any;
+
+    // Validate task exists
+    tasksRepo.get(db, id);
+
+    const now = new Date(clock.now()).toISOString();
+    const alarmsRepo = await import('../../repo/alarms.ts');
+    const alarm = alarmsRepo.insert(
+      db,
+      {
+        taskId: id,
+        ...body,
+      },
+      now
+    );
+
+    bus.emit({ type: 'upsert', entity: 'alarm', data: alarm });
+    scheduler?.poke();
+
+    return alarm;
   });
 }
