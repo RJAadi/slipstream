@@ -6,6 +6,7 @@
   import { api } from '../lib/api.ts';
   import { applyTheme } from '../theme/apply.ts';
   import TopBar from './TopBar.svelte';
+  import BoardsArea from '../board/BoardsArea.svelte';
   import Snackbar from '../ui/Snackbar.svelte';
 
   interface AppContext {
@@ -49,9 +50,7 @@
 {#if ctx}
   <TopBar state={ctx.appState} time={ctx.timeStore} />
 
-  <div class="boards-area">
-    <p class="placeholder">Boards area placeholder (Task 11+)</p>
-  </div>
+  <BoardsArea state={ctx.appState} time={ctx.timeStore} />
 
   {#if ctx.appState.snackbarMessage}
     <Snackbar message={ctx.appState.snackbarMessage} />
@@ -61,17 +60,6 @@
 {/if}
 
 <style>
-  .boards-area {
-    display: grid;
-    place-items: center;
-    padding: 32px;
-    color: var(--md-sys-color-on-surface-3);
-  }
-
-  .placeholder {
-    font: 400 16px/24px var(--font-ui);
-  }
-
   .loading {
     display: grid;
     place-items: center;
