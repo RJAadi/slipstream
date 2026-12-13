@@ -1,13 +1,16 @@
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync as DB } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-export { DatabaseSync };
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+
+export type { DB as DatabaseSync };
 
 export const SCHEMA_VERSION = 1;
 
-export function openDb(file: string | ':memory:'): DatabaseSync {
+export function openDb(file: string | ':memory:'): DB {
   const db = new DatabaseSync(file);
 
   // Enable WAL mode for better concurrency
@@ -22,7 +25,7 @@ export function openDb(file: string | ':memory:'): DatabaseSync {
   return db;
 }
 
-export function migrate(db: DatabaseSync): number {
+export function migrate(db: DB): number {
   // Ensure schema_migrations table exists
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -66,7 +69,7 @@ export function migrate(db: DatabaseSync): number {
   return SCHEMA_VERSION;
 }
 
-export function tx<T>(db: DatabaseSync, fn: () => T): T {
+export function tx<T>(db: DB, fn: () => T): T {
   db.exec('BEGIN');
   try {
     const result = fn();

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { build } from 'esbuild';
+import { cpSync, mkdirSync } from 'node:fs';
 
 await build({
   entryPoints: ['server/src/main.ts'],
@@ -25,3 +26,7 @@ await build({
     },
   ],
 });
+
+// Copy migrations next to the bundle so they're found via import.meta.url
+mkdirSync('server/dist/db/migrations', { recursive: true });
+cpSync('server/src/db/migrations', 'server/dist/db/migrations', { recursive: true });
