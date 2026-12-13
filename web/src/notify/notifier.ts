@@ -29,15 +29,16 @@ export const ALERT_LEVEL = 2;
 export const OVERDUE_LEVEL = 3;
 
 /**
- * Since when the task of an overdue notice has been overdue: its ETA. A notice
- * told on time came at its ETA; one told late (the server was down then) came
- * after it, so the ETA is the task's, as long as that was already past when
- * the notice came (pushed on since, it is no longer the ETA the notice was about).
+ * Since when the task of an overdue notice has been overdue: its ETA. That is
+ * the task's ETA as long as it was already past when the notice came (a notice
+ * can come after it: told late, the task added already overdue, notify at ETA
+ * turned on later). An ETA pushed on since is no longer the one the notice was
+ * about; the notice came when that one passed.
  */
-export function overdueSince(n: Pick<Notification, 'createdAt' | 'late'>, task: Pick<Task, 'eta'> | undefined): number {
+export function overdueSince(n: Pick<Notification, 'createdAt'>, task: Pick<Task, 'eta'> | undefined): number {
   const told = Date.parse(n.createdAt);
   const eta = task?.eta ? Date.parse(task.eta) : NaN;
-  return n.late && eta <= told ? eta : told;
+  return eta <= told ? eta : told;
 }
 /** A notification's snackbar stays up longer than a plain message. */
 export const NOTIFY_SNACK_MS = 8000;

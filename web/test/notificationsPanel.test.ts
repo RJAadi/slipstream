@@ -110,20 +110,25 @@ describe('the notifications panel', () => {
     expect(within(first).getByRole('button', { name: 'Acknowledge Pay rent' }).textContent?.trim()).toBe('Acknowledge');
   });
 
-  it('says since when a task is overdue: its ETA, also when the notice came late or the ETA has moved on since', async () => {
+  it('says since when a task is overdue: its ETA, also when the notice came late or after it, or the ETA has moved on since', async () => {
     vi.mocked(api.notifications.list).mockResolvedValue([]);
     const boot = bootstrap([
       // Told late (the server was down at the ETA): the task's ETA is still the one it was about
       note('late', -30, { taskId: 'call', level: 3, late: true, message: 'Missed while offline: Call the bank is overdue (ETA 13:50)' }),
       // Told on time, then the ETA was pushed on: it was overdue from when it was told
       note('moved', -10, { taskId: 'pay', level: 3, message: 'Pay rent is overdue (ETA 14:20)' }),
+      // Told on time but after its ETA (added already overdue, or notify at ETA turned on later)
+      note('added', -5, { taskId: 'file', level: 3, message: 'File the claim is overdue (ETA 13:10)' }),
     ]);
-    boot.tasks = boot.tasks.map((t) => (t.id === 'call' ? { ...t, eta: at(-40) } : { ...t, eta: at(60) }));
+    boot.tasks = [
+      ...boot.tasks.map((t) => (t.id === 'call' ? { ...t, eta: at(-40) } : { ...t, eta: at(60) })),
+      task('file', { title: 'File the claim', eta: at(-80) }),
+    ];
     open(new AppState(boot));
     await tick();
     const meta = rows().map((r) => r.querySelector('.nr-m')?.textContent);
-    expect(meta).toEqual(['overdue since 14:20 · Home', 'overdue since 13:50 · Operations']);
-    expect(rows()[1].querySelector('.nr-late')?.textContent).toBe('Late');
+    expect(meta).toEqual(['overdue since 13:10 · Operations', 'overdue since 14:20 · Home', 'overdue since 13:50 · Operations']);
+    expect(rows()[2].querySelector('.nr-late')?.textContent).toBe('Late');
   });
 
   it('shows the message alone for a task no longer on the boards, and that row opens nothing', async () => {
