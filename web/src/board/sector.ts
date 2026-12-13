@@ -1,27 +1,10 @@
 /**
- * How a task's sector looks on its strip: a tonal colour set (app.css) and a Material Symbol.
+ * How a task's sector looks on its strip: a tonal colour set (theme/sectors.ts) and a Material Symbol.
  */
 
-import type { FluentColorKey, Sector } from '@slipstream/shared';
+import { FLUENT_COLOR_KEYS, type Sector } from '@slipstream/shared';
 
-/** Fluent shared colours that have a full tonal set (--sc, --sc-on, --sc-c, --sc-cc, --sc-ink). */
-const TONAL_SETS = new Set<FluentColorKey>([
-  'teal',
-  'lavender',
-  'magenta',
-  'lightGreen',
-  'berry',
-  'lightTeal',
-  'brown',
-  'forest',
-  'cyan',
-  'grape',
-  'green',
-  'cornflower',
-  'gold',
-  'blue',
-  'purple',
-]);
+const KNOWN = new Set<string>(FLUENT_COLOR_KEYS);
 
 export interface SectorLook {
   /** Value for the strip's data-sc attribute. */
@@ -30,11 +13,11 @@ export interface SectorLook {
   name: string;
 }
 
-/** A task without a sector reads as teal with a tag icon; an untinted colour falls back to greys. */
+/** A task without a sector reads as teal with a tag icon; a colour key this build doesn't know falls back to greys. */
 export function sectorLook(sector: Sector | undefined): SectorLook {
   if (!sector) return { colorSet: 'teal', icon: 'sell', name: 'No sector' };
   return {
-    colorSet: TONAL_SETS.has(sector.color) ? sector.color : 'neutral',
+    colorSet: KNOWN.has(sector.color) ? sector.color : 'neutral',
     icon: sector.icon || 'sell',
     name: sector.name,
   };
