@@ -43,6 +43,15 @@ test('with two boards out of view, each cue counts the others on its own side', 
   await expect(page.getByRole('button', { name: 'Show Home (1 more before it)' })).toBeVisible();
 });
 
+test('icon buttons fade their state layer in 100 ms, as the reference\'s do', async ({ page, api }) => {
+  await api.loadDemo();
+  await openBoard(page);
+  const buttons = page.locator('.icon-btn');
+  expect(await buttons.count()).toBeGreaterThan(3);
+  const fades = await buttons.evaluateAll((els) => [...new Set(els.map((el) => getComputedStyle(el, '::before').transitionDuration))]);
+  expect(fades).toEqual(['0.1s']);
+});
+
 test('strip chips that don\'t fit give way to a +N chip, never clipped mid-word', async ({ page, api }) => {
   await api.loadDemo();
   const fields = await api.get<{ id: string; key: string; label: string; builtin: boolean }[]>('/api/fields');

@@ -72,7 +72,8 @@
     border-radius: 50%;
     background: var(--md-sys-color-on-surface);
     opacity: 0;
-    transition: opacity var(--dur-short4) linear;
+    /* The reference .icon-btn's state layer: 100 ms */
+    transition: opacity var(--dur-short2) linear;
   }
 
   .icon-btn.sm::before {
