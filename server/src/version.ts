@@ -1,5 +1,6 @@
 /**
- * The app version (the root package.json `version`), recorded in backups.
+ * The app version (the root package.json `version`): /api/health, bootstrap and
+ * backups report it.
  *
  * The server build (build.mjs) inlines it as __SLIPSTREAM_VERSION__, so the
  * bundle never reads package.json at run time. Running from source (tsx,
