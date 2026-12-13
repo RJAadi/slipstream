@@ -11,7 +11,7 @@
   import Popover from '../../ui/Popover.svelte';
   import { repeatLabel } from '../../board/face.ts';
   import { useCard } from '../context.ts';
-  import { cleanRule, REPEAT_TIME } from '../repeat.ts';
+  import { cleanRule, REPEAT_INTERVAL_MAX, REPEAT_TIME } from '../repeat.ts';
   import { dayAndTime } from '../format.ts';
   import TileFrame from '../TileFrame.svelte';
   import type { TileSpec } from '../tiles.ts';
@@ -125,7 +125,7 @@
       <input
         type="number"
         min="1"
-        max="99"
+        max={REPEAT_INTERVAL_MAX}
         style:width="64px"
         value={draft.interval}
         oninput={(e) => (draft = { ...draft, interval: +(e.currentTarget as HTMLInputElement).value })}

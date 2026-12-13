@@ -141,6 +141,12 @@ describe('the repeat editor', () => {
     expect(cleanRule({ freq: 'day', interval: 1, anchor: 'eta', time: '07:30' }, true).time).toBe('07:30');
     expect(cleanRule({ freq: 'day', interval: 1, anchor: 'eta', time: '07:30' }, false).time).toBeUndefined();
   });
+
+  it('saves only what the server takes: an interval of 1 to 99 and a real time of day', () => {
+    expect(cleanRule({ freq: 'day', interval: 150, anchor: 'eta' }, false).interval).toBe(99);
+    expect(cleanRule({ freq: 'day', interval: 0, anchor: 'eta' }, false).interval).toBe(1);
+    expect(cleanRule({ freq: 'day', interval: 1, anchor: 'eta', time: '25:99' }, true).time).toBe(REPEAT_TIME);
+  });
 });
 
 describe('the card header', () => {

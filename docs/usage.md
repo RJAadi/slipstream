@@ -117,7 +117,7 @@ Every card shows **Title**, **ETA**, **State**, **Link** and **Created**, and **
 | Notes | Markdown, rendered safely. Click the text to edit the source. |
 | Checklist | Items to tick, reorder and delete. |
 | Alarms | The automatic notification at the ETA, and alarms of the task's own: a time before the ETA (5, 15, 30, 60 min or another) or a fixed time. |
-| Repeat | Every n days, weeks or months; weekdays for weekly rules; a day of the month or the last day for monthly rules; counted from the ETA or from landing; an optional time of day. |
+| Repeat | Every n days, weeks or months (n from 1 to 99); weekdays for weekly rules; a day of the month or the last day for monthly rules; counted from the ETA or from landing; an optional time of day. |
 | Time tracked | A stopwatch. Landing the task stops it. |
 | Progress | 0 to 100 %. |
 

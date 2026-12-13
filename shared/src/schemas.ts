@@ -51,17 +51,42 @@ export function isIsoTime(value: string): boolean {
 /** A time as the API takes it: ISO-8601 with its zone. */
 const isoTime = z.string().refine(isIsoTime, 'an ISO-8601 time with its zone, such as 2026-12-14T09:00:00.000Z');
 
+// Bounds of the values the UI offers (Settings, the card, quick add), and the docs state
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** The longest timer, 100 years; quick add reads a longer one as no timer. */
+export const TIMER_MAX_MS = 100 * 365 * DAY_MS;
+
+/** A time of day, 24-hour HH:MM. */
+const timeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a 24-hour time, HH:MM');
+/** A due-soon window or an alarm lead: a minute to 1000 hours, what the duration fields take. */
+const windowMs = z.number().min(MINUTE_MS).max(1000 * 60 * MINUTE_MS);
+/** How often an alarm that isn't acknowledged goes off again: a minute to 1000 hours. */
+const repeatEveryMs = z.number().min(MINUTE_MS).max(1000 * 60 * MINUTE_MS);
+/** How long before the ETA an alarm goes off. */
+const offsetMs = z.number().min(0);
+const timerMs = z.number().positive().max(TIMER_MAX_MS);
+/** How long cleanup keeps archived tasks, the trash and the notification log: 1 to 3650 days. */
+const keepMs = z.number().min(DAY_MS).max(3650 * DAY_MS);
+/** Text size: 90 % to 125 %, in whole percents, so no two sizes show as the same choice. */
+const textScale = z
+  .number()
+  .min(0.9)
+  .max(1.25)
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-9, 'a whole percent');
+
 /** The longest task title, in UTF-16 code units (string length). */
 export const TASK_TITLE_MAX = 500;
 
 // RepeatRule schema
 const RepeatRuleSchema = z.object({
   freq: z.enum(['day', 'week', 'month']),
-  interval: z.number().int().positive(),
+  interval: z.number().int().positive().max(99),
   weekdays: z.array(z.number().int().min(0).max(6)).optional(),
   monthDay: z.union([z.number().int().min(1).max(31), z.literal('last')]).optional(),
   anchor: z.enum(['eta', 'landed']),
-  time: z.string().optional(),
+  time: timeOfDay.optional(),
 });
 
 // FieldConfig schema
@@ -90,21 +115,21 @@ export const TaskCreate = z.object({
   sectorId: z.string().nullable().optional(),
   link: linkSchema,
   notes: z.string().nullable().optional(),
-  eta: z.string().nullable().optional(),
+  eta: isoTime.nullable().optional(),
   etaMode: z.enum(['eta', 'timer']).optional(),
-  timerDurationMs: z.number().nullable().optional(),
-  dueSoonWindowMs: z.number().nullable().optional(),
+  timerDurationMs: timerMs.nullable().optional(),
+  dueSoonWindowMs: windowMs.nullable().optional(),
   notifyAtEta: z.boolean().nullable().optional(),
   priority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
   status: z.enum(['todo', 'in_progress', 'landed']).optional(),
   pinned: z.boolean().optional(),
-  holdUntil: z.string().nullable().optional(),
+  holdUntil: isoTime.nullable().optional(),
   manualRank: z.string().optional(),
   ackLevel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
-  ackAt: z.string().nullable().optional(),
-  landedAt: z.string().nullable().optional(),
-  archivedAt: z.string().nullable().optional(),
-  trashedAt: z.string().nullable().optional(),
+  ackAt: isoTime.nullable().optional(),
+  landedAt: isoTime.nullable().optional(),
+  archivedAt: isoTime.nullable().optional(),
+  trashedAt: isoTime.nullable().optional(),
   values: z.record(z.unknown()).optional(),
   checklist: z
     .array(
@@ -119,7 +144,7 @@ export const TaskCreate = z.object({
   repeatParentId: z.string().nullable().optional(),
   timeTracked: z
     .object({
-      runningSince: z.string().nullable(),
+      runningSince: isoTime.nullable(),
       accumulatedMs: z.number(),
     })
     .optional(),
@@ -140,7 +165,7 @@ export const BoardCreate = z.object({
   cardFields: z.array(z.string()).optional(),
   overdueFirst: z.boolean().optional(),
   landedLingerMs: z.number().nullable().optional(),
-  dueSoonWindowMs: z.number().nullable().optional(),
+  dueSoonWindowMs: windowMs.nullable().optional(),
   notifyAtEta: z.boolean().nullable().optional(),
 });
 
@@ -207,13 +232,13 @@ export const FieldPatch = FieldCreate.partial().extend({
 export const AlarmDraftSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('before_eta'),
-    offsetMs: z.number(),
-    repeatEveryMs: z.number().nullable().optional(),
+    offsetMs,
+    repeatEveryMs: repeatEveryMs.nullable().optional(),
   }),
   z.object({
     kind: z.literal('at'),
     at: isoTime,
-    repeatEveryMs: z.number().nullable().optional(),
+    repeatEveryMs: repeatEveryMs.nullable().optional(),
   }),
 ]);
 
@@ -223,21 +248,21 @@ const TemplateDefaultsSchema = z.object({
   sectorId: z.string().nullable().optional(),
   link: linkSchema,
   notes: z.string().nullable().optional(),
-  eta: z.string().nullable().optional(),
+  eta: isoTime.nullable().optional(),
   etaMode: z.enum(['eta', 'timer']).optional(),
-  timerDurationMs: z.number().nullable().optional(),
-  dueSoonWindowMs: z.number().nullable().optional(),
+  timerDurationMs: timerMs.nullable().optional(),
+  dueSoonWindowMs: windowMs.nullable().optional(),
   notifyAtEta: z.boolean().nullable().optional(),
   priority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
   status: z.enum(['todo', 'in_progress', 'landed']).optional(),
   pinned: z.boolean().optional(),
-  holdUntil: z.string().nullable().optional(),
+  holdUntil: isoTime.nullable().optional(),
   manualRank: z.string().optional(),
   ackLevel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
-  ackAt: z.string().nullable().optional(),
-  landedAt: z.string().nullable().optional(),
-  archivedAt: z.string().nullable().optional(),
-  trashedAt: z.string().nullable().optional(),
+  ackAt: isoTime.nullable().optional(),
+  landedAt: isoTime.nullable().optional(),
+  archivedAt: isoTime.nullable().optional(),
+  trashedAt: isoTime.nullable().optional(),
   values: z.record(z.unknown()).optional(),
   checklist: z
     .array(
@@ -252,7 +277,7 @@ const TemplateDefaultsSchema = z.object({
   repeatParentId: z.string().nullable().optional(),
   timeTracked: z
     .object({
-      runningSince: z.string().nullable(),
+      runningSince: isoTime.nullable(),
       accumulatedMs: z.number(),
     })
     .optional(),
@@ -277,14 +302,14 @@ export const AlarmCreate = z
     z.object({
       taskId: z.string(),
       kind: z.literal('before_eta'),
-      offsetMs: z.number(),
-      repeatEveryMs: z.number().nullable().optional(),
+      offsetMs,
+      repeatEveryMs: repeatEveryMs.nullable().optional(),
     }),
     z.object({
       taskId: z.string(),
       kind: z.literal('at'),
       at: isoTime,
-      repeatEveryMs: z.number().nullable().optional(),
+      repeatEveryMs: repeatEveryMs.nullable().optional(),
     }),
   ]);
 
@@ -305,9 +330,9 @@ export const AlarmPatch = z
   .object({
     version: z.number().int(),
     kind: z.enum(['before_eta', 'at']).optional(),
-    offsetMs: z.number().nullable().optional(),
-    at: z.string().nullable().optional(),
-    repeatEveryMs: z.number().nullable().optional(),
+    offsetMs: offsetMs.nullable().optional(),
+    at: isoTime.nullable().optional(),
+    repeatEveryMs: repeatEveryMs.nullable().optional(),
   });
 
 /** How long a sign-in lasts (Settings → Security), in whole days. */
@@ -328,7 +353,7 @@ export const SettingsPatch = z
       .object({
         density: z.enum(['compact', 'normal', 'comfortable']).optional(),
         motion: z.enum(['system', 'full', 'reduced', 'off']).optional(),
-        textScale: z.number().optional(),
+        textScale: textScale.optional(),
         clock: z
           .object({
             hour12: z.boolean().optional(),
@@ -341,44 +366,44 @@ export const SettingsPatch = z
       .optional(),
     behaviour: z
       .object({
-        longPressMs: z.number().optional(),
+        longPressMs: z.number().int().min(300).max(1200).optional(),
         defaultBoardId: z.string().nullable().optional(),
         confirmTrash: z.boolean().optional(),
       })
       .optional(),
     attention: z
       .object({
-        dueSoonWindowMs: z.number().optional(),
-        alarmLeadMs: z.number().optional(),
+        dueSoonWindowMs: windowMs.optional(),
+        alarmLeadMs: windowMs.optional(),
         notifyAtEta: z.boolean().optional(),
         priorityLeadsMs: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
-        alarmRepeatMs: z.number().nullable().optional(),
+        alarmRepeatMs: repeatEveryMs.nullable().optional(),
         chime: z.boolean().optional(),
-        volume: z.number().optional(),
+        volume: z.number().min(0).max(1).optional(),
       })
       .optional(),
     quietHours: z
       .object({
         enabled: z.boolean().optional(),
-        start: z.string().optional(),
-        end: z.string().optional(),
+        start: timeOfDay.optional(),
+        end: timeOfDay.optional(),
         allowUrgent: z.boolean().optional(),
       })
       .optional(),
     cleanup: z
       .object({
         landedLingerMs: z.number().optional(),
-        archiveToTrashMs: z.number().nullable().optional(),
-        trashDeleteMs: z.number().optional(),
-        notificationRetentionMs: z.number().optional(),
-        dailyAt: z.string().optional(),
+        archiveToTrashMs: keepMs.nullable().optional(),
+        trashDeleteMs: keepMs.optional(),
+        notificationRetentionMs: keepMs.optional(),
+        dailyAt: timeOfDay.optional(),
       })
       .optional(),
     backup: z
       .object({
         schedule: z.enum(['off', 'daily', 'weekly']).optional(),
-        at: z.string().optional(),
-        retention: z.number().optional(),
+        at: timeOfDay.optional(),
+        retention: z.number().int().min(1).max(365).optional(),
         includeSecrets: z.boolean().optional(),
       })
       .optional(),
@@ -436,8 +461,9 @@ export type AlarmDraft = z.infer<typeof AlarmDraftSchema>;
 // ---- Backup file ------------------------------------------------------------
 // A restored row must be one the API could have written, so every field is
 // checked as its write path checks it (lengths, links, enums, nested JSON);
-// fields only the server writes are checked for shape. Times stay plain
-// strings, as the input schemas store them.
+// fields only the server writes are checked for shape. Times in rows are
+// checked as strings only, so a backup taken before the API checked them
+// still restores; the settings are checked as a PATCH checks them.
 
 const LevelSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
