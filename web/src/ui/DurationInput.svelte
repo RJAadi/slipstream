@@ -1,17 +1,25 @@
 <!--
   A duration as hours and minutes, with optional preset chips. Controlled:
   `value` is milliseconds or null; every complete entry calls `onchange`.
+  Outlined fields with floating "Hours" and "Minutes" labels, as the fields
+  around it in Settings; `filled` matches the date and time fields in the
+  card's pickers.
 -->
 <script lang="ts">
+  import { durationWords } from '../card/format.ts';
+  import TextField from './TextField.svelte';
+
   interface Props {
     value: number | null;
     /** Preset durations in ms, shown as chips. */
     presets?: number[];
     label?: string;
+    /** The filled look of the card's pickers, in place of the outlined fields. */
+    variant?: 'outlined' | 'filled';
     onchange: (value: number | null) => void;
   }
 
-  let { value, presets = [], label = 'Duration', onchange }: Props = $props();
+  let { value, presets = [], label = 'Duration', variant = 'outlined', onchange }: Props = $props();
 
   const MIN = 60_000;
   let hours = $state<number | null>(null);
@@ -30,36 +38,64 @@
     onchange(total > 0 ? total : null);
   }
 
-  function words(ms: number): string {
-    const m = Math.round(ms / MIN);
-    if (m < 60) return `${m} min`;
-    return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
-  }
+  /** A whole number, or nothing (an empty part counts as 0). */
+  const whole = (text: string) => (text.trim() === '' || /^\d+$/.test(text.trim()) ? null : 'Type a whole number');
+  const part = (n: number | null) => (n === null ? '' : String(n));
+  const read = (text: string) => (text.trim() === '' ? null : Number(text));
 </script>
 
 <div class="dur" role="group" aria-label={label}>
-  <div class="dur-row">
-    <label class="dur-field">
-      <input type="number" min="0" max="999" inputmode="numeric" bind:value={hours} onchange={commit} aria-label="Hours" />
-      <span>h</span>
-    </label>
-    <label class="dur-field">
-      <input
+  {#if variant === 'outlined'}
+    <div class="dur-row">
+      <TextField
+        label="Hours"
         type="number"
-        min="0"
-        max="59"
         inputmode="numeric"
-        bind:value={minutes}
-        onchange={commit}
-        aria-label="Minutes"
+        step={1}
+        value={part(hours)}
+        check={whole}
+        onsave={(text) => {
+          hours = read(text);
+          commit();
+        }}
       />
-      <span>min</span>
-    </label>
-  </div>
+      <TextField
+        label="Minutes"
+        type="number"
+        inputmode="numeric"
+        step={1}
+        value={part(minutes)}
+        check={whole}
+        onsave={(text) => {
+          minutes = read(text);
+          commit();
+        }}
+      />
+    </div>
+  {:else}
+    <div class="dur-row">
+      <label class="dur-field">
+        <input type="number" min="0" max="999" inputmode="numeric" bind:value={hours} onchange={commit} aria-label="Hours" />
+        <span>h</span>
+      </label>
+      <label class="dur-field">
+        <input
+          type="number"
+          min="0"
+          max="59"
+          inputmode="numeric"
+          bind:value={minutes}
+          onchange={commit}
+          aria-label="Minutes"
+        />
+        <span>min</span>
+      </label>
+    </div>
+  {/if}
   {#if presets.length}
     <div class="dur-quick">
       {#each presets as ms (ms)}
-        <button type="button" class="dur-pick sl" aria-pressed={value === ms} onclick={() => onchange(ms)}>{words(ms)}</button>
+        <button type="button" class="dur-pick sl" aria-pressed={value === ms} onclick={() => onchange(ms)}>{durationWords(ms)}</button>
       {/each}
     </div>
   {/if}
@@ -75,6 +111,15 @@
   .dur-row {
     display: flex;
     gap: 8px;
+  }
+
+  /* The outlined fields share the row; their floating labels need the 8 px above the outline */
+  .dur-row > :global(.tf) {
+    flex: 1 1 0;
+  }
+
+  .dur-row:has(> :global(.tf)) {
+    padding-top: 8px;
   }
 
   .dur-field {

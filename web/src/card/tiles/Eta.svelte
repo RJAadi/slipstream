@@ -123,7 +123,7 @@
         onchange={(v) => (at = v)}
       />
     {:else}
-      <DurationInput value={duration} presets={TIMER_PRESETS} label="Timer" onchange={(v) => (duration = v)} />
+      <DurationInput variant="filled" value={duration} presets={TIMER_PRESETS} label="Timer" onchange={(v) => (duration = v)} />
       <div class="pop-note">The timer counts down from when you save.</div>
     {/if}
     <div class="pop-actions">

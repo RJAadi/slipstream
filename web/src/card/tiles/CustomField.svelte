@@ -315,6 +315,7 @@
     <div class="pop-title">{field.label}</div>
     {#if field.type === 'duration'}
       <DurationInput
+        variant="filled"
         value={pending}
         presets={[15, 30, 60, 120, 480].map((m) => m * 60_000)}
         label={field.label}

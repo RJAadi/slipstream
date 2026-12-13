@@ -164,7 +164,7 @@
         {/if}
       </div>
       {#if choice === 'custom'}
-        <DurationInput value={custom} label="Time before ETA" onchange={(v) => (custom = v)} />
+        <DurationInput variant="filled" value={custom} label="Time before ETA" onchange={(v) => (custom = v)} />
       {/if}
       {#if eta === null}<div class="pop-note">This task has no ETA yet; the alarm waits for one.</div>{/if}
     {:else}
