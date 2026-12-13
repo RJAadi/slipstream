@@ -17,14 +17,11 @@ RUN npm ci
 # Copy source code
 COPY . .
 
-# Build the web if it exists, otherwise continue without it
-RUN npm run build:web || true
+# Build the application (web + server)
+RUN npm run build
 
-# Build the server (always required)
-RUN npm run build:server
-
-# Ensure server/public exists (even if empty) for the COPY step
-RUN mkdir -p server/public
+# Verify web build succeeded
+RUN test -f server/public/index.html
 
 # Prune dev dependencies
 RUN npm prune --omit=dev

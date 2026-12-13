@@ -243,9 +243,9 @@ function isApiPath(url: string): boolean {
 }
 
 function getDefaultWebRoot(): string {
-  // In production (from bundle): dist/../public
-  // In development (tsx): server/src/../public (doesn't exist, falls back to no static)
+  // In production (from bundle): server/dist/../public → server/public
+  // In development (tsx): server/src/http/../../public → server/public
   const thisFile = fileURLToPath(import.meta.url);
   const thisDir = dirname(thisFile);
-  return join(thisDir, '..', '..', '..', 'public');
+  return join(thisDir, '..', 'public');
 }

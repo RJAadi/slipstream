@@ -33,10 +33,11 @@ docker compose -f deploy/compose.yaml down
 
 ## Kubernetes
 
-Apply the manifests with kustomize:
+Create the namespace and apply the manifests with kustomize:
 
 ```bash
-kubectl apply -k deploy/k8s
+kubectl create namespace slipstream
+kubectl apply -k deploy/k8s -n slipstream
 ```
 
 The kustomization includes Deployment, Service, and PersistentVolumeClaim. The image must be available to the cluster.
