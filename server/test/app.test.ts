@@ -179,4 +179,60 @@ describe('app', () => {
   it('bad PORT env throws', () => {
     expect(() => loadConfig({ PORT: 'not-a-number' })).toThrow();
   });
+
+  it('request.ip honors X-Forwarded-For only when TRUST_PROXY is set', async () => {
+    // Without TRUST_PROXY: X-Forwarded-For is ignored
+    const dbNoProxy = openDb(':memory:');
+    migrate(dbNoProxy);
+    await seed(dbNoProxy, systemClock);
+    const configNoProxy = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
+    const appNoProxy = buildApp({ db: dbNoProxy, bus: new EventBus(), config: configNoProxy, clock: systemClock });
+
+    let capturedIp: string | undefined;
+    appNoProxy.get('/test-ip', (request, reply) => {
+      capturedIp = request.ip;
+      reply.send({ ip: request.ip });
+    });
+
+    await appNoProxy.ready();
+
+    const resNoProxy = await appNoProxy.inject({
+      method: 'GET',
+      url: '/test-ip',
+      headers: { 'X-Forwarded-For': '203.0.113.42' },
+    });
+
+    expect(resNoProxy.statusCode).toBe(200);
+    expect(capturedIp).not.toBe('203.0.113.42');
+    expect(capturedIp).toBe('127.0.0.1');
+
+    await appNoProxy.close();
+    dbNoProxy.close();
+
+    // With TRUST_PROXY=1: X-Forwarded-For is honored
+    const dbWithProxy = openDb(':memory:');
+    migrate(dbWithProxy);
+    await seed(dbWithProxy, systemClock);
+    const configWithProxy = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data', TRUST_PROXY: '1' });
+    const appWithProxy = buildApp({ db: dbWithProxy, bus: new EventBus(), config: configWithProxy, clock: systemClock });
+
+    appWithProxy.get('/test-ip-proxy', (request, reply) => {
+      capturedIp = request.ip;
+      reply.send({ ip: request.ip });
+    });
+
+    await appWithProxy.ready();
+
+    const resWithProxy = await appWithProxy.inject({
+      method: 'GET',
+      url: '/test-ip-proxy',
+      headers: { 'X-Forwarded-For': '203.0.113.42' },
+    });
+
+    expect(resWithProxy.statusCode).toBe(200);
+    expect(capturedIp).toBe('203.0.113.42');
+
+    await appWithProxy.close();
+    dbWithProxy.close();
+  });
 });

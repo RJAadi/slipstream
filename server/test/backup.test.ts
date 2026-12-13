@@ -13,6 +13,7 @@ import { fakeClock } from '../src/scheduler/clock.ts';
 import { createScheduler } from '../src/scheduler/scheduler.ts';
 import { createDispatcher } from '../src/notify/dispatcher.ts';
 import { issueSession } from '../src/security/session.ts';
+import { validateSession } from '../src/http/routes/auth.ts';
 import { exportAll, listBackups, pruneBackups, restoreAll, writeBackup } from '../src/backup/backup.ts';
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
@@ -163,7 +164,61 @@ describe('backup and restore', () => {
     // Restore the file as it comes back from disk.
     restoreAll(db, JSON.parse(JSON.stringify(file)), { dir, now: T0 + 2 * HOUR });
 
-    expect(snapshot()).toEqual(data);
+    // Identical, except that writing secrets moves the epoch past both: max(4 now, 3 in the file) + 1.
+    expect(snapshot()).toEqual({ ...data, secrets: { ...data.secrets, session_epoch: '5' } });
+  });
+
+  it.each([
+    ['higher', 9],
+    ['lower', 1],
+  ])('› a restore that writes secrets moves session_epoch past both timelines (backup epoch %s)', (_which, backupEpoch) => {
+    const secret = secretsRepo.get(db, 'server_secret')!;
+    const file = structuredClone(exportAll(db, { includeSecrets: true, now: T0 }));
+    file.data.secrets = { ...file.data.secrets, session_epoch: String(backupEpoch) };
+    const now = T0 + HOUR;
+    // A cookie of this timeline (epoch 3) and one of the backup's.
+    const cookies = [issueSession(secret, 3, 30, now), issueSession(secret, backupEpoch, 30, now)];
+
+    const result = restoreAll(db, file, { dir, now });
+
+    expect(secretsRepo.get(db, 'session_epoch')).toBe(String(Math.max(3, backupEpoch) + 1));
+    for (const cookie of cookies) expect(validateSession(db, cookie, now, 30)).toBe(false);
+    expect(result.secretsWritten).toBe(true);
+  });
+
+  it('› a restore that writes only the passcode hash still moves the epoch', () => {
+    const file = structuredClone(exportAll(db, { includeSecrets: false, now: T0 }));
+    file.data.secrets = { passcode_hash: HASH_A };
+
+    expect(restoreAll(db, file, { dir, now: T0 + HOUR }).secretsWritten).toBe(true);
+    expect(secretsRepo.get(db, 'session_epoch')).toBe('4');
+  });
+
+  it.each([
+    ['1e22', '1' + '0'.repeat(22)],
+    ['2^53', '9007199254740992'],
+    ['MAX_SAFE_INTEGER, so the next epoch is not safe', String(Number.MAX_SAFE_INTEGER)],
+  ])('› a backup whose session_epoch is too large (%s) is invalid_backup, and nothing changes', async (_which, epoch) => {
+    secretsRepo.put(db, 'passcode_hash', HASH_A);
+    const cookie = `slipstream_session=${issueSession(secretsRepo.get(db, 'server_secret')!, 3, 30, clock.now())}`;
+    const file = structuredClone(exportAll(db, { includeSecrets: true, now: T0 }));
+    file.data.secrets = { ...file.data.secrets, server_secret: 'another-server-secret-0123456789', session_epoch: epoch };
+    const before = snapshot();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/backups/restore',
+      headers: { ...JSON_HEADERS, cookie },
+      payload: file,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('invalid_backup');
+    expect(snapshot()).toEqual(before);
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+    expect(events).toEqual([]);
+    // The cookie from before still signs in.
+    expect((await app.inject({ method: 'GET', url: '/api/backups', headers: { cookie } })).statusCode).toBe(200);
   });
 
   it('› a schema-1 backup restores into the current schema, its templates in (name, id) order', async () => {
@@ -365,6 +420,7 @@ describe('backup and restore', () => {
 
     const restored = await app.inject({ method: 'POST', url: '/api/backups/restore', headers, payload: { name } });
     expect(restored.statusCode).toBe(200);
+    expect(restored.json().reauth).toBe(false);
     expect(secretsRepo.get(db, 'passcode_hash')).toBe(HASH_B);
     expect(secretsRepo.get(db, 'server_secret')).toBe(serverSecret);
     expect(secretsRepo.get(db, 'session_epoch')).toBe('3');
@@ -481,7 +537,7 @@ describe('backup and restore', () => {
     const res = await app.inject({ method: 'POST', url: '/api/backups/restore', headers: JSON_HEADERS, payload });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, safetyBackup: expect.stringMatching(/^slipstream-[\d-]+\.json$/) });
+    expect(res.json()).toEqual({ ok: true, safetyBackup: expect.stringMatching(/^slipstream-[\d-]+\.json$/), reauth: false });
     expect(events).toEqual([{ type: 'reset' }]);
     expect(tasksRepo.get(db, long.id).notes).toBe(notes);
 

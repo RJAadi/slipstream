@@ -13,6 +13,7 @@ import { systemClock, serverTimeZone } from './scheduler/clock.ts';
 import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
 import { backupDirFor } from './backup/backup.ts';
+import { createShutdownHandler } from './shutdown.ts';
 
 async function main() {
   // Load configuration
@@ -51,18 +52,12 @@ async function main() {
   void scheduler.start();
 
   // Graceful shutdown
-  const shutdown = async () => {
-    console.log('Shutting down...');
-    try {
-      await scheduler.stop();
-      await app.close();
-      db.close();
-      process.exit(0);
-    } catch (error) {
-      console.error('Error during shutdown:', error);
-      process.exit(1);
-    }
-  };
+  const shutdown = createShutdownHandler({
+    scheduler,
+    app,
+    db,
+    exit: (code: number) => process.exit(code),
+  });
 
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);

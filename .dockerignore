@@ -1,15 +1,50 @@
+# Dependencies and build artifacts
 node_modules/
-dist/
-data/
-data-dev/
+**/node_modules/
+**/dist/
+server/public/
+
+# Version control
 .git/
 .gitignore
+
+# Planning and development
 .superpowers/
+
+# Test outputs
+e2e/test-results/
+e2e/playwright-report/
+e2e/.cache/
 coverage/
 test-results/
 playwright-report/
-*.md
-!README.md
+
+# Data and databases
+*.db
+*.db-shm
+*.db-wal
+data/
+data-*/
+
+# Environment
+.env
+.env.*
+
+# IDE and editor
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# OS files
 .DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Documentation (keep only README.md)
+*.md
+!README.md

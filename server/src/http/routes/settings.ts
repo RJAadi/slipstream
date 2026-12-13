@@ -3,12 +3,12 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import type { AppDeps } from '../app.ts';
+import type { RouteDeps } from '../app.ts';
 import { SettingsPatch } from '../../../../shared/src/schemas.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, bus } = deps;
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { db, bus, eventStreams } = deps;
 
   app.get('/api/settings', async () => {
     return settingsRepo.get(db);
@@ -18,9 +18,14 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const patch = SettingsPatch.parse(request.body);
 
     // Deep merge over the current settings
-    const updated = settingsRepo.mergeWithDefaults(patch, settingsRepo.get(db));
+    const current = settingsRepo.get(db);
+    const updated = settingsRepo.mergeWithDefaults(patch, current);
 
     settingsRepo.put(db, updated);
+
+    // A new session length moves every session's expiry. Before the event, so
+    // a stream whose session it ends receives nothing more.
+    if (updated.security.sessionDays !== current.security.sessionDays) eventStreams.revalidate();
 
     // Emit settings event
     bus.emit({ type: 'settings', data: updated });

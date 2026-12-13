@@ -4,7 +4,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { AppDeps } from '../app.ts';
+import type { RouteDeps } from '../app.ts';
+import { tx } from '../../db/db.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import { hashPasscode, verifyPasscode } from '../../security/passcode.ts';
@@ -15,8 +16,29 @@ const PasscodeBody = z.object({
   next: z.string().min(4).max(128).nullable(),
 });
 
-export function register(app: FastifyInstance, deps: AppDeps): void {
-  const { db, clock } = deps;
+export function register(app: FastifyInstance, deps: RouteDeps): void {
+  const { db, clock, eventStreams } = deps;
+
+  /**
+   * Signs out every session: runs `change` (a passcode write, if any) and
+   * bumps session_epoch in one transaction, then ends every event stream the
+   * new secrets no longer allow. Returns the new epoch. It throws, changing
+   * nothing, rather than store an epoch past Number.MAX_SAFE_INTEGER, where
+   * the + 1 would be lost.
+   */
+  function bumpSessionEpoch(change?: () => void): number {
+    const epoch = tx(db, () => {
+      change?.();
+      const next = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10) + 1;
+      if (!Number.isSafeInteger(next)) {
+        throw new Error('session_epoch is at Number.MAX_SAFE_INTEGER; refusing to bump it');
+      }
+      secretsRepo.put(db, 'session_epoch', next.toString());
+      return next;
+    });
+    eventStreams.revalidate();
+    return epoch;
+  }
 
   app.post('/api/security/passcode', async (request, reply) => {
     const { current, next } = PasscodeBody.parse(request.body);
@@ -39,12 +61,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     // Set or remove passcode
     if (next === null) {
       // Remove passcode
-      secretsRepo.remove(db, 'passcode_hash');
-
-      // Bump epoch to invalidate all sessions
-      const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-      const currentEpoch = parseInt(currentEpochStr, 10);
-      secretsRepo.put(db, 'session_epoch', (currentEpoch + 1).toString());
+      bumpSessionEpoch(() => secretsRepo.remove(db, 'passcode_hash'));
 
       // Clear the requester's cookie
       reply.clearCookie(SESSION_COOKIE_NAME, {
@@ -55,13 +72,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     } else {
       // Set new passcode
       const newHash = await hashPasscode(next);
-      secretsRepo.put(db, 'passcode_hash', newHash);
-
-      // Bump epoch to invalidate all old sessions
-      const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-      const currentEpoch = parseInt(currentEpochStr, 10);
-      const newEpoch = currentEpoch + 1;
-      secretsRepo.put(db, 'session_epoch', newEpoch.toString());
+      const newEpoch = bumpSessionEpoch(() => secretsRepo.put(db, 'passcode_hash', newHash));
 
       // Issue a new session for the requester
       const secret = secretsRepo.get(db, 'server_secret');
@@ -81,12 +92,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
   });
 
   app.post('/api/security/signout-all', async () => {
-    // Bump session epoch to invalidate all existing sessions
-    const currentEpochStr = secretsRepo.get(db, 'session_epoch') || '0';
-    const currentEpoch = parseInt(currentEpochStr, 10);
-    const newEpoch = currentEpoch + 1;
-    secretsRepo.put(db, 'session_epoch', newEpoch.toString());
-
+    bumpSessionEpoch();
     return { ok: true };
   });
 }

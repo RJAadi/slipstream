@@ -19,6 +19,11 @@ export class EventBus {
     }
   }
 
+  /** The number of current subscribers. */
+  get subscriberCount(): number {
+    return this.subscribers.size;
+  }
+
   subscribe(fn: Subscriber): () => void {
     this.subscribers.add(fn);
     return () => {
