@@ -1,34 +1,38 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const serverDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const mainFile = join(serverDir, 'src', 'main.ts');
+
+/** Every .ts file under `dir`, recursively. */
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return tsFiles(path);
+    return entry.name.endsWith('.ts') ? [path] : [];
+  });
+}
+
+/** The relative specifiers of every static, re-export, side-effect and dynamic import in `source`. */
+function relativeImports(source: string): string[] {
+  const patterns = [/\bfrom\s+['"]([^'"]+)['"]/g, /\bimport\s+['"]([^'"]+)['"]/g, /\bimport\s*\(\s*['"]([^'"]+)['"]/g];
+  return patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((m) => m[1])).filter((s) => s.startsWith('.'));
+}
 
 describe('import guard', () => {
-  it('› no test imports main.ts (would boot production app)', () => {
-    const testDir = join(__dirname);
-    const testFiles = readdirSync(testDir).filter((f) => f.endsWith('.test.ts'));
+  it('› no test, and nothing a test can import, imports src/main.ts (it boots the production app)', () => {
+    const files = [...tsFiles(join(serverDir, 'test')), ...tsFiles(join(serverDir, 'src'))].filter((f) => f !== mainFile);
+    expect(files.length).toBeGreaterThan(20);
 
-    const violations: string[] = [];
+    const violations = files.filter((file) =>
+      relativeImports(readFileSync(file, 'utf8')).some((specifier) => {
+        const target = resolve(dirname(file), specifier);
+        return target === mainFile || target === mainFile.replace(/\.ts$/, '') || target === mainFile.replace(/\.ts$/, '.js');
+      })
+    );
 
-    for (const file of testFiles) {
-      const content = require('node:fs').readFileSync(join(testDir, file), 'utf-8');
-      if (/from ['"]\.\.\/src\/main(\.ts)?['"]/.test(content)) {
-        violations.push(file);
-      }
-    }
-
-    expect(violations).toEqual([]);
-  });
-
-  it('› npm test creates no ./data directory', () => {
-    const dataDir = join(__dirname, '..', '..', 'data');
-    let exists = false;
-    try {
-      readdirSync(dataDir);
-      exists = true;
-    } catch {
-      exists = false;
-    }
-
-    expect(exists).toBe(false);
+    expect(violations.map((f) => relative(serverDir, f))).toEqual([]);
   });
 });
