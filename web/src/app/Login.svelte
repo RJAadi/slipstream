@@ -8,6 +8,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api.ts';
+  import BrandMark from '../ui/BrandMark.svelte';
   import Button from '../ui/Button.svelte';
   import TextField from '../ui/TextField.svelte';
 
@@ -79,10 +80,7 @@
     }}
     {onkeydown}
   >
-    <svg class="login-mark" viewBox="0 0 36 36" aria-hidden="true">
-      <circle cx="18" cy="18" r="16" fill="var(--md-sys-color-primary)" />
-      <path d="M18 8 L26 18 L18 28 L10 18 Z" fill="var(--md-sys-color-on-primary)" />
-    </svg>
+    <span class="login-mark"><BrandMark size={48} /></span>
     <h1 id="login-title">Slipstream</h1>
     {#if note}<p class="login-note" role="status">{note}</p>{/if}
     <TextField
@@ -125,8 +123,6 @@
   }
 
   .login-mark {
-    width: 48px;
-    height: 48px;
     align-self: center;
   }
 

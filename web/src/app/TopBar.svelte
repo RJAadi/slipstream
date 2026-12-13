@@ -4,6 +4,7 @@
   import type { TimeStore } from '../lib/time.svelte.ts';
   import type { TaskActions } from '../lib/actions.ts';
   import Clock from './Clock.svelte';
+  import BrandMark from '../ui/BrandMark.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import NotificationsPanel from '../notify/NotificationsPanel.svelte';
@@ -37,10 +38,7 @@
 
 <div class="topbar">
   <div class="brand">
-    <svg class="brand-mark" viewBox="0 0 36 36" fill="currentColor">
-      <circle cx="18" cy="18" r="16" fill="var(--md-sys-color-primary)" />
-      <path d="M18 8 L26 18 L18 28 L10 18 Z" fill="var(--md-sys-color-on-primary)" />
-    </svg>
+    <BrandMark size={36} />
     <span class="brand-name">Slipstream</span>
   </div>
 
@@ -91,12 +89,6 @@
     align-items: center;
     gap: 10px;
     margin-right: 12px;
-  }
-
-  .brand-mark {
-    width: 36px;
-    height: 36px;
-    flex: none;
   }
 
   .brand-name {

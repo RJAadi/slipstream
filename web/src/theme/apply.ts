@@ -4,6 +4,7 @@
  */
 
 import type { Settings } from '@slipstream/shared';
+import { redrawBadge } from '../notify/badge.ts';
 import { NEUTRALS, STATUS_COLORS } from './fluent.ts';
 import { getPreset } from './presets.ts';
 import { rolesFor } from './roles.ts';
@@ -113,6 +114,9 @@ export function applyTheme(theme: Settings['theme'], display: Settings['display'
   // The same ramp as filters, for morphing shells (they follow the animated clip-path): Level 4 and the card's
   root.style.setProperty('--drop-4', `drop-shadow(0 0 2px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 8px 16px rgba(0,0,0,${shadowAlpha[1]}))`);
   root.style.setProperty('--drop-28', `drop-shadow(0 0 8px rgba(0,0,0,${shadowAlpha[0]})) drop-shadow(0 14px 28px rgba(0,0,0,${shadowAlpha[1]}))`);
+
+  // The tab badge draws the mark in primary: it follows the theme
+  redrawBadge();
 
   if (theme.mode === 'auto') followOsScheme();
 }

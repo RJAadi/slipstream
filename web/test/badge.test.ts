@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { badgeTitle, setBadge } from '../src/notify/badge.ts';
+import { badgeTitle, redrawBadge, setBadge } from '../src/notify/badge.ts';
+import { MARK } from '../src/ui/brand.ts';
 
 const PLAIN = 'data:image/svg+xml,plain-mark';
 const BADGED = 'data:image/png;base64,badged';
@@ -27,6 +28,7 @@ afterEach(() => {
   setBadge(0);
   vi.restoreAllMocks();
   document.head.innerHTML = '';
+  document.documentElement.removeAttribute('style');
 });
 
 const icon = () => document.head.querySelector<HTMLLinkElement>('link[rel~="icon"]')!.getAttribute('href');
@@ -74,5 +76,28 @@ describe('the tab badge', () => {
     setBadge(2);
     expect(document.title).toBe('(2) Slipstream');
     expect(icon()).toBe(PLAIN);
+  });
+
+  it('draws the mark the top bar shows, from the same geometry, in the theme\'s primary and on-primary', () => {
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#037679');
+    document.documentElement.style.setProperty('--md-sys-color-on-primary', '#fffffe');
+    setBadge(2);
+    const u = 64 / MARK.size;
+    const rects = drawn.calls.filter((c) => c.op === 'roundRect').map((c) => c.args);
+    expect(rects[0]).toEqual([0, 0, MARK.size * u, MARK.size * u, MARK.radius * u]);
+    expect(rects.slice(1, 3)).toEqual(MARK.bars.map((b) => [b.x * u, b.y * u, b.w * u, b.h * u, b.r * u]));
+    const fills = drawn.calls.filter((c) => c.op === 'fill').map((c) => c.fillStyle.toLowerCase());
+    expect(fills.slice(0, 3)).toEqual(['#037679', '#fffffe', '#fffffe']);
+  });
+
+  it('redraws the badge when the theme changes', () => {
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#037679');
+    setBadge(2);
+    const before = drawn.calls.length;
+    redrawBadge();
+    expect(drawn.calls.length).toBe(before);
+    document.documentElement.style.setProperty('--md-sys-color-primary', '#b6480e');
+    redrawBadge();
+    expect(drawn.calls.slice(before).find((c) => c.op === 'fill')?.fillStyle.toLowerCase()).toBe('#b6480e');
   });
 });
