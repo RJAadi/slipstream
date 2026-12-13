@@ -353,6 +353,13 @@
   --sl-c: var(--sc-ink);
 }
 
+/* In a tile's label row (Link, Notes, a URL field's edit) it is smaller and sits into the row's padding */
+.xo .tile-label .x-mini {
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px 0;
+}
+
 /* ---- Footer ---- */
 
 /* The actions stay in reach when a long card scrolls */

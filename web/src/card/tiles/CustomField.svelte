@@ -177,7 +177,7 @@
   {#snippet aside()}
     {#if field.type === 'progress' && typeof value === 'number'}{Math.round(value)} %{/if}
     {#if field.type === 'url' && typeof value === 'string' && value}
-      <button type="button" class="x-mini sl edit" aria-label="Edit {field.label}" onclick={() => link?.edit()}>
+      <button type="button" class="x-mini sl" aria-label="Edit {field.label}" onclick={() => link?.edit()}>
         <Icon name="edit" size={16} />
       </button>
     {/if}
@@ -409,12 +409,6 @@
 
   .x-opt.tag :global(.i) {
     color: var(--sc-ink);
-  }
-
-  .edit {
-    width: 24px;
-    height: 24px;
-    margin: -4px -4px -4px 0;
   }
 
   .stars {

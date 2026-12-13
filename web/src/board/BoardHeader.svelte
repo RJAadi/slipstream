@@ -6,6 +6,8 @@
 <script lang="ts">
   import type { Board, SortMode } from '@slipstream/shared';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
+  import './board-head.css';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
   import BoardSub from './BoardSub.svelte';
   import { SORT_LABELS } from './sort.ts';
@@ -112,29 +114,18 @@
     {SORT_LABELS[board.sortMode]}
   </button>
 
-  <button
-    bind:this={menuBtn}
-    type="button"
-    class="icon-btn"
-    aria-haspopup="menu"
-    aria-expanded={open === 'board'}
-    aria-label="{board.name} board options"
+  <IconButton
+    bind:el={menuBtn}
+    size="sm"
+    icon="more_vert"
+    ariaHaspopup="menu"
+    ariaExpanded={open === 'board'}
+    ariaLabel="{board.name} board options"
     onclick={() => toggle('board')}
-  >
-    <Icon name="more_vert" size={24} />
-  </button>
+  />
 
   {#if ontuck}
-    <button
-      type="button"
-      class="icon-btn chev-btn"
-      aria-expanded="true"
-      aria-label="Tuck {board.name} away"
-      title="Tuck away"
-      onclick={ontuck}
-    >
-      <Icon name="keyboard_arrow_up" size={24} />
-    </button>
+    <IconButton size="sm" icon="keyboard_arrow_down" ariaExpanded={true} ariaLabel="Tuck {board.name} away" title="Tuck away" onclick={ontuck} />
   {/if}
 </header>
 
@@ -160,20 +151,6 @@
     padding: 12px 10px 8px 22px;
   }
 
-  .bh-text {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .bh-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
   .bh-name {
     min-width: 0;
     margin: 0;
@@ -187,20 +164,6 @@
   .board-head.is-standby .bh-name {
     font-size: calc(20px * var(--text-scale));
     line-height: 26px;
-  }
-
-  .chev-btn :global(.i) {
-    transform: rotate(180deg);
-  }
-
-  .bh-code {
-    flex: none;
-    padding: 0 7px;
-    border-radius: var(--shape-full);
-    background: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
-    font: 600 calc(11px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
-    letter-spacing: 0.06em;
   }
 
   /* Filter chip (sort) */
@@ -224,41 +187,4 @@
     color: var(--md-sys-color-primary);
   }
 
-  .icon-btn {
-    position: relative;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--md-sys-color-on-surface-variant);
-  }
-
-  .icon-btn::before {
-    content: '';
-    position: absolute;
-    inset: 2px;
-    border-radius: 50%;
-    background: var(--md-sys-color-on-surface);
-    opacity: 0;
-    transition: opacity var(--dur-short2) linear;
-  }
-
-  .icon-btn:hover::before {
-    opacity: 0.08;
-  }
-
-  .icon-btn:active::before,
-  .icon-btn:focus-visible::before,
-  .icon-btn[aria-expanded='true']::before {
-    opacity: 0.1;
-  }
-
-  .icon-btn :global(.i) {
-    position: relative;
-  }
 </style>

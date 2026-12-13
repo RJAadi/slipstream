@@ -22,6 +22,7 @@
   import Button from '../ui/Button.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import Icon from '../ui/Icon.svelte';
+  import IconButton from '../ui/IconButton.svelte';
   import TuckedHeader from './TuckedHeader.svelte';
   import { MAX_SPLIT, MIN_SPLIT, standby } from './standby.svelte.ts';
 
@@ -306,9 +307,7 @@
           {#if !hasOpen}<span class="s">{boards.length} {boards.length === 1 ? 'board' : 'boards'}</span>{/if}
         </span>
         {#if hasOpen}
-          <button type="button" class="icon-btn sb-tuck" aria-label="Tuck all standby boards away" title="Tuck all" onclick={tuckAll}>
-            <Icon name="keyboard_arrow_down" size={24} />
-          </button>
+          <IconButton size="sm" icon="keyboard_arrow_down" ariaLabel="Tuck all standby boards away" title="Tuck all" onclick={tuckAll} />
         {/if}
       </div>
 
@@ -456,43 +455,6 @@
     justify-content: space-between;
     min-height: 40px;
     padding: 0 0 0 12px;
-  }
-
-  .icon-btn {
-    position: relative;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--md-sys-color-on-surface-variant);
-  }
-
-  .icon-btn::before {
-    content: '';
-    position: absolute;
-    inset: 2px;
-    border-radius: 50%;
-    background: var(--md-sys-color-on-surface);
-    opacity: 0;
-    transition: opacity var(--dur-short2) linear;
-  }
-
-  .icon-btn:hover::before {
-    opacity: 0.08;
-  }
-
-  .icon-btn:active::before,
-  .icon-btn:focus-visible::before {
-    opacity: 0.1;
-  }
-
-  .icon-btn :global(.i) {
-    position: relative;
   }
 
   /* The only dashed outline: the add tile */

@@ -14,6 +14,7 @@
   import BoardSub from '../board/BoardSub.svelte';
   import { boardSummary, type ClockOpts } from '../board/when.ts';
   import Icon from '../ui/Icon.svelte';
+  import '../board/board-head.css';
 
   interface Props {
     board: Board;
@@ -122,36 +123,12 @@
     padding: 8px 10px 8px 20px;
   }
 
-  .bh-text {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .bh-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
   .bh-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font: 500 calc(16px * var(--text-scale))/calc(20px * var(--text-scale)) var(--font-ui);
-  }
-
-  .bh-code {
-    flex: none;
-    padding: 0 7px;
-    border-radius: var(--shape-full);
-    background: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
-    font: 600 calc(11px * var(--text-scale))/calc(18px * var(--text-scale)) var(--font-ui);
-    letter-spacing: 0.06em;
   }
 
   .sb-tucked :global(.bh-sub) {

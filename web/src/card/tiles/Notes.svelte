@@ -137,10 +137,4 @@
     text-align: left;
     cursor: text;
   }
-
-  .x-mini {
-    width: 24px;
-    height: 24px;
-    margin: -4px -4px -4px 0;
-  }
 </style>
