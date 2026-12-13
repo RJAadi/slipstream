@@ -62,8 +62,9 @@ While `HOST` is not a loopback address and no passcode is set, a banner across t
 Slipstream serves plain HTTP. For HTTPS, put it behind a reverse proxy that terminates TLS (Caddy, nginx, Traefik, a Kubernetes ingress) and forward all paths to port 4780. Then:
 
 - set `PUBLIC_URL` to the HTTPS address;
-- set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client and the session cookie is marked `Secure`;
-- make sure the proxy does not buffer `/api/events`, the server-sent event stream that keeps tabs up to date. With nginx, set `proxy_buffering off;` for it. The stream sends a keep-alive comment every 25 s.
+- set [`TRUST_PROXY`](#trust_proxy) so the sign-in back-off sees each client and the session cookie is marked `Secure`.
+
+The proxy must not buffer `/api/events`, the server-sent event stream that keeps tabs up to date. The stream sends `X-Accel-Buffering: no`, which nginx honours by default, so nginx needs no setting for it. It also sends a keep-alive comment every 25 s.
 
 A minimal Caddy site, for example:
 

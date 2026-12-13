@@ -68,6 +68,22 @@ describe('app', () => {
     expect(data.auth.required).toBe(false);
   });
 
+  it('the event stream tells proxies not to buffer it', async () => {
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.server.address() as { port: number };
+    const abort = new AbortController();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: abort.signal });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('text/event-stream');
+      expect(res.headers.get('cache-control')).toBe('no-cache');
+      // nginx buffers proxied responses unless told otherwise
+      expect(res.headers.get('x-accel-buffering')).toBe('no');
+    } finally {
+      abort.abort();
+    }
+  });
+
   it('SSE delivers upsert after POST /api/sectors', async () => {
     // Listen on a real port for SSE
     const address = await app.listen({ port: 0, host: '127.0.0.1' });

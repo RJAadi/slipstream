@@ -36,6 +36,8 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
+      // nginx (and proxies that follow it) would otherwise buffer the stream
+      'X-Accel-Buffering': 'no',
     });
 
     // Send initial comment to establish connection
