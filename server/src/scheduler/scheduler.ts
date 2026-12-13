@@ -76,6 +76,12 @@ function isLate(now: number, fireAt: number, task: Task, alarm?: Alarm): boolean
   return now - dueSince > LATE_AFTER_MS;
 }
 
+/** The alarm's own repeat interval, else the global one; null when off. */
+function repeatInterval(settings: Settings, alarm: Alarm): number | null {
+  const interval = alarm.repeatEveryMs ?? settings.attention.alarmRepeatMs;
+  return interval && interval > 0 ? interval : null;
+}
+
 export function createScheduler(deps: SchedulerDeps): Scheduler {
   const { db, bus, clock, dispatcher } = deps;
 
@@ -108,11 +114,6 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     `${task.title} is overdue (ETA ${hhmm(ctx, Date.parse(task.eta!))})`;
 
   const withLate = (message: string, late: boolean) => (late ? LATE_PREFIX + message : message);
-
-  function repeatInterval(ctx: RunContext, alarm: Alarm): number | null {
-    const interval = alarm.repeatEveryMs ?? ctx.settings.attention.alarmRepeatMs;
-    return interval && interval > 0 ? interval : null;
-  }
 
   /** Step 1: alarms whose fire time has come; sets alarm.firedAt. */
   function fireAlarms(ctx: RunContext): number {
@@ -203,7 +204,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
 
     for (const alarm of alarmsRepo.list(db)) {
       if (!alarm.firedAt || alarm.acknowledgedAt) continue;
-      const interval = repeatInterval(ctx, alarm);
+      const interval = repeatInterval(ctx.settings, alarm);
       if (interval === null) continue;
       const task = tasks.get(alarm.taskId);
       if (!task || isLanded(task) || isHolding(task, ctx.now)) continue;
@@ -332,8 +333,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       if (!alarm.firedAt) {
         consider(alarmFireAt(alarm, task));
       } else if (!alarm.acknowledgedAt) {
-        const interval = alarm.repeatEveryMs ?? settings.attention.alarmRepeatMs;
-        if (interval && interval > 0) {
+        const interval = repeatInterval(settings, alarm);
+        if (interval !== null) {
           const firedMs = Date.parse(alarm.firedAt);
           consider(firedMs + (Math.floor((now - firedMs) / interval) + 1) * interval);
         }
