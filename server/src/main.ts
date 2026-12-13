@@ -27,8 +27,8 @@ async function main() {
   const db = openDb(dbPath);
   migrate(db);
 
-  // Seed initial data
-  await seed(db, systemClock);
+  // Seed initial data (including env passcode if provided)
+  await seed(db, systemClock, config.passcode);
 
   // Scheduler and notification delivery
   const bus = new EventBus();

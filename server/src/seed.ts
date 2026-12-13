@@ -16,11 +16,15 @@ import * as secretsRepo from './repo/secrets.ts';
 
 /**
  * First-run seed: creates initial boards, sectors, fields, and secrets if database is empty
+ * Also handles env passcode hashing if provided and no hash exists yet
  */
-export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
+export async function seed(db: DatabaseSync, clock: Clock, envPasscode?: string | null): Promise<void> {
   const boards = boardsRepo.list(db);
   if (boards.length > 0) {
-    // Already seeded
+    // Already seeded, but still check for env passcode
+    if (envPasscode) {
+      await seedEnvPasscode(db, envPasscode);
+    }
     return;
   }
 
@@ -86,7 +90,25 @@ export async function seed(db: DatabaseSync, clock: Clock): Promise<void> {
   const serverSecret = randomBytes(32).toString('base64url');
   secretsRepo.put(db, 'server_secret', serverSecret);
 
-  // Per Ruling R2: Don't handle SLIPSTREAM_PASSCODE yet; Task 8 owns that
+  // Hash and store env passcode if provided
+  if (envPasscode) {
+    await seedEnvPasscode(db, envPasscode);
+  }
+}
+
+/**
+ * Hash and store the env passcode if no hash exists
+ */
+async function seedEnvPasscode(db: DatabaseSync, passcode: string): Promise<void> {
+  const existingHash = secretsRepo.get(db, 'passcode_hash');
+  if (existingHash) {
+    // Hash already exists, don't replace it
+    return;
+  }
+
+  const { hashPasscode } = await import('./security/passcode.ts');
+  const hash = await hashPasscode(passcode);
+  secretsRepo.put(db, 'passcode_hash', hash);
 }
 
 /**
