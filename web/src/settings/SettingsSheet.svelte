@@ -188,6 +188,14 @@
 {/if}
 
 <style>
+  /* While the sheet is open, the snackbar centres on it and sits at its foot */
+  :global(:root:has(.st-layer)) {
+    --st-w: min(960px, 100vw);
+    --snack-left: calc(100vw - var(--st-w) / 2);
+    --snack-room: var(--st-w);
+    --snack-bottom: 24px;
+  }
+
   .st-layer {
     position: fixed;
     inset: 0;
@@ -210,7 +218,7 @@
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr);
     grid-template-rows: 72px minmax(0, 1fr);
-    width: min(960px, 100vw);
+    width: var(--st-w);
     border-radius: var(--shape-xl) 0 0 var(--shape-xl);
     background: var(--card-bg);
     color: var(--md-sys-color-on-surface);

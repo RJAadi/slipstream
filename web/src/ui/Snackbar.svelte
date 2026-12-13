@@ -62,12 +62,13 @@
     position: fixed;
     /* Above the tucked standby row when there is one (set in app.css) */
     bottom: var(--snack-bottom, 24px);
-    left: 50%;
+    /* Centred on the page, or on the Settings sheet while it is open (SettingsSheet sets these) */
+    left: var(--snack-left, 50%);
     z-index: 85;
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: min(560px, calc(100vw - 32px));
+    max-width: min(560px, calc(var(--snack-room, 100vw) - 32px));
     min-height: 48px;
     padding: 0 8px 0 16px;
     border-radius: var(--shape-md);
