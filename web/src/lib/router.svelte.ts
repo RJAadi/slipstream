@@ -42,9 +42,15 @@ export class Router {
 
     // /search?q=...
     if (hash.startsWith('/search')) {
-      const url = new URL(window.location.href);
-      const q = url.searchParams.get('q') || '';
-      this.route = { name: 'search', q };
+      const queryStart = hash.indexOf('?');
+      if (queryStart !== -1) {
+        const queryString = hash.slice(queryStart + 1);
+        const params = new URLSearchParams(queryString);
+        const q = params.get('q') || '';
+        this.route = { name: 'search', q };
+      } else {
+        this.route = { name: 'search', q: '' };
+      }
       return;
     }
 

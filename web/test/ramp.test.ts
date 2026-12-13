@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rampFromKey, contrast } from '../src/theme/ramp.ts';
+import { rampFromKey, contrast, hexToOklch } from '../src/theme/ramp.ts';
 
 describe('ramp.test.ts', () => {
   it('key colour lands at step 80', () => {
@@ -9,19 +9,22 @@ describe('ramp.test.ts', () => {
   });
 
   it('16 steps monotonic in lightness', () => {
-    const key = '#0f6cbd';
-    const ramp = rampFromKey(key);
+    const testKeys = ['#0f6cbd', '#037679', '#b6480e', '#af33a1', '#E3008C', '#498205'];
     const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160];
 
-    // Extract lightness values (would need OKLCH parsing, simplified here)
-    // Check that each step has higher lightness than the previous
-    for (let i = 0; i < steps.length - 1; i++) {
-      const curr = steps[i];
-      const next = steps[i + 1];
-      // Lightness should increase
-      // This is a simplified check; the real implementation uses OKLCH
-      expect(ramp[curr]).toBeDefined();
-      expect(ramp[next]).toBeDefined();
+    for (const key of testKeys) {
+      const ramp = rampFromKey(key);
+
+      // Extract OKLCH L values for all steps
+      const lValues = steps.map(step => {
+        const [L] = hexToOklch(ramp[step]);
+        return L;
+      });
+
+      // Assert strictly increasing lightness
+      for (let i = 0; i < lValues.length - 1; i++) {
+        expect(lValues[i + 1]).toBeGreaterThan(lValues[i]);
+      }
     }
   });
 

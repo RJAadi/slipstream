@@ -126,31 +126,33 @@ export function rampFromKey(keyHex: string): Record<number, string> {
   const [keyL, keyC, keyH] = hexToOklch(keyHex);
 
   // Lightness mapping: step 80 = keyL, step 160 = ~0.98, step 10 = ~0.18
-  // Linear interpolation with slight curve
-  const lightnesses = {
-    10: 0.18,
-    20: 0.25,
-    30: 0.32,
-    40: 0.39,
-    50: 0.46,
-    60: 0.53,
-    70: 0.60,
-    80: keyL,
-    90: keyL + (0.98 - keyL) * 0.15,
-    100: keyL + (0.98 - keyL) * 0.30,
-    110: keyL + (0.98 - keyL) * 0.45,
-    120: keyL + (0.98 - keyL) * 0.60,
-    130: keyL + (0.98 - keyL) * 0.75,
-    140: keyL + (0.98 - keyL) * 0.85,
-    150: keyL + (0.98 - keyL) * 0.93,
-    160: 0.98,
-  };
+  // For steps below 80, interpolate from 0.18 to keyL
+  // For steps above 80, interpolate from keyL to 0.98
+  const baseLightnesses = [0.18, 0.25, 0.32, 0.39, 0.46, 0.53, 0.60];
+  const lowSteps = [10, 20, 30, 40, 50, 60, 70];
+  const highSteps = [90, 100, 110, 120, 130, 140, 150];
+
+  const lightnesses: Record<number, number> = { 80: keyL, 160: 0.98 };
+
+  // Steps below 80: interpolate from 0.18 to keyL
+  for (let i = 0; i < lowSteps.length; i++) {
+    const step = lowSteps[i];
+    const t = i / 7; // 0 to 6/7
+    lightnesses[step] = 0.18 + (keyL - 0.18) * t;
+  }
+
+  // Steps above 80: interpolate from keyL to 0.98
+  for (let i = 0; i < highSteps.length; i++) {
+    const step = highSteps[i];
+    const fractions = [0.15, 0.30, 0.45, 0.60, 0.75, 0.85, 0.93];
+    lightnesses[step] = keyL + (0.98 - keyL) * fractions[i];
+  }
 
   const ramp: Record<number, string> = {};
   const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160];
 
   for (const step of steps) {
-    const L = lightnesses[step as keyof typeof lightnesses];
+    const L = lightnesses[step];
     // Chroma decreases slightly toward light end
     const chromaFactor = step > 80 ? 1 - (step - 80) / 160 * 0.3 : 1;
     ramp[step] = oklchToHex(L, keyC * chromaFactor, keyH);

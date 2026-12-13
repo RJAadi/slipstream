@@ -12,7 +12,7 @@
     "web"
   ],
   "scripts": {
-    "dev": "concurrently -n server,web \"PORT=4780 DATA_DIR=./data-dev tsx watch server/src/main.ts\" \"vite\"",
+    "dev": "concurrently -n server,web \"PORT=4780 DATA_DIR=./data-dev tsx watch server/src/main.ts\" \"vite --config web/vite.config.ts\"",
     "build": "npm run build:web && npm run build:server",
     "build:web": "cd web && vite build",
     "build:server": "node server/build.mjs",
