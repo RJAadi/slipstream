@@ -318,9 +318,13 @@ function isApiPath(url: string): boolean {
   }
 }
 
+/**
+ * The built web app beside this file's directory. From the bundle in
+ * server/dist that is server/public, where the build puts it. Under tsx (npm
+ * run dev) this file is in server/src/http, so it is server/src/public, which
+ * doesn't exist: static serving is skipped, and Vite's dev server serves the app.
+ */
 function getDefaultWebRoot(): string {
-  // In production (from bundle): server/dist/../public → server/public
-  // In development (tsx): server/src/http/../../public → server/public
   const thisFile = fileURLToPath(import.meta.url);
   const thisDir = dirname(thisFile);
   return join(thisDir, '..', 'public');

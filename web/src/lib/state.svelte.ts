@@ -426,7 +426,6 @@ export class AppState {
     }
   }
 
-
   /** The settings changes the server hasn't answered yet, sent one at a time, on its last copy. */
   private settingsQueue: { change: SettingsChange; done: (ok: boolean) => void; fail: (error: unknown) => void }[] = [];
   private settingsBase: Settings | null = null;

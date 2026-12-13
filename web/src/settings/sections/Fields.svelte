@@ -47,7 +47,6 @@
     return parts.join(' · ');
   }
 
-
   function changeConfig(field: FieldDef, next: FieldConfig) {
     if (validateFieldConfig(field.type, next).length) {
       drafts[field.id] = next;

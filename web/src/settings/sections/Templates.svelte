@@ -76,7 +76,6 @@
     return parts.join(' · ');
   }
 
-
   function setBoard(t: Template, id: string) {
     const patch: Partial<Template> = { boardId: id || null };
     if (t.defaults.boardId !== undefined) {

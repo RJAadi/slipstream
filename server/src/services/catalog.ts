@@ -110,11 +110,6 @@ export function deleteField(deps: CatalogDeps, id: Id): void {
   emitAfterCommit(deps, changed, { entity: 'field', id });
 }
 
-/**
- * Delete a board, moving its tasks to `moveTasksTo`, or else to the trash.
- * Trashed tasks go to the first remaining board (task.board_id must name a
- * board); those already in the trash keep their trash time.
- */
 /** Whether board `id` is the one board on main, which there must always be. */
 function isOnlyMain(boards: Board[], id: Id): boolean {
   const mains = boards.filter((b) => b.placement === 'main');
@@ -135,6 +130,11 @@ export function assertKeepsMainBoard(db: DatabaseSync, id: Id, placement: Board[
   }
 }
 
+/**
+ * Delete a board, moving its tasks to `moveTasksTo`, or else to the trash.
+ * Trashed tasks go to the first remaining board (task.board_id must name a
+ * board); those already in the trash keep their trash time.
+ */
 export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): void {
   const { db, clock } = deps;
   const boards = boardsRepo.list(db);

@@ -52,7 +52,6 @@
   /** The count the board's own header shows. */
   const taskCount = (id: Id) => boardTaskCount(app.boardView(id, time.now));
 
-
   function sort(board: Board, mode: SortMode) {
     if (mode === board.sortMode) return;
     if (mode === 'manual') {

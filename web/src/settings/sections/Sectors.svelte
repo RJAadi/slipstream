@@ -32,7 +32,6 @@
 
   const save = (sector: Sector, patch: Partial<Sector>) => saveRow(app, 'sector', sector.id, patch);
 
-
   /** A colour no sector has yet, else the first. */
   function freshColour(): FluentColorKey {
     const used = new Set(app.sectors.map((s) => s.color));
