@@ -13,6 +13,7 @@
   import Button from '../ui/Button.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import Select from '../ui/Select.svelte';
+  import { isOnlyMain, LAST_MAIN } from './mainBoard.ts';
   import { count } from './save.ts';
 
   interface Props {
@@ -24,7 +25,6 @@
 
   let { state: app, board, reduced, onclose }: Props = $props();
 
-  const LAST_MAIN = errorWords(new ApiError(400, 'last_main_board'));
 
   const others = $derived(
     app.boards
@@ -32,7 +32,7 @@
       .sort((a, b) => a.position - b.position)
       .map((b) => ({ value: b.id, label: b.placement === 'standby' ? `${b.name} (standby)` : b.name }))
   );
-  const onlyMain = $derived(board.placement === 'main' && app.boards.filter((b) => b.placement === 'main').length === 1);
+  const onlyMain = $derived(isOnlyMain(board, app.boards));
 
   let tasks = $state<number | null>(null);
   let mode = $state<'move' | 'trash'>('move');

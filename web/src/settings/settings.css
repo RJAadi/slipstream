@@ -31,7 +31,7 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.st-head > :is(.btn, .st-head-actions) {
+.st-head > .btn {
   grid-column: 2;
   grid-row: 1 / span 2;
   align-self: center;
@@ -60,11 +60,6 @@
   background-color: transparent;
   color: var(--md-sys-color-on-surface);
   text-align: left;
-}
-
-.st-row.has-switch {
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  padding-right: 4px;
 }
 
 .st-row-line {
@@ -165,10 +160,6 @@
   gap: 16px;
 }
 
-.st-grid.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .st-group {
   display: flex;
   flex-direction: column;
@@ -228,12 +219,6 @@
 
 .st-subrow .st-title {
   font: 500 14px/20px var(--font-ui);
-}
-
-.st-subrow-end {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .st-plain-list {

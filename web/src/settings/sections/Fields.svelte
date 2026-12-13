@@ -10,7 +10,6 @@
   import { api, ApiError } from '../../lib/api.ts';
   import type { AppState } from '../../lib/state.svelte.ts';
   import { errorWords } from '../../card/edits.ts';
-  import { confirms } from '../../ui/confirm.svelte.ts';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import Select from '../../ui/Select.svelte';
@@ -19,9 +18,10 @@
   import FieldConfigEditor from '../FieldConfigEditor.svelte';
   import FieldCreate from '../FieldCreate.svelte';
   import ReorderList from '../ReorderList.svelte';
+  import { askAndRemove } from '../remove.ts';
   import { configFor, validateFieldConfig } from '../fieldConfig.ts';
   import { CUSTOM_TYPES, TYPE_ICONS, TYPE_LABELS } from '../fieldTypes.ts';
-  import { count, newOptionId, saveRow } from '../save.ts';
+  import { count, nameRequired, newOptionId, saveName, saveRow } from '../save.ts';
 
   interface Props {
     state: AppState;
@@ -33,7 +33,6 @@
   const fields = $derived([...app.fields].sort((a, b) => a.position - b.position));
   let open = $state<Id | null>(null);
   let creating = $state(false);
-  let labelError = $state<Record<Id, string>>({});
   /** Settings being edited that don't pass their checks yet, so aren't saved. */
   let drafts = $state<Record<Id, FieldConfig>>({});
 
@@ -48,15 +47,6 @@
     return parts.join(' · ');
   }
 
-  function relabel(field: FieldDef, text: string) {
-    const label = text.trim();
-    if (!label) {
-      labelError[field.id] = 'A field needs a name';
-      return;
-    }
-    delete labelError[field.id];
-    if (label !== field.label) void save(field, { label });
-  }
 
   function changeConfig(field: FieldDef, next: FieldConfig) {
     if (validateFieldConfig(field.type, next).length) {
@@ -95,31 +85,16 @@
       }
       return;
     }
-    let uses: number;
-    try {
-      uses = (await api.tasks.list({ scope: 'all' })).filter((t) => t.values[field.id] !== undefined).length;
-    } catch {
-      app.toast('Couldn’t count the tasks that use it');
-      return;
-    }
     const boards = app.boards.filter((b) => b.cardFields.includes(field.id) || b.faceFields.includes(field.id)).length;
-    const held = uses
-      ? `${count(uses, 'task')} ${uses === 1 ? 'has a value' : 'have values'} in this field, counting the archive and trash. The values go with it.`
-      : 'No task has a value in this field.';
-    const ok = await confirms.ask({
-      title: `Delete ${field.label}?`,
-      message: boards ? `${held} It comes off ${count(boards, 'board')}.` : held,
-      confirmLabel: 'Delete field',
-      danger: true,
+    await askAndRemove(app, 'field', field, field.label, {
+      uses: (t) => t.values[field.id] !== undefined,
+      message: (n) => {
+        const held = n
+          ? `${count(n, 'task')} ${n === 1 ? 'has a value' : 'have values'} in this field, counting the archive and trash. The values go with it.`
+          : 'No task has a value in this field.';
+        return boards ? `${held} It comes off ${count(boards, 'board')}.` : held;
+      },
     });
-    if (!ok) return;
-    try {
-      await api.fields.delete(field.id);
-      app.apply({ type: 'delete', entity: 'field', id: field.id });
-      app.toast([{ strong: field.label }, ' deleted']);
-    } catch (error) {
-      app.toast(errorWords(error, 'Couldn’t delete the field'));
-    }
   }
 </script>
 
@@ -154,7 +129,7 @@
       {#if open === field.id}
         <div class="st-editor" id="st-field-{field.id}">
           <div class="st-grid">
-            <TextField label="Name" value={field.label} maxlength={40} error={labelError[field.id] ?? null} onsave={(t) => relabel(field, t)} />
+            <TextField label="Name" value={field.label} maxlength={40} check={nameRequired('A field')} onsave={(t) => saveName(app, 'field', field, t)} />
             {#if !field.builtin}
               <Select
                 label="Type"

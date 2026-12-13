@@ -11,6 +11,7 @@
   import type { TimeStore } from '../../lib/time.svelte.ts';
   import { LINK_FACE_ID, MAX_FACE_FIELDS, resolveField } from '../../board/face.ts';
   import { SORT_LABELS } from '../../board/sort.ts';
+  import { boardTaskCount } from '../../board/when.ts';
   import { errorWords } from '../../card/edits.ts';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -19,11 +20,12 @@
   import Segmented from '../../ui/Segmented.svelte';
   import TextField from '../../ui/TextField.svelte';
   import BoardDelete from '../BoardDelete.svelte';
+  import { isOnlyMain, LAST_MAIN } from '../mainBoard.ts';
   import DefaultOr from '../DefaultOr.svelte';
   import ReorderList from '../ReorderList.svelte';
   import { cardFieldChoices, faceFieldChoices, withoutCardField, type FieldChoice } from '../boardFields.ts';
   import { TYPE_ICONS, TYPE_LABELS } from '../fieldTypes.ts';
-  import { count, nextPosition, saveRow } from '../save.ts';
+  import { count, nameRequired, nextPosition, saveName, saveRow } from '../save.ts';
 
   interface Props {
     state: AppState;
@@ -44,21 +46,12 @@
   let picker = $state<{ kind: 'card' | 'face'; board: Id; anchor: HTMLElement } | null>(null);
   // Kept after the menu closes: it reads its props once more as it goes
   let pickerOpen = $state(false);
-  let nameError = $state<Record<Id, string>>({});
 
   const save = (board: Board, patch: Partial<Board>) => saveRow(app, 'board', board.id, patch);
 
-  const live = (id: Id) => app.tasks.filter((t) => t.boardId === id && !t.archivedAt && !t.trashedAt).length;
+  /** The count the board's own header shows. */
+  const taskCount = (id: Id) => boardTaskCount(app.boardView(id, time.now));
 
-  function rename(board: Board, text: string) {
-    const name = text.trim();
-    if (!name) {
-      nameError[board.id] = 'A board needs a name';
-      return;
-    }
-    delete nameError[board.id];
-    if (name !== board.name) void save(board, { name });
-  }
 
   function sort(board: Board, mode: SortMode) {
     if (mode === board.sortMode) return;
@@ -144,7 +137,7 @@
         <span class="st-lead"><Icon name="view_kanban" size={22} /></span>
         <span class="st-text">
           <span class="st-title"><span>{board.name}</span>{#if board.code}<span class="st-code">{board.code}</span>{/if}</span>
-          <span class="st-sub">{SORT_LABELS[board.sortMode]} · {count(live(board.id), 'task')}</span>
+          <span class="st-sub">{SORT_LABELS[board.sortMode]} · {count(taskCount(board.id), 'task')}</span>
         </span>
         <span class="st-tag">{board.placement === 'main' ? 'Main' : 'Standby'}</span>
         <span class="st-chev"><Icon name="keyboard_arrow_down" size={24} /></span>
@@ -153,7 +146,7 @@
       {#if open === board.id}
         <div class="st-editor" id="st-board-{board.id}">
           <div class="st-grid">
-            <TextField label="Name" value={board.name} error={nameError[board.id] ?? null} onsave={(t) => rename(board, t)} />
+            <TextField label="Name" value={board.name} check={nameRequired('A board')} onsave={(t) => saveName(app, 'board', board, t)} />
             <TextField
               label="Code"
               value={board.code ?? ''}
@@ -170,11 +163,12 @@
                 label="{board.name} shows on"
                 options={[
                   { value: 'main', label: 'Main' },
-                  { value: 'standby', label: 'Standby' },
+                  { value: 'standby', label: 'Standby', disabled: isOnlyMain(board, app.boards) },
                 ]}
                 value={board.placement}
                 onchange={(placement) => placement !== board.placement && void save(board, { placement })}
               />
+              {#if isOnlyMain(board, app.boards)}<p class="st-hint">{LAST_MAIN}</p>{/if}
             </div>
           </div>
 

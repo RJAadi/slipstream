@@ -68,6 +68,11 @@ export interface BoardSummary {
   next: { eta: number; dueSoon: boolean } | null;
 }
 
+/** How many tasks a board counts as its own ("5 tasks"): the active ones, not holding or landed. */
+export function boardTaskCount(view: { active: Task[] }): number {
+  return view.active.length;
+}
+
 /** The board subtitle facts: "5 tasks · overdue +12m" or "3 tasks · next Tue 20:00". */
 export function boardSummary(
   active: Task[],
@@ -88,7 +93,7 @@ export function boardSummary(
   }
 
   return {
-    count: active.length,
+    count: boardTaskCount({ active }),
     overdueMs: oldestOverdue === null ? null : now - oldestOverdue,
     next:
       oldestOverdue !== null || !next

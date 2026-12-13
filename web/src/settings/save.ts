@@ -22,6 +22,20 @@ export function saveRow<E extends CatalogEntity>(
   });
 }
 
+/** A name field's check (TextField `check`): "A board needs a name" while it's empty. */
+export function nameRequired(what: string): (text: string) => string | null {
+  return (text) => (text.trim() ? null : `${what} needs a name`);
+}
+
+/** Save a row's new name (a name field checked with nameRequired): trimmed, and only when it changed. */
+export function saveName<E extends CatalogEntity>(app: AppState, entity: E, row: CatalogRowOf<E>, text: string): void {
+  const key = entity === 'field' ? 'label' : 'name';
+  const name = text.trim();
+  if (name && name !== (row as unknown as Record<string, unknown>)[key]) {
+    void saveRow(app, entity, row.id, { [key]: name } as Partial<CatalogRowOf<E>>);
+  }
+}
+
 /** The position after every row's, for a new one at the end. */
 export function nextPosition(rows: { position: number }[]): number {
   return rows.reduce((max, row) => Math.max(max, row.position), -1) + 1;

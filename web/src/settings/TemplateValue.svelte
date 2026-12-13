@@ -1,8 +1,8 @@
 <!--
   One field's value in a template's defaults, with the editor its type needs.
-  A URL value follows the link rule (http, https or mailto) and clearing it
-  gives null. Controlled: changes go to `onchange`; `onremove` takes the
-  field out of the template.
+  A URL value follows the link rule (http, https or mailto): anything else
+  stays in the field, refused, and clearing it gives null. Controlled: changes
+  go to `onchange`; `onremove` takes the field out of the template.
 -->
 <script lang="ts">
   import type { FieldDef } from '@slipstream/shared';
@@ -23,7 +23,6 @@
   let { field, value, onchange, onremove }: Props = $props();
 
   const options = $derived(field.config.options ?? []);
-  let linkError = $state<string | null>(null);
 
   const asText = (v: unknown) => (v === null || v === undefined ? '' : String(v));
   const picked = $derived(Array.isArray(value) ? (value as string[]) : []);
@@ -38,20 +37,15 @@
       if (field.config.max !== undefined) n = Math.min(field.config.max, n);
       return onchange(n);
     }
-    if (field.type === 'url') {
-      if (!text.trim()) {
-        linkError = null;
-        return onchange(null);
-      }
-      const link = cleanLink(text);
-      if (!link) {
-        linkError = 'Use an http://, https:// or mailto: link';
-        return;
-      }
-      linkError = null;
-      return onchange(link);
-    }
+    if (field.type === 'url') return onchange(text.trim() ? cleanLink(text) : null);
     onchange(field.type === 'longtext' ? text.replace(/\s+$/, '') : text.trim());
+  }
+
+  /** A link that isn't http, https or mailto stays in the field, refused, until it's fixed. */
+  function check(text: string): string | null {
+    if (field.type === 'url' && text.trim() && !cleanLink(text)) return 'Use an http://, https:// or mailto: link';
+    if (field.type === 'number' && text.trim() && !Number.isFinite(Number(text.trim()))) return 'Enter a number';
+    return null;
   }
 
   function toggle(id: string) {
@@ -69,7 +63,7 @@
       value={asText(value)}
       placeholder={field.config.placeholder}
       supporting={field.type === 'number' && field.config.unit ? field.config.unit : undefined}
-      error={field.type === 'url' ? linkError : null}
+      {check}
       onsave={saveText}
     />
   {:else if field.type === 'select'}

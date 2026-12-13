@@ -10,7 +10,6 @@
   import type { AppState } from '../../lib/state.svelte.ts';
   import { errorWords } from '../../card/edits.ts';
   import { durationWords } from '../../card/format.ts';
-  import { confirms } from '../../ui/confirm.svelte.ts';
   import Button from '../../ui/Button.svelte';
   import DurationInput from '../../ui/DurationInput.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -20,9 +19,10 @@
   import Select from '../../ui/Select.svelte';
   import TextField from '../../ui/TextField.svelte';
   import ReorderList from '../ReorderList.svelte';
+  import { askAndRemove } from '../remove.ts';
   import TemplateValue from '../TemplateValue.svelte';
   import { TYPE_ICONS } from '../fieldTypes.ts';
-  import { saveRow } from '../save.ts';
+  import { nameRequired, saveName, saveRow } from '../save.ts';
   import {
     beforeEtaAlarms,
     priorityOf,
@@ -54,7 +54,6 @@
   const boards = $derived([...app.boards].sort((a, b) => a.position - b.position));
   const sectors = $derived([...app.sectors].sort((a, b) => a.position - b.position));
   let open = $state<Id | null>(null);
-  let nameError = $state<Record<Id, string>>({});
   let picker = $state<{ template: Id; anchor: HTMLElement } | null>(null);
   // Kept after the menu closes: it reads its props once more as it goes
   let pickerOpen = $state(false);
@@ -77,15 +76,6 @@
     return parts.join(' · ');
   }
 
-  function rename(t: Template, text: string) {
-    const name = text.trim();
-    if (!name) {
-      nameError[t.id] = 'A template needs a name';
-      return;
-    }
-    delete nameError[t.id];
-    if (name !== t.name) void save(t, { name });
-  }
 
   function setBoard(t: Template, id: string) {
     const patch: Partial<Template> = { boardId: id || null };
@@ -163,21 +153,10 @@
     }
   }
 
-  async function remove(t: Template) {
-    const ok = await confirms.ask({
-      title: `Delete ${t.name}?`,
-      message: 'Quick add stops offering it. Tasks made from it keep everything they have.',
-      confirmLabel: 'Delete template',
-      danger: true,
+  function remove(t: Template) {
+    void askAndRemove(app, 'template', t, t.name, {
+      message: () => 'Quick add stops offering it. Tasks made from it keep everything they have.',
     });
-    if (!ok) return;
-    try {
-      await api.templates.delete(t.id);
-      app.apply({ type: 'delete', entity: 'template', id: t.id });
-      app.toast([{ strong: t.name }, ' deleted']);
-    } catch (error) {
-      app.toast(errorWords(error, 'Couldn’t delete the template'));
-    }
   }
 </script>
 
@@ -213,7 +192,7 @@
           {@const held = valueFields(t)}
           <div class="st-editor" id="st-template-{t.id}">
             <div class="st-grid">
-              <TextField label="Name" value={t.name} maxlength={60} error={nameError[t.id] ?? null} onsave={(text) => rename(t, text)} />
+              <TextField label="Name" value={t.name} maxlength={60} check={nameRequired('A template')} onsave={(text) => saveName(app, 'template', t, text)} />
               <TextField
                 label="Title"
                 value={t.titlePattern ?? ''}

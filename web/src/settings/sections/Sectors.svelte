@@ -10,15 +10,15 @@
   import type { AppState } from '../../lib/state.svelte.ts';
   import { errorWords } from '../../card/edits.ts';
   import { colourName } from '../../theme/fluent.ts';
-  import { confirms } from '../../ui/confirm.svelte.ts';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import SwatchPicker from '../../ui/SwatchPicker.svelte';
   import TextField from '../../ui/TextField.svelte';
   import IconPicker from '../IconPicker.svelte';
   import ReorderList from '../ReorderList.svelte';
+  import { askAndRemove } from '../remove.ts';
   import { iconName } from '../sectorIcons.ts';
-  import { count, nextPosition, saveRow } from '../save.ts';
+  import { count, nameRequired, nextPosition, saveName, saveRow } from '../save.ts';
 
   interface Props {
     state: AppState;
@@ -29,19 +29,9 @@
 
   const sectors = $derived([...app.sectors].sort((a, b) => a.position - b.position));
   let open = $state<Id | null>(null);
-  let nameError = $state<Record<Id, string>>({});
 
   const save = (sector: Sector, patch: Partial<Sector>) => saveRow(app, 'sector', sector.id, patch);
 
-  function rename(sector: Sector, text: string) {
-    const name = text.trim();
-    if (!name) {
-      nameError[sector.id] = 'A sector needs a name';
-      return;
-    }
-    delete nameError[sector.id];
-    if (name !== sector.name) void save(sector, { name });
-  }
 
   /** A colour no sector has yet, else the first. */
   function freshColour(): FluentColorKey {
@@ -60,30 +50,14 @@
     }
   }
 
-  async function remove(sector: Sector) {
-    let uses: number;
-    try {
-      uses = (await api.tasks.list({ scope: 'all' })).filter((t) => t.sectorId === sector.id).length;
-    } catch {
-      app.toast('Couldn’t count the tasks that use it');
-      return;
-    }
-    const ok = await confirms.ask({
-      title: `Delete ${sector.name}?`,
-      message: uses
-        ? `${count(uses, 'task')} ${uses === 1 ? 'uses' : 'use'} this sector, counting the archive and trash. ${uses === 1 ? 'It keeps' : 'They keep'} everything else and show no sector.`
-        : 'No task uses this sector.',
-      confirmLabel: 'Delete sector',
-      danger: true,
+  function remove(sector: Sector) {
+    void askAndRemove(app, 'sector', sector, sector.name, {
+      uses: (t) => t.sectorId === sector.id,
+      message: (n) =>
+        n
+          ? `${count(n, 'task')} ${n === 1 ? 'uses' : 'use'} this sector, counting the archive and trash. ${n === 1 ? 'It keeps' : 'They keep'} everything else and show no sector.`
+          : 'No task uses this sector.',
     });
-    if (!ok) return;
-    try {
-      await api.sectors.delete(sector.id);
-      app.apply({ type: 'delete', entity: 'sector', id: sector.id });
-      app.toast([{ strong: sector.name }, ' deleted']);
-    } catch (error) {
-      app.toast(errorWords(error, 'Couldn’t delete the sector'));
-    }
   }
 </script>
 
@@ -116,7 +90,7 @@
         {#if open === sector.id}
           <div class="st-editor" id="st-sector-{sector.id}">
             <div class="st-grid">
-              <TextField label="Name" value={sector.name} error={nameError[sector.id] ?? null} onsave={(t) => rename(sector, t)} />
+              <TextField label="Name" value={sector.name} check={nameRequired('A sector')} onsave={(t) => saveName(app, 'sector', sector, t)} />
             </div>
             <div class="st-line">
               <div class="st-group">
