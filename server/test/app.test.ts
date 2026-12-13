@@ -164,6 +164,18 @@ describe('app', () => {
     expect(staticResponse.payload).toContain('<html>');
   });
 
+  it('an encoded /api path that matches no route is a JSON 404, not index.html', async () => {
+    for (const url of ['/%61pi/unknown', '/%61%70%69/unknown?x=1', '/api%2Funknown']) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(404);
+      expect(res.headers['content-type'], url).toContain('application/json');
+    }
+    // Other encoded paths still get the app.
+    const page = await app.inject({ method: 'GET', url: '/some%20path' });
+    expect(page.statusCode).toBe(200);
+    expect(page.payload).toContain('<html>');
+  });
+
   it('bad PORT env throws', () => {
     expect(() => loadConfig({ PORT: 'not-a-number' })).toThrow();
   });

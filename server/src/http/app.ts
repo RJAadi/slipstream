@@ -195,7 +195,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     // SPA fallback: serve index.html for non-API routes
     app.setNotFoundHandler((request, reply) => {
-      if (!request.url.startsWith('/api')) {
+      if (!isApiPath(request.url)) {
         reply.sendFile('index.html');
       } else {
         reply.status(404).send({ error: 'not_found' });
@@ -223,6 +223,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 function stableCode(error: object): string | null {
   const code = (error as { code?: unknown }).code;
   return typeof code === 'string' && /^[a-z][a-z0-9_]*$/.test(code) ? code : null;
+}
+
+/**
+ * Whether `url` is under /api, judged on its decoded path as the router
+ * matches it, so `/%61pi/…` counts. A path that doesn't decode counts too.
+ */
+function isApiPath(url: string): boolean {
+  const path = url.split('?')[0];
+  try {
+    return decodeURIComponent(path).startsWith('/api');
+  } catch {
+    return true;
+  }
 }
 
 function getDefaultWebRoot(): string {
