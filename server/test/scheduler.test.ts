@@ -194,6 +194,30 @@ describe('scheduler', () => {
     });
   });
 
+  it('a duplicate of a held task keeps its passed alarms pending, so they go off when the hold ends', async () => {
+    const service = createTaskService({ db, bus, clock, tz: 'UTC' });
+    const task = service.create({
+      boardId: board.id,
+      title: 'Call the bank',
+      eta: iso(T0 + 3 * HOUR),
+      alarms: [{ kind: 'at', at: iso(T0 + 30 * MIN) }],
+    });
+    service.hold(task.id, iso(T0 + 2 * HOUR));
+    const scheduler = makeScheduler();
+    // Held, so the alarm waits
+    expect((await runAt(scheduler, T0 + HOUR)).fired).toBe(0);
+
+    const copy = service.duplicate(task.id);
+
+    expect(copy.holdUntil).toBe(iso(T0 + 2 * HOUR));
+    expect(alarmsRepo.list(db).filter((a) => a.taskId === copy.id)).toMatchObject([{ kind: 'at', firedAt: null, acknowledgedAt: null }]);
+    expect((await runAt(scheduler, T0 + HOUR + 30_000)).fired).toBe(0);
+
+    // The hold ends: the original's alarm and the copy's go off
+    expect((await runAt(scheduler, T0 + 2 * HOUR)).fired).toBe(2);
+    expect(rowsFor(copy.id)).toMatchObject([{ level: 2, late: false, message: 'Call the bank (copy) — ETA 12:00' }]);
+  });
+
   it('an alarm whose time does not parse never goes off', async () => {
     const task = addTask({ title: 'Restored row', eta: iso(T0 + HOUR) });
     const alarm = addAlarm(task, { kind: 'at', at: 'x' });
