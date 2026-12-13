@@ -6,6 +6,7 @@
   import { formatCountdown } from '@slipstream/shared';
   import Icon from '../ui/Icon.svelte';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
+  import { SORT_LABELS } from './sort.ts';
   import { whenShort, type BoardSummary, type ClockOpts } from './when.ts';
 
   interface Props {
@@ -20,12 +21,6 @@
 
   let { board, summary, now, clock, reduced, onsort, onplacement }: Props = $props();
 
-  const SORT_LABELS: Record<SortMode, string> = {
-    eta: 'ETA',
-    priority: 'Priority',
-    blend: 'ETA + priority',
-    manual: 'Manual',
-  };
   const SORT_ORDER: SortMode[] = ['eta', 'priority', 'blend', 'manual'];
 
   const nameId = $derived(`bh-${board.id}`);

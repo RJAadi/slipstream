@@ -138,6 +138,9 @@
     else save(next);
   }
 
+  // ---- URL ----
+  let link = $state<LinkValue>();
+
   // ---- Rating ----
   const ratingMax = $derived(Math.max(1, Math.min(10, config.ratingMax ?? 5)));
   const rating = $derived(typeof value === 'number' ? value : 0);
@@ -178,6 +181,11 @@
   {#snippet label()}{#if icon}<Icon name={icon} size={16} />{/if}{field.label}{/snippet}
   {#snippet aside()}
     {#if field.type === 'progress' && typeof value === 'number'}{Math.round(value)} %{/if}
+    {#if field.type === 'url' && typeof value === 'string' && value}
+      <button type="button" class="x-mini sl edit" aria-label="Edit {field.label}" onclick={() => link?.edit()}>
+        <Icon name="edit" size={16} />
+      </button>
+    {/if}
   {/snippet}
 
   {#if field.type === 'text' || field.type === 'number'}
@@ -267,7 +275,13 @@
       {/if}
     </button>
   {:else if field.type === 'url'}
-    <LinkValue value={typeof value === 'string' ? value : null} label={field.label} emptyText="No link." onsave={save} />
+    <LinkValue
+      bind:this={link}
+      value={typeof value === 'string' ? value : null}
+      label={field.label}
+      emptyText="No link."
+      onsave={save}
+    />
   {:else if field.type === 'rating'}
     <div class="stars" role="radiogroup" aria-label={field.label}>
       {#each Array.from({ length: ratingMax }, (_, i) => i + 1) as n (n)}
@@ -407,6 +421,12 @@
 
   .x-opt.tag :global(.i) {
     color: var(--sc-ink);
+  }
+
+  .edit {
+    width: 24px;
+    height: 24px;
+    margin: -4px -4px -4px 0;
   }
 
   .stars {

@@ -20,6 +20,19 @@ import type {
 import { partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
 
+interface PendingEdit {
+  apply: (task: Task) => void;
+  send: (target: Task) => Promise<unknown>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+interface PendingEdits {
+  base: Task;
+  edits: PendingEdit[];
+  running: boolean;
+}
+
 function isTask(value: unknown): value is Task {
   return !!value && typeof value === 'object' && 'id' in value && 'version' in value && 'boardId' in value;
 }
@@ -148,15 +161,20 @@ export class AppState {
       const idx = collection.findIndex((item) => item.id === (data as any).id);
 
       if (idx >= 0 && entity === 'task') {
-        const current = collection[idx] as Task;
         const incoming = data as Task;
+        const queue = this.pending.get(incoming.id);
+        if (queue) {
+          // Edits are on their way: the pushed copy becomes their base and they are replayed onto it,
+          // so a change made elsewhere stays and the queued edits go out with its version
+          if (incoming.version > queue.base.version) {
+            queue.base = incoming;
+            this.showPending(incoming.id, queue);
+          }
+          return;
+        }
         // A late copy older than what is here changes nothing
-        if (incoming.version < current.version) return;
-        // With an edit still on its way, keep it on screen and take only the version;
-        // the last call's answer brings the whole task
-        collection[idx] = this.inFlight.has(incoming.id)
-          ? { ...current, version: incoming.version, updatedAt: incoming.updatedAt }
-          : incoming;
+        if (incoming.version < (collection[idx] as Task).version) return;
+        collection[idx] = incoming;
       } else if (idx >= 0) {
         collection[idx] = data as any;
       } else {
@@ -199,83 +217,91 @@ export class AppState {
     }
   }
 
-  /** The last request in flight per task; a task's edits go to the server one at a time. */
-  private inFlight = new Map<Id, Promise<unknown>>();
+  /**
+   * The edits per task that the server hasn't answered yet, on top of the last
+   * copy of the task the server gave (`base`). What is on screen is always the
+   * base with these edits applied, in order.
+   */
+  private pending = new Map<Id, PendingEdits>();
 
   /**
-   * Optimistic update: apply locally at once, then call the API. Calls for one
-   * task run in order, so `apiCall` should read the task's version when it runs:
-   * the previous call's result is in place by then. Reverts on failure; on a 409
-   * it refetches the task instead.
+   * Optimistic update: apply locally at once, then call the API. A task's edits
+   * go to the server one at a time, each only once the one before is done
+   * (including the refetch after a 409). `apiCall` gets the task as the server
+   * should have it after this edit (its last copy with this edit applied, and
+   * that copy's version), so it can send just that.
+   *
+   * A newer copy of the task (pushed, refetched or returned) replaces the base,
+   * and the edits still waiting are replayed onto it. On a 409 this edit is
+   * dropped for the refreshed task and the ones behind it go on; on another
+   * error it is dropped and the error rethrown.
    */
-  async optimistic(
+  optimistic(
     id: Id,
     patchFn: (task: Task) => void,
-    apiCall: () => Promise<Task | unknown>
+    apiCall: (target: Task) => Promise<Task | unknown>
   ): Promise<void> {
     const task = this.tasksById.get(id);
-    if (!task) return;
+    if (!task) return Promise.resolve();
 
-    // Clone and apply optimistic change
-    const original = { ...task };
-    patchFn(task);
+    let queue = this.pending.get(id);
+    if (!queue) {
+      queue = { base: $state.snapshot(task) as Task, edits: [], running: false };
+      this.pending.set(id, queue);
+    }
+    const done = new Promise<void>((resolve, reject) => {
+      queue.edits.push({ apply: patchFn, send: apiCall, resolve, reject });
+    });
+    this.showPending(id, queue);
+    if (!queue.running) void this.sendPending(id, queue);
+    return done;
+  }
 
-    // Trigger reactivity
+  /** Put the base with the waiting edits applied on screen. */
+  private showPending(id: Id, queue: PendingEdits) {
+    const shown = $state.snapshot(queue.base) as Task;
+    for (const edit of queue.edits) edit.apply(shown);
     const idx = this.tasks.findIndex((t) => t.id === id);
-    if (idx >= 0) {
-      this.tasks[idx] = task;
-      this.tasks = [...this.tasks];
-    }
+    if (idx >= 0) this.tasks[idx] = shown;
+  }
 
-    const previous = this.inFlight.get(id) ?? Promise.resolve();
-    const call = previous.catch(() => {}).then(() => apiCall());
-    this.inFlight.set(id, call);
-
-    try {
-      // SSE also delivers the authoritative result; taking it here keeps the version fresh for the next call
-      const result = await call;
-      if (isTask(result) && result.id === id) {
-        const i = this.tasks.findIndex((t) => t.id === id);
-        if (i >= 0 && this.tasks[i].version <= result.version) {
-          // A later call is still on its way: keep its optimistic change, take only the new version
-          this.tasks[i] =
-            this.inFlight.get(id) === call
-              ? result
-              : { ...this.tasks[i], version: result.version, updatedAt: result.updatedAt };
+  private async sendPending(id: Id, queue: PendingEdits) {
+    queue.running = true;
+    while (queue.edits.length) {
+      const edit = queue.edits[0];
+      const target = $state.snapshot(queue.base) as Task;
+      edit.apply(target);
+      let failure: unknown = null;
+      try {
+        const result = await edit.send(target);
+        if (isTask(result) && result.id === id) {
+          if (result.version >= queue.base.version) queue.base = result;
+        } else {
+          // No task came back: take the change as made until a newer copy arrives
+          queue.base = target;
+        }
+      } catch (error: any) {
+        if (error?.status === 409 && error?.code === 'version_conflict') {
+          // Changed elsewhere: this edit gives way to the refreshed task; the ones behind it go on
+          try {
+            const fresh = await api.tasks.get(id);
+            if (fresh.version >= queue.base.version) queue.base = fresh;
+            this.snackbarMessage = 'Updated elsewhere — refreshed';
+            setTimeout(() => (this.snackbarMessage = null), 3000);
+          } catch {
+            // The refetch failed too: this edit is dropped on the last copy known
+          }
+        } else {
+          failure = error ?? new Error('Request failed');
         }
       }
-    } catch (error: any) {
-      if (error?.status === 409 && error?.code === 'version_conflict') {
-        // Version conflict: refetch and revert
-        try {
-          const updated = await api.tasks.get(id);
-          const idx = this.tasks.findIndex((t) => t.id === id);
-          if (idx >= 0) {
-            this.tasks[idx] = updated;
-            this.tasks = [...this.tasks];
-          }
-          this.snackbarMessage = 'Updated elsewhere — refreshed';
-          setTimeout(() => (this.snackbarMessage = null), 3000);
-        } catch {
-          // Refetch failed, just revert
-          const idx = this.tasks.findIndex((t) => t.id === id);
-          if (idx >= 0) {
-            this.tasks[idx] = original;
-            this.tasks = [...this.tasks];
-          }
-        }
-      } else {
-        // Other error: revert
-        const idx = this.tasks.findIndex((t) => t.id === id);
-        if (idx >= 0) {
-          this.tasks[idx] = original;
-          this.tasks = [...this.tasks];
-        }
-        throw error;
-      }
-    } finally {
-      if (this.inFlight.get(id) === call) this.inFlight.delete(id);
+      queue.edits.shift();
+      this.showPending(id, queue);
+      if (failure) edit.reject(failure);
+      else edit.resolve();
     }
+    queue.running = false;
+    if (this.pending.get(id) === queue) this.pending.delete(id);
   }
 
   /**

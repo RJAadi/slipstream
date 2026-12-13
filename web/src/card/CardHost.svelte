@@ -53,6 +53,16 @@
     });
   });
 
+  // A new task needs a board to go on
+  $effect(() => {
+    if (cardRequests.create && !app.boards.length) {
+      untrack(() => {
+        cardRequests.create = null;
+        app.toast('Add a board first');
+      });
+    }
+  });
+
   function closed() {
     const was = shown?.id;
     shown = null;
@@ -80,7 +90,7 @@
   {/key}
 {/if}
 
-{#if cardRequests.create}
+{#if cardRequests.create && app.boards.length}
   {#key cardRequests.create}
     <TaskCard
       state={app}

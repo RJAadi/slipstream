@@ -82,19 +82,22 @@
   });
 </script>
 
-<div
-  bind:this={panel}
-  use:portal
-  class="pop"
-  role="dialog"
-  aria-label={label}
-  tabindex="-1"
-  style:left="{pos.left}px"
-  style:top="{pos.top}px"
-  style:width="{width}px"
-  {onkeydown}
->
-  {@render children()}
+<!-- Moved to the card or the body; the hidden placeholder keeps this component's place, so a block holding it never loses track of its own nodes -->
+<div class="portal-home" hidden>
+  <div
+    bind:this={panel}
+    use:portal
+    class="pop"
+    role="dialog"
+    aria-label={label}
+    tabindex="-1"
+    style:left="{pos.left}px"
+    style:top="{pos.top}px"
+    style:width="{width}px"
+    {onkeydown}
+  >
+    {@render children()}
+  </div>
 </div>
 
 <style>

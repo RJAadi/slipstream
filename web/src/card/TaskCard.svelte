@@ -11,20 +11,30 @@
   import './card.css';
   import { onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import type { Alarm, Board, Id, Priority, SortMode, Task } from '@slipstream/shared';
+  import type { Alarm, Board, Id, Priority, Task } from '@slipstream/shared';
   import { effective, rawAttention } from '@slipstream/shared';
   import { api } from '../lib/api.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import { reducedMotion } from '../motion/tokens.ts';
   import { sectorLook } from '../board/sector.ts';
+  import { sortedBy } from '../board/sort.ts';
   import type { ClockOpts } from '../board/when.ts';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
   import Menu, { type MenuEntry } from '../ui/Menu.svelte';
   import { provideCard, type CardEdits } from './context.ts';
-  import { alarmBody, createBody, draftAlarm, draftEdits, draftTask, errorWords, taskEdits } from './edits.ts';
+  import {
+    alarmBody,
+    createBody,
+    draftAlarm,
+    draftEdits,
+    draftTask,
+    errorWords,
+    newTaskBoard,
+    taskEdits,
+  } from './edits.ts';
   import {
     cardFrame,
     cardTop,
@@ -89,17 +99,16 @@
   // Mode is fixed for the card's life
   const creating = untrack(() => mode === 'create');
 
-  const SORT_WORDS: Record<SortMode, string> = {
-    eta: 'ETA',
-    priority: 'priority',
-    blend: 'ETA + priority',
-    manual: 'manual order',
-  };
   const HOUR = 3_600_000;
 
   // ---- The task: live, or the new-task draft ----
 
-  const draftState = $state(creating ? draftTask(untrack(() => draft!), untrack(() => time.now)) : null);
+  // A new task goes on a board that exists (the one asked for, the default, or the first main board)
+  const draftState = $state(
+    creating
+      ? untrack(() => draftTask({ ...draft!, boardId: newTaskBoard(draft!.boardId, app.boards, app.settings) ?? '' }, time.now))
+      : null
+  );
   const draftAlarms = $state({
     list: creating ? (untrack(() => draft?.alarms) ?? []).map((d, i) => draftAlarm(d, i, Date.now())) : ([] as Alarm[]),
   });
@@ -110,7 +119,11 @@
     if (t) lastSeen = t;
     return (t ?? lastSeen)!;
   });
-  const gone = $derived(!creating && (!taskId || !app.tasksById.get(taskId) || !!task.trashedAt || !!task.archivedAt));
+  const gone = $derived(
+    creating
+      ? !app.boards.length
+      : !taskId || !app.tasksById.get(taskId) || !!task.trashedAt || !!task.archivedAt
+  );
 
   const board = $derived<Board>(app.boards.find((b) => b.id === task.boardId) ?? app.boards[0]);
   const sector = $derived(task.sectorId ? app.sectorsById.get(task.sectorId) : undefined);
@@ -205,7 +218,7 @@
   // ---- Header ----
 
   const meta = $derived.by(() => {
-    if (creating) return `New task · sorted by ${SORT_WORDS[board.sortMode]}`;
+    if (creating) return `New task · ${sortedBy(board.sortMode)}`;
     const view = app.boardView(board.id, time.now);
     const pos = view.active.findIndex((t) => t.id === task.id);
     const where =
@@ -216,7 +229,7 @@
           : task.landedAt
             ? 'Landed'
             : 'Not on the board';
-    return `${where} · sorted by ${SORT_WORDS[board.sortMode]}`;
+    return `${where} · ${sortedBy(board.sortMode)}`;
   });
 
   // ---- Menus ----
@@ -358,6 +371,13 @@
 
   async function save() {
     const t = draftState!;
+    // The board may have gone while the form was open: never send an unknown id
+    const boardId = newTaskBoard(t.boardId, app.boards, app.settings);
+    if (!boardId) {
+      app.toast('Add a board first');
+      return;
+    }
+    t.boardId = boardId;
     if (!t.title.trim()) {
       app.toast('Give the task a title first');
       cardEl.querySelector<HTMLTextAreaElement>('.t-call textarea')?.focus();
@@ -407,6 +427,8 @@
   let ex: Explosion | null = null;
   let startTimer: ReturnType<typeof setTimeout> | null = null;
   let returnFocus: HTMLElement | null = null;
+  /** False once the card is unmounted: late callbacks (a finished open, a tick) then do nothing. */
+  let alive = true;
 
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -449,7 +471,7 @@
     });
     const opened = ex;
     opened.opened.then(() => {
-      if (closing || ex !== opened) return;
+      if (!alive || closing || ex !== opened) return;
       settleCard(opened);
       layout(true);
       fitSurface(opened);
@@ -503,7 +525,6 @@
     const strip = from && stripOnScreen(from.strip) ? from.strip : null;
     if (from && !strip) landStrip(from.strip);
     const wait = strip && !reduced ? Math.max(0, LIFT_MS - (performance.now() - from!.liftedAt)) : 0;
-    let alive = true;
     if (wait > 0) startTimer = setTimeout(() => begin(strip), wait);
     else void tick().then(() => alive && begin(strip));
 
@@ -571,112 +592,120 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div
-  bind:this={overlay}
-  use:portal
-  class="xo"
-  class:is-pending={pending}
-  data-sc={look.colorSet}
-  role="dialog"
-  aria-modal="true"
-  aria-label={creating ? 'New task' : task.title}
-  tabindex="-1"
-  onkeydown={onOverlayKey}
->
-  <div bind:this={scrim} class="xo-scrim" role="presentation" onclick={requestClose}></div>
-  <div class="xo-morph"><div bind:this={surface} class="xo-surface"></div></div>
+<!--
+  The card is moved to <body> (portal), but this empty placeholder stays where the
+  card was rendered. The block that owns the card (the host's keyed block) tracks
+  its nodes from first to last; with the moved overlay as its first node, removing
+  the block would walk on through <body> and take unrelated nodes with it.
+-->
+<div class="xo-home" hidden>
+  <div
+    bind:this={overlay}
+    use:portal
+    class="xo"
+    class:is-pending={pending}
+    data-sc={look.colorSet}
+    role="dialog"
+    aria-modal="true"
+    aria-label={creating ? 'New task' : task.title}
+    tabindex="-1"
+    onkeydown={onOverlayKey}
+  >
+    <div bind:this={scrim} class="xo-scrim" role="presentation" onclick={requestClose}></div>
+    <div class="xo-morph"><div bind:this={surface} class="xo-surface"></div></div>
 
-  <div bind:this={cardEl} class="xo-card" onscroll={checkMore}>
-    <button
-      bind:this={avBtn}
-      type="button"
-      class="x-av"
-      data-k="band"
-      aria-label="Sector: {look.name}. Change sector"
-      aria-haspopup="menu"
-      aria-expanded={menu === 'sector'}
-      onclick={() => (menu = menu === 'sector' ? null : 'sector')}
-    >
-      <Icon name={look.icon} size={26} />
-    </button>
-    <div class="x-head" data-chrome>
-      <span class="x-meta">
-        <b>{look.name} · {board.name}</b>
-        <span>{meta}</span>
-      </span>
-      <IconButton
-        bind:el={moreBtn}
-        size="sm"
-        icon="more_vert"
-        ariaLabel="More task actions"
-        ariaHaspopup="menu"
-        ariaExpanded={menu === 'more' || menu === 'move'}
-        onclick={() => (menu = menu === 'more' ? null : 'more')}
-      />
-      <IconButton bind:el={closeBtn} size="sm" icon="close" ariaLabel="Close" title="Close · Esc" onclick={requestClose} />
-    </div>
+    <div bind:this={cardEl} class="xo-card" onscroll={checkMore}>
+      <button
+        bind:this={avBtn}
+        type="button"
+        class="x-av"
+        data-k="band"
+        aria-label="Sector: {look.name}. Change sector"
+        aria-haspopup="menu"
+        aria-expanded={menu === 'sector'}
+        onclick={() => (menu = menu === 'sector' ? null : 'sector')}
+      >
+        <Icon name={look.icon} size={26} />
+      </button>
+      <div class="x-head" data-chrome>
+        <span class="x-meta">
+          <b>{look.name} · {board.name}</b>
+          <span>{meta}</span>
+        </span>
+        <IconButton
+          bind:el={moreBtn}
+          size="sm"
+          icon="more_vert"
+          ariaLabel="More task actions"
+          ariaHaspopup="menu"
+          ariaExpanded={menu === 'more' || menu === 'move'}
+          onclick={() => (menu = menu === 'more' ? null : 'more')}
+        />
+        <IconButton bind:el={closeBtn} size="sm" icon="close" ariaLabel="Close" title="Close · Esc" onclick={requestClose} />
+      </div>
 
-    {#each tiles as spec (spec.k)}
-      {#if spec.kind === 'title'}
-        <Title {spec} />
-      {:else if spec.kind === 'eta'}
-        <Eta {spec} />
-      {:else if spec.kind === 'priority'}
-        <PriorityTile {spec} />
-      {:else if spec.kind === 'checklist'}
-        <Checklist {spec} />
-      {:else if spec.kind === 'state'}
-        <State {spec} />
-      {:else if spec.kind === 'link'}
-        <Link {spec} />
-      {:else if spec.kind === 'alarms'}
-        <Alarms {spec} />
-      {:else if spec.kind === 'notes'}
-        <Notes {spec} />
-      {:else if spec.kind === 'created'}
-        <!-- Without a Repeat tile, Created says whether the task repeats and takes the strip's repeat chip -->
-        <Created {spec} k={hasRepeatTile ? 'created' : 'repeat'} repeatLine={!hasRepeatTile} />
-      {:else if spec.kind === 'progress'}
-        <Progress {spec} />
-      {:else if spec.kind === 'time_tracked'}
-        <TimeTracked {spec} />
-      {:else if spec.kind === 'repeat'}
-        <Repeat {spec} />
-      {:else if spec.kind === 'custom'}
-        <CustomField {spec} />
-      {/if}
-    {/each}
-
-    <div class="x-foot" class:has-more={moreBelow} data-chrome>
-      {#if addable.length}
-        <Button
-          variant="text"
-          icon="add"
-          bind:el={fieldBtn}
-          ariaLabel="Add a field to this task"
-          onclick={() => (menu = menu === 'field' ? null : 'field')}>Field</Button
-        >
-      {/if}
-      <span class="x-hint"><kbd>Esc</kbd> closes · <kbd>1</kbd>–<kbd>4</kbd> set priority</span>
-      {#if creating}
-        <Button variant="text" onclick={requestClose}>Cancel</Button>
-        <Button variant="filled" icon="check" disabled={saving} onclick={save}>Save</Button>
-      {:else}
-        <Button variant="danger" icon="delete" onclick={trash}>Trash</Button>
-        {#if !task.landedAt}
-          {#if holding}
-            <Button variant="outlined" icon="pause_circle" onclick={() => closeThen(() => edits.op('unhold'))}>Stop holding</Button>
-          {:else}
-            <Button variant="outlined" icon="pause_circle" onclick={hold}>Hold 1 h</Button>
-            <Button variant="outlined" icon={task.pinned ? 'keep-fill' : 'keep'} onclick={pin}>{task.pinned ? 'Unpin' : 'Pin'}</Button>
-          {/if}
-          <Button variant="filled" icon="check_circle" onclick={() => closeThen(() => edits.op('land'))}>Land</Button>
+      {#each tiles as spec (spec.k)}
+        {#if spec.kind === 'title'}
+          <Title {spec} />
+        {:else if spec.kind === 'eta'}
+          <Eta {spec} />
+        {:else if spec.kind === 'priority'}
+          <PriorityTile {spec} />
+        {:else if spec.kind === 'checklist'}
+          <Checklist {spec} />
+        {:else if spec.kind === 'state'}
+          <State {spec} />
+        {:else if spec.kind === 'link'}
+          <Link {spec} />
+        {:else if spec.kind === 'alarms'}
+          <Alarms {spec} />
+        {:else if spec.kind === 'notes'}
+          <Notes {spec} />
+        {:else if spec.kind === 'created'}
+          <!-- Without a Repeat tile, Created says whether the task repeats and takes the strip's repeat chip -->
+          <Created {spec} k={hasRepeatTile ? 'created' : 'repeat'} repeatLine={!hasRepeatTile} />
+        {:else if spec.kind === 'progress'}
+          <Progress {spec} />
+        {:else if spec.kind === 'time_tracked'}
+          <TimeTracked {spec} />
+        {:else if spec.kind === 'repeat'}
+          <Repeat {spec} />
+        {:else if spec.kind === 'custom'}
+          <CustomField {spec} />
         {/if}
-      {/if}
-    </div>
-  </div>
+      {/each}
 
-  <div bind:this={ghosts} class="xo-ghosts"></div>
+      <div class="x-foot" class:has-more={moreBelow} data-chrome>
+        {#if addable.length}
+          <Button
+            variant="text"
+            icon="add"
+            bind:el={fieldBtn}
+            ariaLabel="Add a field to this task"
+            onclick={() => (menu = menu === 'field' ? null : 'field')}>Field</Button
+          >
+        {/if}
+        <span class="x-hint"><kbd>Esc</kbd> closes · <kbd>1</kbd>–<kbd>4</kbd> set priority</span>
+        {#if creating}
+          <Button variant="text" onclick={requestClose}>Cancel</Button>
+          <Button variant="filled" icon="check" disabled={saving} onclick={save}>Save</Button>
+        {:else}
+          <Button variant="danger" icon="delete" onclick={trash}>Trash</Button>
+          {#if !task.landedAt}
+            {#if holding}
+              <Button variant="outlined" icon="pause_circle" onclick={() => closeThen(() => edits.op('unhold'))}>Stop holding</Button>
+            {:else}
+              <Button variant="outlined" icon="pause_circle" onclick={hold}>Hold 1 h</Button>
+              <Button variant="outlined" icon={task.pinned ? 'keep-fill' : 'keep'} onclick={pin}>{task.pinned ? 'Unpin' : 'Pin'}</Button>
+            {/if}
+            <Button variant="filled" icon="check_circle" onclick={() => closeThen(() => edits.op('land'))}>Land</Button>
+          {/if}
+        {/if}
+      </div>
+    </div>
+
+    <div bind:this={ghosts} class="xo-ghosts"></div>
+  </div>
 </div>
 
 {#if menu === 'more' && moreBtn}

@@ -220,6 +220,30 @@ describe('state.test.ts', () => {
     expect(state.tasksById.get('task1')).toMatchObject({ values: { pct: 10 }, version: 3 });
   });
 
+  it('a 409 keeps the edits queued behind it and sends them on with the refreshed version', async () => {
+    state.tasks.push(plainTask({ version: 1 }));
+    const conflict = Object.assign(new Error('conflict'), { status: 409, code: 'version_conflict' });
+    let refreshed!: (t: Task) => void;
+    vi.mocked(api.tasks.get).mockReturnValueOnce(new Promise((r) => (refreshed = r)));
+    vi.mocked(api.tasks.patch)
+      .mockRejectedValueOnce(conflict)
+      .mockImplementationOnce(async (_id, body) => plainTask({ ...(body as Partial<Task>), title: 'Elsewhere', version: 6 }));
+    const send = (fields: Partial<Task>) => () =>
+      api.tasks.patch('task1', { ...fields, version: state.tasksById.get('task1')!.version });
+
+    const a = state.optimistic('task1', (t) => (t.title = 'Mine'), send({ title: 'Mine' }));
+    const b = state.optimistic('task1', (t) => (t.priority = 3), send({ priority: 3 }));
+    await vi.waitFor(() => expect(api.tasks.get).toHaveBeenCalled());
+    // The queued edit waits for the refetch rather than going out with the old version
+    expect(api.tasks.patch).toHaveBeenCalledTimes(1);
+    refreshed(plainTask({ title: 'Elsewhere', notes: 'from the other tab', version: 5 }));
+    await Promise.all([a, b]);
+
+    expect(vi.mocked(api.tasks.patch).mock.calls[1][1]).toEqual({ priority: 3, version: 5 });
+    expect(state.tasksById.get('task1')).toMatchObject({ title: 'Elsewhere', priority: 3, version: 6 });
+    expect(state.snackbarMessage).toBe('Updated elsewhere — refreshed');
+  });
+
   it('reload replaces the data and clears the re-bootstrap flag', () => {
     state.apply({ type: 'reset' });
     expect(state.needsBootstrap).toBe(true);

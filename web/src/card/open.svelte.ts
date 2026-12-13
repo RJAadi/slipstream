@@ -13,7 +13,8 @@ import type { AlarmInput } from '../lib/api.ts';
 import { router } from '../lib/router.svelte.ts';
 import { liftStrip, type Origin } from './explode.ts';
 
-export type NewTaskDraft = Partial<TaskDraft> & { boardId: Id; alarms?: AlarmInput[] };
+/** A new task's starting values. Without a (known) board it goes on the default or first main board. */
+export type NewTaskDraft = Partial<TaskDraft> & { boardId?: Id; alarms?: AlarmInput[] };
 
 export interface CreateRequest {
   draft: NewTaskDraft;
@@ -29,6 +30,9 @@ class CardRequests {
 
   /** A strip was clicked: lift it and route to its card. */
   openFromStrip(id: Id, strip: HTMLElement): void {
+    // A second press while this task's card is already on its way (inside the lift) changes nothing
+    const routed = router.route.name === 'task' && router.route.id === id;
+    if (routed || (this.pending?.id === id && performance.now() - this.pending.liftedAt < 1000)) return;
     liftStrip(strip);
     this.pending = { id, strip, liftedAt: performance.now() };
     router.navigate({ name: 'task', id });

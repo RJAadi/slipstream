@@ -108,45 +108,48 @@
   });
 </script>
 
-<div
-  bind:this={menu}
-  use:portal
-  class="menu"
-  class:reduced
-  role="menu"
-  tabindex="-1"
-  aria-label={label}
-  style:left="{pos.left}px"
-  style:top="{pos.top}px"
-  style:transform-origin={pos.origin}
-  {onkeydown}
->
-  {#each entries as entry, i (i)}
-    {#if entry.kind === 'header'}
-      <div class="mh" role="presentation">{entry.text}</div>
-    {:else if entry.kind === 'separator'}
-      <div class="md" role="separator"></div>
-    {:else if entry.kind === 'note'}
-      <div class="menu-note" role="presentation">{entry.text}</div>
-    {:else if entry.checked !== undefined}
-      <button
-        type="button"
-        class="mi sl"
-        class:is-current={entry.checked}
-        role="menuitemradio"
-        aria-checked={entry.checked}
-        onclick={() => choose(entry)}
-      >
-        {#if entry.checked}<Icon name="check" size={20} />{:else}<span class="mi-pad"></span>{/if}
-        <span class="mi-t">{entry.label}</span>
-      </button>
-    {:else}
-      <button type="button" class="mi sl" role="menuitem" onclick={() => choose(entry)}>
-        {#if entry.icon}<span class="mi-i"><Icon name={entry.icon} size={20} /></span>{/if}
-        <span class="mi-t">{entry.label}</span>
-      </button>
-    {/if}
-  {/each}
+<!-- Moved to the body; the hidden placeholder keeps this component's place, so a block holding it never loses track of its own nodes -->
+<div class="portal-home" hidden>
+  <div
+    bind:this={menu}
+    use:portal
+    class="menu"
+    class:reduced
+    role="menu"
+    tabindex="-1"
+    aria-label={label}
+    style:left="{pos.left}px"
+    style:top="{pos.top}px"
+    style:transform-origin={pos.origin}
+    {onkeydown}
+  >
+    {#each entries as entry, i (i)}
+      {#if entry.kind === 'header'}
+        <div class="mh" role="presentation">{entry.text}</div>
+      {:else if entry.kind === 'separator'}
+        <div class="md" role="separator"></div>
+      {:else if entry.kind === 'note'}
+        <div class="menu-note" role="presentation">{entry.text}</div>
+      {:else if entry.checked !== undefined}
+        <button
+          type="button"
+          class="mi sl"
+          class:is-current={entry.checked}
+          role="menuitemradio"
+          aria-checked={entry.checked}
+          onclick={() => choose(entry)}
+        >
+          {#if entry.checked}<Icon name="check" size={20} />{:else}<span class="mi-pad"></span>{/if}
+          <span class="mi-t">{entry.label}</span>
+        </button>
+      {:else}
+        <button type="button" class="mi sl" role="menuitem" onclick={() => choose(entry)}>
+          {#if entry.icon}<span class="mi-i"><Icon name={entry.icon} size={20} /></span>{/if}
+          <span class="mi-t">{entry.label}</span>
+        </button>
+      {/if}
+    {/each}
+  </div>
 </div>
 
 <style>

@@ -1,6 +1,6 @@
 <!--
   A link shown as host and path (it opens in a new tab), or an input to set it.
-  Only http, https and mailto links are accepted.
+  Only http, https and mailto links are accepted, and only those are ever linked.
 -->
 <script lang="ts">
   import Button from '../ui/Button.svelte';
@@ -21,7 +21,10 @@
   let error = $state('');
   let input = $state<HTMLInputElement>();
 
-  const parts = $derived(value ? linkParts(value) : null);
+  // Only a value that passes the same check as typed input becomes a link: a stored
+  // javascript: or data: value (from the API, a backup or a template) stays text
+  const href = $derived(value ? cleanLink(value) : null);
+  const parts = $derived(href ? linkParts(href) : null);
 
   export function edit() {
     text = value ?? '';
@@ -74,17 +77,25 @@
     onblur={commit}
   />
   {#if error}<div class="x-error" role="alert">{error}</div>{/if}
-{:else if value && parts}
-  <a class="x-link" href={value} target="_blank" rel="noopener noreferrer" title="Opens {parts.host} in a new tab">
+{:else if href && parts}
+  <a class="x-link" {href} target="_blank" rel="noopener noreferrer" title="Opens {parts.host} in a new tab">
     <span><b>{parts.host}</b>{#if parts.rest}<small>{parts.rest}</small>{/if}</span>
     <Icon name="open_in_new" size={20} />
   </a>
+{:else if value}
+  <div class="bad">{value}</div>
+  <div class="x-empty">Not an http, https or mailto link, so it doesn’t open.</div>
 {:else}
   <div class="x-empty">{emptyText}</div>
   <Button variant="text" small icon="add" onclick={edit}>Add link</Button>
 {/if}
 
 <style>
+  .bad {
+    font: 500 14px/20px var(--font-ui);
+    overflow-wrap: anywhere;
+  }
+
   .link-input {
     font: 500 14px/24px var(--font-ui);
   }

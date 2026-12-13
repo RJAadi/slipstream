@@ -4,8 +4,9 @@
  * a new task's form edits a local draft until Save.
  */
 
-import type { Alarm, Id, Level, Task, TaskDraft } from '@slipstream/shared';
+import type { Alarm, Board, Id, Level, Settings, Task, TaskDraft } from '@slipstream/shared';
 import { api, ApiError, type AlarmInput } from '../lib/api.ts';
+import { taskChange } from '../lib/rebase.ts';
 import type { AppState } from '../lib/state.svelte.ts';
 import type { CardEdits, TaskFields, TaskOp } from './context.ts';
 
@@ -94,17 +95,19 @@ function call(op: TaskOp, id: Id): Promise<Task> {
 /** Edits for an existing task. `now` and `level` are read when an edit is made. */
 export function taskEdits(app: AppState, id: Id, live: { now: () => number; level: () => Level }): CardEdits {
   const fail = (error: unknown) => app.toast(errorWords(error));
-  const version = () => app.tasksById.get(id)?.version ?? 0;
 
   return {
     creating: false,
 
     async patch(fields: TaskFields) {
+      const before = app.tasksById.get(id);
+      if (!before) return;
+      // Recorded as the change it makes, so it can be replayed onto a newer copy of the task
+      const change = taskChange(before, fields);
+      const keys = Object.keys(fields) as (keyof TaskFields)[];
       try {
-        await app.optimistic(
-          id,
-          (t) => Object.assign(t, fields),
-          () => api.tasks.patch(id, { ...fields, version: version() })
+        await app.optimistic(id, change, (target) =>
+          api.tasks.patch(id, { ...Object.fromEntries(keys.map((k) => [k, target[k]])), version: target.version })
         );
       } catch (error) {
         fail(error);
@@ -225,6 +228,7 @@ export function createBody(t: Task): TaskDraft {
     eta: t.eta,
     etaMode: t.etaMode,
     timerDurationMs: t.timerDurationMs,
+    dueSoonWindowMs: t.dueSoonWindowMs,
     notifyAtEta: t.notifyAtEta,
     priority: t.priority,
     status: t.status,
@@ -261,4 +265,18 @@ export function draftEdits(task: Task, alarms: { list: Alarm[] }, now: () => num
       alarms.list = alarms.list.filter((a) => a.id !== id);
     },
   };
+}
+
+/**
+ * The board a new task is filed on: the one asked for if it exists, else the
+ * default board from settings if that exists, else the first main board (or
+ * the first board at all). Null when there are no boards.
+ */
+export function newTaskBoard(boardId: Id | undefined, boards: Board[], settings: Settings): Id | null {
+  const exists = (id: Id | null | undefined) => !!id && boards.some((b) => b.id === id);
+  if (exists(boardId)) return boardId!;
+  const fallback = settings?.behaviour?.defaultBoardId;
+  if (exists(fallback)) return fallback!;
+  const byPosition = [...boards].sort((a, b) => a.position - b.position);
+  return (byPosition.find((b) => b.placement === 'main') ?? byPosition[0])?.id ?? null;
 }

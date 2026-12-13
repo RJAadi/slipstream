@@ -11,6 +11,7 @@
   import Popover from '../../ui/Popover.svelte';
   import { repeatLabel } from '../../board/face.ts';
   import { useCard } from '../context.ts';
+  import { cleanRule, REPEAT_TIME } from '../repeat.ts';
   import { dayAndTime } from '../format.ts';
   import TileFrame from '../TileFrame.svelte';
   import type { TileSpec } from '../tiles.ts';
@@ -63,13 +64,7 @@
     editing = true;
   }
 
-  function cleaned(r: RepeatRule): RepeatRule {
-    const out: RepeatRule = { freq: r.freq, interval: Math.max(1, Math.floor(r.interval) || 1), anchor: r.anchor };
-    if (r.freq === 'week' && r.weekdays?.length) out.weekdays = [...new Set(r.weekdays)].sort();
-    if (r.freq === 'month' && r.monthDay !== undefined) out.monthDay = r.monthDay;
-    if (withTime && r.time && /^\d{2}:\d{2}$/.test(r.time)) out.time = r.time;
-    return out;
-  }
+  const cleaned = (r: RepeatRule) => cleanRule(r, withTime);
 
   function toggleDay(d: number) {
     const days = new Set(draft.weekdays ?? []);
@@ -176,7 +171,7 @@
       {#if withTime}
         <input
           type="time"
-          value={draft.time ?? '09:00'}
+          value={draft.time ?? REPEAT_TIME}
           aria-label="Time"
           onchange={(e) => (draft = { ...draft, time: (e.currentTarget as HTMLInputElement).value })}
           oninput={(e) => (draft = { ...draft, time: (e.currentTarget as HTMLInputElement).value })}
