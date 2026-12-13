@@ -86,14 +86,17 @@
 
   /**
    * Focus can fall out of the sheet onto the page: the button it was on goes
-   * disabled while its action runs (Back up now, a restore) or goes away. The
-   * keys then still act as inside it.
+   * disabled while its action runs (Back up now, a restore) or goes away, or a
+   * confirm dialog closes onto such a button. It comes back to the sheet, so
+   * the keys and a screen reader stay in the modal and the board's shortcuts
+   * don't act behind it. Closing blurs too, but the route has changed by then.
    */
-  function onWindowKey(e: KeyboardEvent) {
-    if (!open || !sheet) return;
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    onkeydown(e);
+  function onFocusOut(e: FocusEvent) {
+    if (e.relatedTarget) return;
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (open && sheet?.isConnected && (!active || active === document.body)) sheet.focus({ preventScroll: true });
+    });
   }
 
   // Opening puts focus on the current section in the rail; closing (any way: Escape, the route, Back) sends it to the Settings button
@@ -119,7 +122,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onWindowKey} />
+<svelte:document onfocusout={onFocusOut} />
 
 {#if open}
   <div class="st-layer">

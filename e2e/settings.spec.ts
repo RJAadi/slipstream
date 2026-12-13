@@ -69,6 +69,11 @@ test('backup: back up now, download it, change the data, restore the downloaded 
   await expect(sheet.getByText('No backups yet.')).toBeVisible();
   await sheet.getByRole('button', { name: 'Back up now' }).click();
   await expect(snackbar(page).locator('.snackbar-text')).toContainText('Backed up to');
+  // The button went disabled while it ran; the focus is back in the sheet, so a board key does nothing behind it
+  const focusInSheet = () => page.evaluate(() => !!document.activeElement?.closest('.st-sheet'));
+  await expect.poll(focusInSheet).toBe(true);
+  await page.keyboard.press('j');
+  expect(await focusInSheet()).toBe(true);
   const [entry] = await api.get<{ name: string }[]>('/api/backups');
   const row = sheet.locator('.bk-list > li', { hasText: entry.name });
   await expect(row).toBeVisible();
@@ -95,6 +100,7 @@ test('backup: back up now, download it, change the data, restore the downloaded 
   await expect(confirm).toContainText('It replaces all data; a safety backup is taken first.');
   await confirm.getByRole('button', { name: 'Restore file', exact: true }).click();
   await expect(snackbar(page).locator('.snackbar-text')).toContainText('Restored. The data before it is in');
+  await expect.poll(focusInSheet).toBe(true);
 
   await expect.poll(async () => (await api.tasks()).map((t) => t.title)).toEqual(['Renew the lease']);
   // The safety backup holds what the restore replaced
