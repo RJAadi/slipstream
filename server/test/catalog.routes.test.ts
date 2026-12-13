@@ -205,6 +205,62 @@ describe('catalog routes', () => {
     expect(events).toEqual([]);
   });
 
+  it('board delete with non-existent moveTasksTo → 404, nothing changes', async () => {
+    // Create an additional main board so we're not trying to delete the last one
+    const extra = (await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Extra', placement: 'main', sortMode: 'eta', position: 99 },
+    })).json();
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const boardToDelete = boards.find((b: any) => b.id === extra.id);
+    const before = {
+      boards: JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload),
+      tasks: JSON.parse((await app.inject({ method: 'GET', url: '/api/tasks' })).payload),
+    };
+    events.length = 0;
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/api/boards/${boardToDelete.id}?moveTasksTo=no-such-board`,
+      headers: { 'content-type': 'application/json' },
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toMatchObject({ error: 'not_found' });
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload)).toEqual(before.boards);
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/tasks' })).payload)).toEqual(before.tasks);
+    expect(events).toEqual([]);
+  });
+
+  it('board delete with self as moveTasksTo → 400, nothing changes', async () => {
+    // Create an additional main board so we're not trying to delete the last one
+    const extra = (await app.inject({
+      method: 'POST',
+      url: '/api/boards',
+      payload: { name: 'Extra', placement: 'main', sortMode: 'eta', position: 99 },
+    })).json();
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const boardToDelete = boards.find((b: any) => b.id === extra.id);
+    const before = {
+      boards: JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload),
+      tasks: JSON.parse((await app.inject({ method: 'GET', url: '/api/tasks' })).payload),
+    };
+    events.length = 0;
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/api/boards/${boardToDelete.id}?moveTasksTo=${boardToDelete.id}`,
+      headers: { 'content-type': 'application/json' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'invalid_move_target' });
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload)).toEqual(before.boards);
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/tasks' })).payload)).toEqual(before.tasks);
+    expect(events).toEqual([]);
+  });
+
   it('last main board → 400', async () => {
     // Create an additional main board (seed only creates 1 main board)
     const createResponse = await app.inject({

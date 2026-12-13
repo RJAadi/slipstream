@@ -124,6 +124,19 @@ export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): 
     throw new NotFoundError('Board', id);
   }
 
+  // Validate moveTasksTo if provided
+  if (moveTasksTo) {
+    if (moveTasksTo === id) {
+      const error = new Error('Cannot move tasks to the board being deleted') as any;
+      error.statusCode = 400;
+      error.code = 'invalid_move_target';
+      throw error;
+    }
+    if (!boards.some((b) => b.id === moveTasksTo)) {
+      throw new NotFoundError('Board', moveTasksTo);
+    }
+  }
+
   // Check if this is the last main board
   if (boardToDelete.placement === 'main') {
     const mainBoards = boards.filter((b) => b.placement === 'main');
