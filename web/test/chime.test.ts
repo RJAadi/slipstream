@@ -104,6 +104,46 @@ describe('the chime', () => {
     expect(FakeAudio.made[0].tones).toHaveLength(0);
   });
 
+  it('wakes a context the browser suspended (a tab in the background) and plays once it runs, not before', async () => {
+    chime.armChime(page);
+    page.dispatchEvent(new Event('pointerdown'));
+    const ctx = FakeAudio.made[0];
+    ctx.state = 'suspended';
+    const resume = vi.spyOn(ctx, 'resume');
+
+    chime.playChime(0.5);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(ctx.tones).toHaveLength(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.state).toBe('running');
+    expect(ctx.tones.map((t) => t.hz)).toEqual([880, 659.25]);
+    expect(ctx.tones[0].peak).toBeCloseTo(0.2);
+  });
+
+  it('on a page that has had a gesture but no context yet, makes one, wakes it and plays', async () => {
+    FakeAudio.startState = 'suspended';
+    vi.stubGlobal('navigator', { userActivation: { hasBeenActive: true } });
+    chime.playChime(0.7);
+    expect(FakeAudio.made).toHaveLength(1);
+    expect(FakeAudio.made[0].tones).toHaveLength(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(FakeAudio.made[0].tones).toHaveLength(2);
+  });
+
+  it('stays silent when the woken context still isn’t running', async () => {
+    chime.armChime(page);
+    page.dispatchEvent(new Event('pointerdown'));
+    const ctx = FakeAudio.made[0];
+    ctx.state = 'suspended';
+    ctx.resume = () => Promise.resolve();
+    chime.playChime(0.5);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.tones).toHaveLength(0);
+  });
+
   it('skips silently where there is no WebAudio', () => {
     vi.stubGlobal('AudioContext', undefined);
     chime.armChime(page);

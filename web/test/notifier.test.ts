@@ -166,6 +166,24 @@ describe('a notification arriving', () => {
     arrive(notifier, note('n1'));
     expect(app.notifications).toHaveLength(1);
   });
+
+  it('says nothing of one acknowledged before it reached this tab: no snackbar, chime or system notification', () => {
+    // Acknowledged in another tab; this tab has the acknowledged copy, and the stream's older one comes after it
+    const notifier = setup([note('n1', { acknowledgedAt: at(0), version: 2 })]);
+    arrive(notifier, note('n1'));
+    expect(app.snack).toBeNull();
+    expect(deps.chime).not.toHaveBeenCalled();
+    expect(deps.systemNotify).not.toHaveBeenCalled();
+    expect(app.unacknowledged).toHaveLength(0);
+  });
+
+  it('says nothing of one that arrives acknowledged already', () => {
+    const notifier = setup();
+    arrive(notifier, note('n1', { acknowledgedAt: at(0) }));
+    expect(app.snack).toBeNull();
+    expect(deps.chime).not.toHaveBeenCalled();
+    expect(deps.systemNotify).not.toHaveBeenCalled();
+  });
 });
 
 describe('acknowledging', () => {
