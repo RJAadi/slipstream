@@ -328,6 +328,7 @@
         hour12={card.clock.hour12}
         now={card.now}
         withTime={field.type === 'datetime'}
+        future={false}
         quick
         label={field.label}
         onchange={(v) => (pending = v)}

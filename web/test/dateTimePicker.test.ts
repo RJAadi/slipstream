@@ -47,6 +47,16 @@ describe('date and time text', () => {
     ] as const) expect(parseDateText(text, TODAY), text).toBe(date);
     for (const bad of ['', '31/2', '32 Dec', '13/13', 'someday']) expect(parseDateText(bad, TODAY), bad).toBeNull();
   });
+
+  it('reads a past date without a year as this year\'s when it needn\'t be ahead (a date field), and as next year\'s for an ETA', () => {
+    // An ETA, an alarm or a hold is ahead: 4 Jan has passed, so it is next year's
+    expect(parseDateText('4 Jan', TODAY)).toBe('2027-01-04');
+    expect(parseDateText('4/1', TODAY, { future: true })).toBe('2027-01-04');
+    // A date field records any day: 4 Jan is this year's
+    for (const text of ['4 Jan', '4/1', 'Jan 4', 'Sun 4 Jan']) expect(parseDateText(text, TODAY, { future: false }), text).toBe('2026-01-04');
+    expect(parseDateText('20 Dec', TODAY, { future: false })).toBe('2026-12-20');
+    expect(parseDateText('4 Jan 2025', TODAY, { future: false })).toBe('2025-01-04');
+  });
 });
 
 describe('DateTimePicker', () => {
@@ -83,5 +93,28 @@ describe('DateTimePicker', () => {
     expect(onchange).not.toHaveBeenCalled();
     expect(time.getAttribute('aria-invalid')).toBe('true');
     expect(await findByText('Type a time, such as 17:30')).toBeTruthy();
+  });
+
+  it('with no value, a typed date shows the time it is saved with', async () => {
+    const onchange = vi.fn();
+    const { getByRole } = render(DateTimePicker, { props: { value: null, tz: TZ, now: AT, onchange } });
+    const time = getByRole('textbox', { name: 'Time' }) as HTMLInputElement;
+    expect(time.value).toBe('');
+    await fireEvent.input(getByRole('textbox', { name: 'Date' }), { target: { value: '20/12' } });
+    expect(onchange).toHaveBeenLastCalledWith(fromWallClock('2026-12-20', '09:00', TZ));
+    expect(time.value).toBe('09:00');
+  });
+
+  it('with no value and a 12-hour clock, the time it fills in reads 9:00 AM', async () => {
+    const { getByRole } = render(DateTimePicker, { props: { value: null, tz: TZ, now: AT, hour12: true, onchange: vi.fn() } });
+    await fireEvent.input(getByRole('textbox', { name: 'Date' }), { target: { value: '20/12' } });
+    expect((getByRole('textbox', { name: 'Time' }) as HTMLInputElement).value).toBe('9:00 AM');
+  });
+
+  it('a date field (no time, not ahead) keeps a past day in this year', async () => {
+    const onchange = vi.fn();
+    const { getByRole } = render(DateTimePicker, { props: { value: null, tz: TZ, now: AT, withTime: false, future: false, onchange } });
+    await fireEvent.input(getByRole('textbox', { name: 'Date' }), { target: { value: '4 Jan' } });
+    expect(onchange).toHaveBeenLastCalledWith(fromWallClock('2026-01-04', '00:00', TZ));
   });
 });

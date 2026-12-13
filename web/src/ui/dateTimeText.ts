@@ -4,7 +4,8 @@
  * asks for 12 hours) and a date written as the card writes dates, "Sun 13
  * Dec", with the year when it isn't this one. Typed text is read day first,
  * in the forms people write: "20/12", "20 Dec", "Dec 20", "2026-12-20",
- * "tomorrow"; "930", "9:30", "21.30", "9:30 pm".
+ * "tomorrow"; "930", "9:30", "21.30", "9:30 pm". Without a year, a date ahead
+ * (an ETA) that has passed rolls to next year; a plain date field doesn't.
  */
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -53,10 +54,11 @@ function month(word: string): number | null {
 
 /**
  * A typed date as "YYYY-MM-DD", or null when it isn't one. `today` is
- * "YYYY-MM-DD" on the user's clock; a date typed without a year that has
+ * "YYYY-MM-DD" on the user's clock. A date typed without a year is this
+ * year's; when `future` (an ETA, an alarm, a hold: a time ahead), one that has
  * already passed this year means next year's.
  */
-export function parseDateText(text: string, today: string): string | null {
+export function parseDateText(text: string, today: string, { future = true }: { future?: boolean } = {}): string | null {
   const s = text
     .trim()
     .toLowerCase()
@@ -87,6 +89,8 @@ export function parseDateText(text: string, today: string): string | null {
 
   if (y !== null) return iso(y, mo, d);
   const thisYear = iso(ty, mo, d);
+  if (!future) return thisYear;
+  // 29 Feb in a year without one, or a day already gone: next year's
   if (thisYear === null) return iso(ty + 1, mo, d);
   return thisYear < today ? iso(ty + 1, mo, d) : thisYear;
 }

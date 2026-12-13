@@ -22,11 +22,15 @@
     hour12?: boolean;
     /** Show quick picks: in 1 h, today 17:00, tomorrow 09:00, next Monday 09:00. */
     quick?: boolean;
+    /** A time ahead (an ETA, an alarm, a hold): a day typed without a year that has passed is next year's. */
+    future?: boolean;
     label?: string;
     onchange: (value: number | null) => void;
   }
 
-  let { value, tz, now, withTime = true, hour12 = false, quick = false, label = 'Date', onchange }: Props = $props();
+  let { value, tz, now, withTime = true, hour12 = false, quick = false, future = true, label = 'Date', onchange }: Props = $props();
+
+  const DEFAULT_TIME = '09:00';
 
   const uid = $props.id();
   const wall = $derived(value === null ? null : wallClock(value, tz));
@@ -57,7 +61,13 @@
 
   function commit() {
     if (!date) return;
-    const at = fromWallClock(date, withTime ? time || '09:00' : '00:00', tz);
+    // A date with no time yet is saved at 09:00, and the Time field says so
+    if (withTime && !time) {
+      time = DEFAULT_TIME;
+      timeText = formatTimeText(DEFAULT_TIME, hour12);
+      timeBad = false;
+    }
+    const at = fromWallClock(date, withTime ? time : '00:00', tz);
     if (at === null) return;
     sent = at;
     onchange(at);
@@ -65,7 +75,7 @@
 
   function typeDate(text: string) {
     dateText = text;
-    const next = parseDateText(text, today);
+    const next = parseDateText(text, today, { future });
     if (next === null) return;
     dateBad = false;
     if (next !== date) {
@@ -88,7 +98,7 @@
   /** Leaving a field tidies its text, or marks it when it can't be read. */
   function leaveDate() {
     if (!dateText.trim()) return void (dateText = date ? formatDateText(date, today) : '');
-    const next = parseDateText(dateText, today);
+    const next = parseDateText(dateText, today, { future });
     dateBad = next === null;
     if (next !== null) dateText = formatDateText(next, today);
   }
