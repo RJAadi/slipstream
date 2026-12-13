@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { FieldDef, Task } from '@slipstream/shared';
 import { BUILTIN_FIELDS, FLUENT_COLOR_KEYS } from '@slipstream/shared';
-import { chipSegment, faceChips, repeatLabel, LINK_FACE_ID } from '../src/board/face.ts';
+import { chipSegment, faceChips, repeatLabel, repeatPhrase, LINK_FACE_ID } from '../src/board/face.ts';
 import { FLUENT_PRIMARY } from '../src/theme/fluent.ts';
 
 const meta = { owner: 'local', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1 };
@@ -144,6 +144,19 @@ describe('repeatLabel', () => {
     expect(repeatLabel({ freq: 'week', interval: 2, anchor: 'eta' })).toBe('Every 2 weeks');
     expect(repeatLabel({ freq: 'week', interval: 1, weekdays: [1, 2, 3, 4, 5], anchor: 'eta' })).toBe('Weekdays');
     expect(repeatLabel({ freq: 'week', interval: 1, weekdays: [4, 1], anchor: 'eta' })).toBe('Mon, Thu');
+  });
+
+  it('names the days of a rule that skips weeks', () => {
+    expect(repeatLabel({ freq: 'week', interval: 2, weekdays: [1], anchor: 'eta' })).toBe('Every 2 weeks on Mon');
+    expect(repeatLabel({ freq: 'week', interval: 3, weekdays: [0, 4, 1], anchor: 'eta' })).toBe('Every 3 weeks on Mon, Thu, Sun');
+    expect(repeatLabel({ freq: 'week', interval: 2, weekdays: [5, 4, 3, 2, 1], anchor: 'eta' })).toBe('Every 2 weeks on weekdays');
+  });
+
+  it('reads inside a sentence with the day names kept', () => {
+    expect(repeatPhrase({ freq: 'week', interval: 1, anchor: 'eta' })).toBe('weekly');
+    expect(repeatPhrase({ freq: 'week', interval: 1, weekdays: [1, 2, 3, 4, 5], anchor: 'eta' })).toBe('weekdays');
+    expect(repeatPhrase({ freq: 'week', interval: 1, weekdays: [4, 1], anchor: 'eta' })).toBe('Mon, Thu');
+    expect(repeatPhrase({ freq: 'week', interval: 2, weekdays: [1], anchor: 'eta' })).toBe('every 2 weeks on Mon');
   });
 });
 

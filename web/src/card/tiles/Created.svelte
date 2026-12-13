@@ -5,7 +5,7 @@
 <script lang="ts">
   import { formatClock } from '@slipstream/shared';
   import Icon from '../../ui/Icon.svelte';
-  import { repeatLabel } from '../../board/face.ts';
+  import { repeatPhrase } from '../../board/face.ts';
   import { useCard } from '../context.ts';
   import { dayAndTime, dayWord } from '../format.ts';
   import TileFrame from '../TileFrame.svelte';
@@ -26,7 +26,7 @@
   const updated = $derived(Date.parse(card.task.updatedAt));
   const second = $derived.by(() => {
     if (card.edit.creating) return 'Not saved yet';
-    if (repeatLine) return card.task.repeat ? `Repeats ${repeatLabel(card.task.repeat).toLowerCase()}` : 'Does not repeat';
+    if (repeatLine) return card.task.repeat ? `Repeats ${repeatPhrase(card.task.repeat)}` : 'Does not repeat';
     return updated > created + 60_000 ? `Changed ${dayAndTime(updated, card.now, card.clock)}` : 'No changes yet';
   });
 </script>

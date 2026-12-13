@@ -27,16 +27,27 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const UNIT = { day: 'day', week: 'week', month: 'month' } as const;
 const SIMPLE = { day: 'Daily', week: 'Weekly', month: 'Monthly' } as const;
 
-/** A repeat rule in plain words: "Weekly", "Every 3 days", "Weekdays", "Mon, Thu". */
+/**
+ * A repeat rule in plain words: "Weekly", "Every 3 days", "Weekdays", "Mon, Thu",
+ * "Every 2 weeks on Mon".
+ */
 export function repeatLabel(rule: RepeatRule): string {
   const days = rule.freq === 'week' && rule.weekdays?.length ? [...new Set(rule.weekdays)].sort() : null;
-  if (days && rule.interval === 1) {
-    if (days.join() === '1,2,3,4,5') return 'Weekdays';
+  const every = `Every ${rule.interval} ${UNIT[rule.freq]}s`;
+  if (days) {
+    const weekdays = days.join() === '1,2,3,4,5';
     // Monday-first, the way people read a week
-    return [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAYS[d]).join(', ');
+    const named = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAYS[d]).join(', ');
+    if (rule.interval === 1) return weekdays ? 'Weekdays' : named;
+    return `${every} on ${weekdays ? 'weekdays' : named}`;
   }
-  if (rule.interval === 1) return SIMPLE[rule.freq];
-  return `Every ${rule.interval} ${UNIT[rule.freq]}s`;
+  return rule.interval === 1 ? SIMPLE[rule.freq] : every;
+}
+
+/** The repeat label inside a sentence ("Repeats every 2 weeks on Mon"): lower case, but day names kept. */
+export function repeatPhrase(rule: RepeatRule): string {
+  const label = repeatLabel(rule);
+  return WEEKDAYS.some((day) => label.startsWith(day)) ? label : label[0].toLowerCase() + label.slice(1);
 }
 
 function hostOf(url: string): string {

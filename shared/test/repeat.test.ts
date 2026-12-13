@@ -183,4 +183,56 @@ describe('nextOccurrence', () => {
     // 2026-12-20 14:30 CET = 2026-12-20T13:30Z
     expect(result).toBe('2026-12-20T13:30:00.000Z');
   });
+
+  describe('weekly on chosen days, every n weeks', () => {
+    const AMS = 'Europe/Amsterdam';
+    // 09:00 in Amsterdam on a winter day, as UTC
+    const nine = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 8, 0, 0);
+    const next = (rule: RepeatRule, prevEta: number, landedAt = prevEta + 30 * 60_000) =>
+      nextOccurrence(rule, { prevEta, landedAt, tz: AMS });
+    const weekly = (interval: number, weekdays: number[]): RepeatRule => ({ freq: 'week', interval, weekdays, anchor: 'eta' });
+
+    test('every 2 weeks on Monday skips a week', () => {
+      // Mon 2026-12-14 → Mon 2026-12-28
+      expect(next(weekly(2, [1]), nine(2026, 12, 14))).toBe('2026-12-28T08:00:00.000Z');
+    });
+
+    test('every 2 weeks on Mon and Thu: Thu that week, then Mon two weeks on', () => {
+      const rule = weekly(2, [4, 1]);
+      expect(next(rule, nine(2026, 12, 14))).toBe('2026-12-17T08:00:00.000Z');
+      expect(next(rule, nine(2026, 12, 17))).toBe('2026-12-28T08:00:00.000Z');
+    });
+
+    test('every 3 weeks on Wednesday', () => {
+      expect(next(weekly(3, [3]), nine(2026, 12, 16))).toBe('2027-01-06T08:00:00.000Z');
+    });
+
+    test('every 3 weeks on Tue and Fri: from Friday to the Tuesday three weeks on', () => {
+      const rule = weekly(3, [2, 5]);
+      expect(next(rule, Date.UTC(2026, 11, 15, 8))).toBe('2026-12-18T08:00:00.000Z');
+      expect(next(rule, nine(2026, 12, 18))).toBe('2027-01-05T08:00:00.000Z');
+    });
+
+    test('every 2 weeks on Monday keeps 09:00 across the spring DST change', () => {
+      // Mon 2026-03-23 09:00 CET → Mon 2026-04-06 09:00 CEST
+      expect(next(weekly(2, [1]), Date.UTC(2026, 2, 23, 8, 0, 0))).toBe('2026-04-06T07:00:00.000Z');
+    });
+
+    test('counts from the anchor week when the anchor is on another day', () => {
+      // Wed 2026-12-16: that week's Monday has passed, so the Monday two weeks on
+      expect(next(weekly(2, [1]), nine(2026, 12, 16))).toBe('2026-12-28T08:00:00.000Z');
+    });
+
+    test('weeks run Monday to Sunday', () => {
+      const rule = weekly(2, [0, 1]);
+      // Mon 2026-12-14 → Sun 2026-12-20, the same week → Mon 2026-12-28
+      expect(next(rule, nine(2026, 12, 14))).toBe('2026-12-20T08:00:00.000Z');
+      expect(next(rule, nine(2026, 12, 20))).toBe('2026-12-28T08:00:00.000Z');
+    });
+
+    test('a late landing keeps the fortnightly rhythm', () => {
+      // Due Mon 2026-11-30, landed Tue 2026-12-15: 12-14 has passed, so 12-28
+      expect(next(weekly(2, [1]), nine(2026, 11, 30), Date.UTC(2026, 11, 15, 12))).toBe('2026-12-28T08:00:00.000Z');
+    });
+  });
 });

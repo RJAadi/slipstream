@@ -36,7 +36,7 @@ function stepForward(date: TZDate, rule: RepeatRule, tz: string): TZDate {
   } else if (rule.freq === 'week') {
     if (rule.weekdays && rule.weekdays.length > 0) {
       // Find the next matching weekday
-      next = findNextWeekday(date, rule.weekdays, tz);
+      next = findNextWeekday(date, rule.weekdays, rule.interval);
     } else {
       next = addWeeks(date, rule.interval);
     }
@@ -80,21 +80,21 @@ function stepForward(date: TZDate, rule: RepeatRule, tz: string): TZDate {
   return next;
 }
 
-function findNextWeekday(date: TZDate, weekdays: number[], tz: string): TZDate {
-  // Sort weekdays
-  const sortedWeekdays = [...weekdays].sort((a, b) => a - b);
-  const currentDay = getDay(date);
+/** A weekday's place in a week that runs Monday (0) to Sunday (6). */
+const mondayFirst = (day: number) => (day + 6) % 7;
 
-  // Try to find the next weekday in the same week
-  const nextInWeek = sortedWeekdays.find((day) => day > currentDay);
+/**
+ * The next chosen weekday after `date`: later in the same week (Monday to
+ * Sunday), else the first chosen day `interval` weeks on, so "every 2 weeks on
+ * Monday and Thursday" skips the week between. Weeks count from the anchor's.
+ */
+function findNextWeekday(date: TZDate, weekdays: number[], interval: number): TZDate {
+  const days = [...new Set(weekdays)].map(mondayFirst).sort((a, b) => a - b);
+  const current = mondayFirst(getDay(date));
 
-  if (nextInWeek !== undefined) {
-    const daysToAdd = nextInWeek - currentDay;
-    return addDays(date, daysToAdd);
-  }
+  const laterThisWeek = days.find((day) => day > current);
+  if (laterThisWeek !== undefined) return addDays(date, laterThisWeek - current);
 
-  // Otherwise, go to the first weekday of next week
-  const firstWeekday = sortedWeekdays[0];
-  const daysToAdd = 7 - currentDay + firstWeekday;
-  return addDays(date, daysToAdd);
+  // Back to this week's Monday, on by `interval` weeks, then to the first chosen day
+  return addDays(date, -current + 7 * interval + days[0]);
 }

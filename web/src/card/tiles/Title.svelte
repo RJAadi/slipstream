@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte';
-  import { repeatLabel } from '../../board/face.ts';
+  import { repeatPhrase } from '../../board/face.ts';
   import { formatLinger, whenShort } from '../../board/when.ts';
   import { autosize } from '../autosize.ts';
   import { useCard } from '../context.ts';
@@ -41,7 +41,7 @@
           : 'In progress'
       );
     } else parts.push(card.edit.creating ? 'New task' : 'To do');
-    if (t.repeat) parts.push(`repeats ${repeatLabel(t.repeat).toLowerCase()}`);
+    if (t.repeat) parts.push(`repeats ${repeatPhrase(t.repeat)}`);
     return parts.join(' · ');
   });
 
