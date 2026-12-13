@@ -70,59 +70,75 @@ describe('app', () => {
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     const port = (app.server.address() as any).port;
 
-    // Open SSE connection
-    const eventSource = new Promise<any>((resolve, reject) => {
-      let buffer = '';
+    // AbortController for cleanup
+    const abortController = new AbortController();
 
-      fetch(`http://127.0.0.1:${port}/api/events`)
-        .then(response => {
-          if (!response.body) {
-            reject(new Error('No response body'));
-            return;
-          }
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
+    try {
+      // Open SSE connection
+      const eventSource = new Promise<any>((resolve, reject) => {
+        let buffer = '';
+        let connected = false;
 
-          const readChunk = (): void => {
-            reader.read().then(({ done, value }) => {
-              if (done) return;
+        fetch(`http://127.0.0.1:${port}/api/events`, { signal: abortController.signal })
+          .then(response => {
+            if (!response.body) {
+              reject(new Error('No response body'));
+              return;
+            }
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
 
-              buffer += decoder.decode(value, { stream: true });
-              const lines = buffer.split('\n\n');
-              buffer = lines.pop() || '';
+            const readChunk = (): void => {
+              reader.read().then(({ done, value }) => {
+                if (done) return;
 
-              for (const line of lines) {
-                if (line.startsWith('data: ')) {
-                  const data = JSON.parse(line.slice(6));
-                  resolve(data);
-                  reader.cancel();
-                  return;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n\n');
+                buffer = lines.pop() || '';
+
+                for (const line of lines) {
+                  if (line.startsWith(': ')) {
+                    // Connection established
+                    connected = true;
+                    continue;
+                  }
+                  if (line.startsWith('data: ')) {
+                    const data = JSON.parse(line.slice(6));
+                    resolve(data);
+                    return;
+                  }
                 }
-              }
 
-              readChunk();
-            }).catch(reject);
-          };
+                readChunk();
+              }).catch(reject);
+            };
 
-          readChunk();
-        })
-        .catch(reject);
-    });
+            readChunk();
+          })
+          .catch(reject);
+      });
 
-    // Create a sector
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/sectors',
-      payload: { name: 'Test', color: 'teal', position: 0 },
-    });
+      // Wait a bit for connection to establish
+      await new Promise(resolve => setTimeout(resolve, 100));
 
-    expect(createResponse.statusCode).toBe(200);
+      // Create a sector via real HTTP
+      const createResponse = await fetch(`http://127.0.0.1:${port}/api/sectors`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Test', color: 'teal', position: 0 }),
+      });
 
-    // Wait for the SSE event
-    const event = await eventSource;
-    expect(event.type).toBe('upsert');
-    expect(event.entity).toBe('sector');
-    expect(event.data.name).toBe('Test');
+      expect(createResponse.status).toBe(200);
+
+      // Wait for the SSE event
+      const event = await eventSource;
+      expect(event.type).toBe('upsert');
+      expect(event.entity).toBe('sector');
+      expect(event.data.name).toBe('Test');
+    } finally {
+      // Clean up
+      abortController.abort();
+    }
   });
 
   it('unknown /api route 404 JSON; non-api GET serves index.html', async () => {

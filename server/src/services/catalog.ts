@@ -37,7 +37,7 @@ export function deleteField(db: DatabaseSync, id: Id, clock: Clock): void {
     if (task.values[id] !== undefined) {
       const newValues = { ...task.values };
       delete newValues[id];
-      db.prepare('UPDATE task SET values = ?, updated_at = ?, version = version + 1 WHERE id = ?')
+      db.prepare('UPDATE task SET "values" = ?, updated_at = ?, version = version + 1 WHERE id = ?')
         .run(JSON.stringify(newValues), now, task.id);
     }
   }
@@ -91,9 +91,14 @@ export function deleteBoard(db: DatabaseSync, id: Id, moveTasksTo: Id | null, cl
     db.prepare('UPDATE task SET board_id = ?, updated_at = ?, version = version + 1 WHERE board_id = ?')
       .run(moveTasksTo, now, id);
   } else {
-    // Trash tasks
-    db.prepare('UPDATE task SET trashed_at = ?, updated_at = ?, version = version + 1 WHERE board_id = ? AND trashed_at IS NULL')
-      .run(now, now, id);
+    // Trash tasks: mark as trashed and move to first remaining board (FK constraint requires board_id)
+    const remainingBoards = boards.filter(b => b.id !== id);
+    if (remainingBoards.length === 0) {
+      throw new Error('Cannot delete last board');
+    }
+    const targetBoard = remainingBoards[0];
+    db.prepare('UPDATE task SET board_id = ?, trashed_at = ?, updated_at = ?, version = version + 1 WHERE board_id = ? AND trashed_at IS NULL')
+      .run(targetBoard.id, now, now, id);
   }
 
   // Delete the board

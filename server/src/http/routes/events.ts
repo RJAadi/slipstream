@@ -21,6 +21,9 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       'Connection': 'keep-alive',
     });
 
+    // Send initial comment to establish connection
+    raw.write(': connected\n\n');
+
     // Subscribe to bus
     const unsubscribe = bus.subscribe((event: ServerEvent) => {
       raw.write(`data: ${JSON.stringify(event)}\n\n`);
