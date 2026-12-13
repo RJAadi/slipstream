@@ -1,6 +1,9 @@
 Material Symbols
 Apache License 2.0
 
+material-symbols.svg is a subset of Material Symbols (Outlined, weight 400),
+taken from @material-symbols/svg-400 0.51.0 and stored as SVG <symbol>s.
+
 Copyright 2023 Google LLC
 
 Licensed under the Apache License, Version 2.0 (the "License");

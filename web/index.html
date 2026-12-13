@@ -6,18 +6,7 @@
   <title>Slipstream</title>
 </head>
 <body>
-  <!-- Material Symbols sprite -->
-  <div id="icon-sprite-container"></div>
-
   <div id="app"></div>
   <script type="module" src="/src/main.ts"></script>
-  <script>
-    // Load icon sprite inline
-    fetch('/icons.svg')
-      .then(r => r.text())
-      .then(svg => {
-        document.getElementById('icon-sprite-container').innerHTML = svg;
-      });
-  </script>
 </body>
 </html>
