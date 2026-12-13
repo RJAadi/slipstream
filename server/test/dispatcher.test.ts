@@ -138,7 +138,30 @@ describe('dispatcher', () => {
       quiet: false,
     });
 
+    // Urgent bypasses quiet hours for every channel when allowed, so the flag
+    // clients use to hold back browser notifications follows suit.
+    clock.set(AT_2330_UTC);
+    const urgent = addTask({ title: 'Server down', priority: 3 });
+    const urgentNote = notify(urgent);
+    await dispatcher.deliver(urgentNote, urgent);
+    expect(events).toContainEqual({
+      type: 'notification',
+      data: expect.objectContaining({ id: urgentNote.id }),
+      quiet: false,
+    });
+
+    updateSettings((s) => ({ ...s, quietHours: { ...s.quietHours, allowUrgent: false } }));
+    const heldNote = notify(urgent);
+    await dispatcher.deliver(heldNote, urgent);
+    expect(events).toContainEqual({
+      type: 'notification',
+      data: expect.objectContaining({ id: heldNote.id }),
+      quiet: true,
+    });
+    expect(calls).toHaveLength(2);
+
     // Still emitted in-app when no ntfy channel is enabled.
+    clock.set(Date.UTC(2026, 11, 15, 12, 0));
     const channel = channelsRepo.list(db)[0];
     channelsRepo.update(db, channel.id, { enabled: false }, channel.version, iso(clock.now()));
     const offline = notify(task);
@@ -148,7 +171,7 @@ describe('dispatcher', () => {
       data: expect.objectContaining({ id: offline.id }),
       quiet: false,
     });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
   it('sends click and acknowledge URLs only when PUBLIC_URL is set', async () => {

@@ -1,10 +1,12 @@
 /**
  * Dispatcher: delivers a stored notification on every channel.
  *
- * In-app delivery is the SSE `notification` event and always happens; its
- * `quiet` flag tells clients to hold back browser notifications. ntfy is sent
- * when the channel is enabled, outside quiet hours, or for Urgent tasks when
- * quiet hours allow them. Each ntfy attempt is recorded in `deliveries`.
+ * In-app delivery is the SSE `notification` event and always happens. Its
+ * `quiet` flag is the single source of truth for push-style channels: it is
+ * true inside quiet hours, except for Urgent tasks when quiet hours allow
+ * them. Clients hold back browser notifications when it is set, and ntfy is
+ * sent only when the channel is enabled and it is not set. Each ntfy attempt
+ * is recorded in `deliveries`.
  */
 
 import type { DatabaseSync } from '../db/db.ts';
@@ -85,15 +87,13 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   async function deliver(n: Notification, task: Task | null): Promise<void> {
     const settings = settingsRepo.get(db);
     const tz = effectiveTimeZone(settings, deps.tz);
-    const quiet = isQuiet(clock.now(), settings.quietHours, tz);
+    const urgentAllowed = settings.quietHours.allowUrgent && task?.priority === URGENT;
+    const quiet = isQuiet(clock.now(), settings.quietHours, tz) && !urgentAllowed;
 
     bus.emit({ type: 'notification', data: n, quiet });
 
     const channel = channelsRepo.findByType(db, 'ntfy');
-    if (!channel?.enabled) return;
-
-    const urgentAllowed = settings.quietHours.allowUrgent && task?.priority === URGENT;
-    if (quiet && !urgentAllowed) return;
+    if (!channel?.enabled || quiet) return;
 
     const result = await sendNtfy(
       channel.config,

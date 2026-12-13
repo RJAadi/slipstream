@@ -96,6 +96,30 @@ describe('notification and channel routes', () => {
       expect(missing.statusCode).toBe(404);
     });
 
+    it('acknowledging an acknowledged notification again changes nothing', async () => {
+      const task = addTask();
+      const note = addNotification({ taskId: task.id });
+      const token = signAck(note.id, secretsRepo.get(db, 'server_secret')!);
+
+      await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack` });
+      const acked = tasksRepo.get(db, task.id);
+      const eventCount = events.length;
+      clock.advance(60_000);
+
+      const again = await app.inject({ method: 'POST', url: `/api/notifications/${note.id}/ack` });
+      expect(again.statusCode).toBe(200);
+      expect(again.json()).toMatchObject({ id: note.id, acknowledgedAt: iso(T0) });
+      // An ntfy double tap on the Acknowledge action.
+      for (let i = 0; i < 2; i++) {
+        expect((await app.inject({ method: 'POST', url: `/api/ack/${token}` })).statusCode).toBe(200);
+      }
+
+      const after = tasksRepo.get(db, task.id);
+      expect(after.version).toBe(acked.version);
+      expect(after.ackAt).toBe(acked.ackAt);
+      expect(events).toHaveLength(eventCount);
+    });
+
     it('POST /api/notifications/ack-all acknowledges every open notification', async () => {
       const a = addTask({ title: 'A' });
       const b = addTask({ title: 'B' });

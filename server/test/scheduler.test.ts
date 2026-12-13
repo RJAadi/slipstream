@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTestDb } from './helpers.ts';
 import { seed } from '../src/seed.ts';
 import { EventBus } from '../src/events.ts';
-import { fakeClock } from '../src/scheduler/clock.ts';
+import { fakeClock, serverTimeZone } from '../src/scheduler/clock.ts';
 import { createScheduler } from '../src/scheduler/scheduler.ts';
 import { createDispatcher } from '../src/notify/dispatcher.ts';
 import { createTaskService } from '../src/services/tasks.ts';
@@ -41,9 +41,9 @@ describe('scheduler', () => {
     db.close();
   });
 
-  function makeScheduler() {
-    const dispatcher = createDispatcher({ db, bus, clock, publicUrl: null, tz: 'UTC' });
-    return createScheduler({ db, bus, clock, dispatcher, tz: 'UTC' });
+  function makeScheduler(tz = 'UTC') {
+    const dispatcher = createDispatcher({ db, bus, clock, publicUrl: null, tz });
+    return createScheduler({ db, bus, clock, dispatcher, tz });
   }
 
   function addTask(draft: Partial<Task>): Task {
@@ -265,6 +265,82 @@ describe('scheduler', () => {
     expect((await runAt(scheduler, T0 + 40 * MIN)).reNotified).toBe(1);
   });
 
+  it('changing the repeat interval mid-ring keeps repeating', async () => {
+    const setRepeat = (ms: number) => {
+      const settings = settingsRepo.get(db);
+      settingsRepo.put(db, { ...settings, attention: { ...settings.attention, alarmRepeatMs: ms } });
+    };
+    setRepeat(5 * MIN);
+    const task = addTask({ title: 'Take meds' });
+    addAlarm(task, { kind: 'at', at: iso(T0 + 5 * MIN) });
+    const scheduler = makeScheduler();
+
+    await runAt(scheduler, T0 + 5 * MIN);
+    for (const at of [10, 15, 20]) {
+      expect((await runAt(scheduler, T0 + at * MIN)).reNotified).toBe(1);
+    }
+
+    // Repeat 2 of the 10 min cadence is not repeat 2 of the 5 min one.
+    setRepeat(10 * MIN);
+    expect((await runAt(scheduler, T0 + 25 * MIN)).reNotified).toBe(1);
+    expect((await runAt(scheduler, T0 + 30 * MIN)).reNotified).toBe(0);
+    expect((await runAt(scheduler, T0 + 35 * MIN)).reNotified).toBe(1);
+  });
+
+  it('a failing trigger is logged and skipped; later steps run and committed notifications are delivered', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ring = addTask({ title: 'Ring' });
+    addAlarm(ring, { kind: 'at', at: iso(T0 + MIN) });
+    // A malformed row: formatting its ETA throws in steps 1 and 2.
+    const broken = addTask({ title: 'Broken', eta: 'not-a-date' });
+    addAlarm(broken, { kind: 'before_eta', offsetMs: MIN });
+    const stuck = addTask({ title: 'Stuck', holdUntil: iso(T0 + MIN) });
+    const wakes = addTask({ title: 'Wakes', holdUntil: iso(T0 + MIN) });
+    const done = addTask({ title: 'Done', status: 'landed', landedAt: iso(T0 - 3 * HOUR) });
+    // An injected storage failure for one row in step 4.
+    db.exec(`CREATE TRIGGER fail_wake BEFORE UPDATE OF hold_until ON task
+      WHEN OLD.id = '${stuck.id}' BEGIN SELECT RAISE(ABORT, 'injected failure'); END`);
+
+    try {
+      const report = await runAt(makeScheduler(), T0 + 2 * MIN);
+
+      expect(report).toMatchObject({ fired: 1, woke: 1, archived: 1 });
+      const [note] = rowsFor(ring.id);
+      expect(events).toContainEqual({
+        type: 'notification',
+        data: expect.objectContaining({ id: note.id }),
+        quiet: false,
+      });
+      expect(rowsFor(broken.id)).toHaveLength(0);
+      expect(tasksRepo.get(db, stuck.id).holdUntil).toBe(iso(T0 + MIN));
+      expect(tasksRepo.get(db, wakes.id).holdUntil).toBeNull();
+      expect(tasksRepo.get(db, done.id).archivedAt).toBe(iso(T0 + 2 * MIN));
+      expect(errors).toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('fires normally when the server zone is not a valid IANA name', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const task = addTask({ title: 'Call home', eta: iso(T0 + 30 * MIN) });
+    addAlarm(task, { kind: 'before_eta', offsetMs: 0 });
+
+    try {
+      const report = await runAt(makeScheduler(':/etc/localtime'), T0 + 30 * MIN + 10_000);
+
+      expect(report.fired).toBe(2);
+      expect(rowsFor(task.id).map((n) => n.message).sort()).toEqual([
+        expect.stringMatching(/^Call home is overdue \(ETA \d{1,2}:\d{2}( [AP]M)?\)$/),
+        expect.stringMatching(/^Call home — ETA \d{1,2}:\d{2}( [AP]M)?$/),
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(':/etc/localtime'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('start arms a precise timeout to the next due instant, and poke runs promptly', async () => {
     const tea = addTask({ title: 'Tea', eta: iso(T0 + 5 * MIN + 3000) });
     const scheduler = makeScheduler();
@@ -288,5 +364,20 @@ describe('scheduler', () => {
     expect(rowsFor(late.id)).toHaveLength(1);
 
     await scheduler.stop();
+  });
+});
+
+describe('serverTimeZone', () => {
+  it('keeps a valid zone and replaces an invalid one with a valid fallback', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(serverTimeZone('Europe/Amsterdam')).toBe('Europe/Amsterdam');
+      const fallback = serverTimeZone('CET-1CEST');
+      expect(fallback).not.toBe('CET-1CEST');
+      expect(() => new Intl.DateTimeFormat('en-US', { timeZone: fallback })).not.toThrow();
+      expect(fallback.length).toBeGreaterThan(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

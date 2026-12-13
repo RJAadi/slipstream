@@ -9,7 +9,7 @@ import { openDb, migrate } from './db/db.ts';
 import { seed } from './seed.ts';
 import { buildApp } from './http/app.ts';
 import { EventBus } from './events.ts';
-import { systemClock } from './scheduler/clock.ts';
+import { systemClock, serverTimeZone } from './scheduler/clock.ts';
 import { createScheduler } from './scheduler/scheduler.ts';
 import { createDispatcher } from './notify/dispatcher.ts';
 
@@ -32,7 +32,7 @@ async function main() {
 
   // Scheduler and notification delivery
   const bus = new EventBus();
-  const tz = config.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = serverTimeZone(config.tz);
   const dispatcher = createDispatcher({ db, bus, clock: systemClock, publicUrl: config.publicUrl, tz });
   const scheduler = createScheduler({ db, bus, clock: systemClock, dispatcher, tz });
 

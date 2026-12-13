@@ -1,9 +1,11 @@
 /**
  * Notification service: acknowledgements.
  *
- * Acknowledging a notification acknowledges its task (ackLevel, fired alarms
- * and all of the task's notifications), so an "Acknowledge" from any device or
- * from ntfy stops the pulse and the alarm repeats everywhere.
+ * Acknowledging an open notification acknowledges its task (ackLevel, fired
+ * alarms and all of the task's notifications), so an "Acknowledge" from any
+ * device or from ntfy stops the pulse and the alarm repeats everywhere.
+ * Acknowledging one that is already acknowledged changes nothing, so a repeat
+ * (an ntfy double tap) doesn't bump the task's version under an open editor.
  */
 
 import type { DatabaseSync } from '../db/db.ts';
@@ -40,9 +42,10 @@ export function createNotificationService(deps: NotificationServiceDeps) {
 
   function ack(id: Id): Notification {
     const notification = notificationsRepo.get(db, id);
+    if (notification.acknowledgedAt) return notification;
     if (notification.taskId) {
       tasks.ack(notification.taskId);
-    } else if (!notification.acknowledgedAt) {
+    } else {
       ackLoose([notification]);
     }
     return notificationsRepo.get(db, id);
