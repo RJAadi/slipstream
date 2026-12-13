@@ -80,9 +80,10 @@
   grid-row: 1;
   align-self: center;
   justify-self: start;
-  /* Stays where it rests (the card's 14 px top padding, then 4 px into the 56 px head row), above the head's fill */
+  /* Stays where it rests, 4 px into the 56 px head row (a sticky offset counts from inside the card's
+     padding), above the head's fill */
   position: sticky;
-  top: 18px;
+  top: 4px;
   z-index: 3;
   display: grid;
   place-items: center;
@@ -99,15 +100,17 @@
    padding to its edges; scrolled, it takes the card's fill and goes over the tiles passing under it, with a
    rule that says there is more above. At rest it stacks and paints as it always has (the explode too) */
 .xo .x-head {
+  /* Its fill reaches up over the card's 14 px top padding (margin and padding), and it sticks with that
+     fill at the card's top edge: a sticky offset counts from inside the padding, as the footer's does */
   position: sticky;
-  top: 0;
+  top: -14px;
   grid-column: 1 / -1;
   grid-row: 1;
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 56px;
+  min-height: 70px;
   margin: -14px -20px 0;
   padding: 14px 20px 0 80px;
   transition: box-shadow var(--dur-short4) linear;

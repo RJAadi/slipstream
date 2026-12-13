@@ -40,6 +40,18 @@ test('the card head, with Close, stays in view as a long card scrolls, with a ru
   const rest = await head(page);
   expect(rest).toMatchObject({ sector: { shown: true }, more: { shown: true }, close: { shown: true }, rule: false });
 
+  // At rest the head sits where it always has: a 56 px row inside the card's 14 px top padding, the sector
+  // button centred in it with More and Close, and the first tiles 8 px below it
+  const layout = await card.evaluate((c) => {
+    const top = c.getBoundingClientRect().top;
+    const y = (s: string) => {
+      const r = c.querySelector(s)!.getBoundingClientRect();
+      return { top: Math.round(r.top - top), mid: Math.round(r.top + r.height / 2 - top) };
+    };
+    return { sector: y('.x-av'), close: y('[aria-label="Close"]').mid, firstTile: y('.tile').top };
+  });
+  expect(layout).toEqual({ sector: { top: 18, mid: 42 }, close: 42, firstTile: 78 });
+
   // Scrolled to the end: every control of the head where it was, uncovered, and the rule under it
   await card.evaluate((c) => (c.scrollTop = c.scrollHeight));
   await expect.poll(() => head(page)).toEqual({ ...rest, rule: true });
