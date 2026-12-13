@@ -533,63 +533,53 @@ export function createTaskService(deps: TaskServiceDeps) {
     return updated;
   }
 
+  /**
+   * To a board, between `afterId` and `beforeId` (either may be absent). With
+   * neither, it goes after the board's highest rank, as a new task does, so
+   * moves without a place never share a rank.
+   */
   function move(
     id: Id,
     opts: { boardId: Id; beforeId?: Id; afterId?: Id }
   ): Task {
     const now = new Date(clock.now()).toISOString();
-    const task = tasksRepo.get(db, id);
 
-    // Validate board exists
-    boardsRepo.get(db, opts.boardId);
-
-    // Calculate new manualRank
-    let beforeRank: string | null = null;
-    let afterRank: string | null = null;
-
-    if (opts.beforeId) {
-      const beforeTask = tasksRepo.get(db, opts.beforeId);
-      if (beforeTask.boardId !== opts.boardId) {
-        const error = new Error('Before task is on a different board') as any;
+    /** A neighbour's rank; it must be on the target board. */
+    const rankOf = (neighbourId: Id, which: string): string => {
+      const neighbour = tasksRepo.get(db, neighbourId);
+      if (neighbour.boardId !== opts.boardId) {
+        const error = new Error(`${which} task is on a different board`) as any;
         error.statusCode = 400;
         error.code = 'invalid_position';
         throw error;
       }
-      beforeRank = beforeTask.manualRank;
-    }
+      return neighbour.manualRank;
+    };
 
-    if (opts.afterId) {
-      const afterTask = tasksRepo.get(db, opts.afterId);
-      if (afterTask.boardId !== opts.boardId) {
-        const error = new Error('After task is on a different board') as any;
-        error.statusCode = 400;
-        error.code = 'invalid_position';
-        throw error;
+    const updated = tx(db, () => {
+      const task = tasksRepo.get(db, id);
+      // Validate board exists
+      boardsRepo.get(db, opts.boardId);
+
+      const beforeRank = opts.beforeId ? rankOf(opts.beforeId, 'Before') : null;
+      const afterRank = opts.afterId
+        ? rankOf(opts.afterId, 'After')
+        : beforeRank === null
+          ? highestRank(tasksRepo.list(db, { scope: 'board', boardId: opts.boardId }).filter((t) => t.id !== id))
+          : null;
+
+      let newRank: string;
+      try {
+        newRank = generateKeyBetween(afterRank, beforeRank);
+      } catch {
+        const err = new Error('Invalid position: cannot generate rank between neighbours') as any;
+        err.statusCode = 400;
+        err.code = 'invalid_position';
+        throw err;
       }
-      afterRank = afterTask.manualRank;
-    }
 
-    // Generate new rank with error handling
-    let newRank: string;
-    try {
-      newRank = generateKeyBetween(afterRank, beforeRank);
-    } catch (error) {
-      const err = new Error('Invalid position: cannot generate rank between neighbours') as any;
-      err.statusCode = 400;
-      err.code = 'invalid_position';
-      throw err;
-    }
-
-    const updated = tasksRepo.update(
-      db,
-      id,
-      {
-        boardId: opts.boardId,
-        manualRank: newRank,
-      },
-      task.version,
-      now
-    );
+      return tasksRepo.update(db, id, { boardId: opts.boardId, manualRank: newRank }, task.version, now);
+    });
 
     emitUpsert(updated);
     return updated;

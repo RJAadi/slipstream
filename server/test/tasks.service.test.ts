@@ -258,6 +258,26 @@ describe('tasks service', () => {
     expect(moved.manualRank < task2.manualRank).toBe(true);
   });
 
+  it('a move with no neighbours goes after the board’s highest rank, as a new task does', () => {
+    const iso = new Date(clock.now()).toISOString();
+    const target = boardsRepo.insert(db, { name: 'Target', placement: 'main', position: 9 }, iso);
+    tasksRepo.insert(db, { boardId: target.id, title: 'Low', manualRank: 'a5' }, iso);
+    const highest = tasksRepo.insert(db, { boardId: target.id, title: 'High', manualRank: 'a7' }, iso);
+    // Trashed and archived tasks don't count, as for create
+    tasksRepo.insert(db, { boardId: target.id, title: 'Trashed', manualRank: 'b5', trashedAt: iso }, iso);
+    tasksRepo.insert(db, { boardId: target.id, title: 'Archived', manualRank: 'b6', archivedAt: iso }, iso);
+    const first = service.create({ boardId: mainBoardId, title: 'First' });
+    const second = service.create({ boardId: mainBoardId, title: 'Second' });
+
+    const ranks = [first, second].map((t) => service.move(t.id, { boardId: target.id }).manualRank);
+
+    expect(ranks[0] > highest.manualRank).toBe(true);
+    expect(ranks[1] > ranks[0]).toBe(true);
+    expect(ranks[1] < 'b5').toBe(true);
+    // A task created there now goes after both
+    expect(service.create({ boardId: target.id, title: 'Third' }).manualRank > ranks[1]).toBe(true);
+  });
+
   it('restore from archive returns as todo', () => {
     // Create and land a task
     const task = service.create({

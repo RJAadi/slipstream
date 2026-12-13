@@ -4,6 +4,7 @@ import {
   TaskPatch,
   BoardCreate,
   BoardPatch,
+  BoardManualOrder,
   SectorCreate,
   SectorPatch,
   FieldCreate,
@@ -144,6 +145,19 @@ describe('BoardPatch', () => {
   test('requires version', () => {
     const result = BoardPatch.safeParse({ name: 'New name' });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('BoardManualOrder', () => {
+  test('takes the task ids in order', () => {
+    expect(BoardManualOrder.parse({ ids: ['b', 'a'] })).toEqual({ ids: ['b', 'a'] });
+    expect(BoardManualOrder.safeParse({ ids: [] }).success).toBe(true);
+  });
+
+  test('rejects anything but a list of ids', () => {
+    for (const body of [{}, { ids: 'a' }, { ids: [1] }, { ids: [''] }]) {
+      expect(BoardManualOrder.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
   });
 });
 

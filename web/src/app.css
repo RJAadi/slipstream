@@ -65,9 +65,18 @@ body {
 #app {
   height: 100%;
   display: grid;
-  /* Top bar, main boards, standby (its own height: tucked, or the split) */
-  grid-template-rows: var(--top-h) minmax(0, 1fr) auto;
+  /*
+   * Top bar, main boards, standby: the tucked row, or the split once a standby
+   * board is open (--sb-row, set by the standby row). The row eases between
+   * them; dragging the splitter moves it at once.
+   */
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--sb-row, var(--sb-tucked));
   overflow: hidden;
+  transition: grid-template-rows var(--dur-long1) var(--ease-emphasized);
+}
+
+#app.sb-resizing {
+  transition: none;
 }
 
 /* Density (main and open standby boards, and a dragged strip): normal is the reference rhythm */

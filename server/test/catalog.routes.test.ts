@@ -549,4 +549,137 @@ describe('catalog routes', () => {
       expect(events).toEqual([upsert('task', cleared), { type: 'delete', entity: 'sector', id: sector.id }]);
     });
   });
+
+  describe('POST /api/boards/:id/manual-order', () => {
+    const post = (boardId: string, payload: unknown) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/boards/${boardId}/manual-order`,
+        headers: { 'content-type': 'application/json' },
+        payload: payload as object,
+      });
+    const now = () => new Date().toISOString();
+    const upsert = (entity: string, data: unknown) => ({ type: 'upsert', entity, data });
+    const byRank = (boardId: string) =>
+      tasksRepo
+        .list(db, { scope: 'board', boardId })
+        .sort((a, b) => (a.manualRank < b.manualRank ? -1 : a.manualRank > b.manualRank ? 1 : 0))
+        .map((t) => t.title);
+    const rows = () => ({ boards: boardsRepo.list(db), tasks: tasksRepo.list(db, { scope: 'all' }) });
+
+    /**
+     * An ETA-sorted board whose ranks (a0…a4) don't follow any order on screen:
+     * three open tasks, one holding, one landed, and an archived and a trashed
+     * one that a manual order leaves alone; plus a task on another board.
+     */
+    function sortedBoard() {
+      const board = boardsRepo.insert(db, { name: 'Work', placement: 'main', position: 5, sortMode: 'eta' }, now());
+      const add = (title: string, manualRank: string, extra: Record<string, unknown> = {}) =>
+        tasksRepo.insert(db, { boardId: board.id, title, manualRank, ...extra }, now());
+      const one = add('One', 'a0');
+      const two = add('Two', 'a1');
+      const three = add('Three', 'a2');
+      const held = add('Held', 'a3', { holdUntil: '2099-01-01T00:00:00.000Z' });
+      const landed = add('Landed', 'a4', { status: 'landed', landedAt: now() });
+      const archived = add('Archived', 'a5', { archivedAt: now() });
+      const trashed = add('Trashed', 'a6', { trashedAt: now() });
+      const other = boardsRepo.list(db).find((b) => b.id !== board.id)!;
+      const foreign = tasksRepo.insert(db, { boardId: other.id, title: 'Elsewhere', manualRank: 'a0' }, now());
+      return { board, one, two, three, held, landed, archived, trashed, foreign };
+    }
+
+    it('makes the board manual in the given order and answers with what changed', async () => {
+      const { board, one, two, three } = sortedBoard();
+      events.length = 0;
+
+      const res = await post(board.id, { ids: [three.id, one.id, two.id] });
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.board).toMatchObject({ id: board.id, sortMode: 'manual', version: board.version + 1 });
+      expect(boardsRepo.get(db, board.id).sortMode).toBe('manual');
+      // Fresh ranks, strictly increasing in the order sent; the holding and landed tasks after them
+      expect(byRank(board.id)).toEqual(['Three', 'One', 'Two', 'Held', 'Landed']);
+      const ranks = [three, one, two].map((t) => tasksRepo.get(db, t.id).manualRank);
+      expect([...new Set(ranks)].sort()).toEqual(ranks);
+      // The answer carries every task whose rank changed, as stored
+      const changed = body.tasks.map((t: any) => t.id).sort();
+      expect(changed).toEqual([three.id, one.id, two.id].sort());
+      for (const t of body.tasks) expect(t).toEqual(tasksRepo.get(db, t.id));
+    });
+
+    it('puts the board’s other open tasks after the given ones, in their rank order', async () => {
+      const { board, one, two } = sortedBoard();
+
+      // Three (and the holding and landed tasks) weren't sent: say, created meanwhile
+      const res = await post(board.id, { ids: [two.id, one.id] });
+      expect(res.statusCode).toBe(200);
+      expect(byRank(board.id)).toEqual(['Two', 'One', 'Three', 'Held', 'Landed']);
+    });
+
+    it('leaves archived and trashed tasks and other boards alone', async () => {
+      const { board, one, two, three, archived, trashed, foreign } = sortedBoard();
+      const before = [archived, trashed, foreign].map((t) => tasksRepo.get(db, t.id));
+
+      expect((await post(board.id, { ids: [three.id, two.id, one.id] })).statusCode).toBe(200);
+      expect([archived, trashed, foreign].map((t) => tasksRepo.get(db, t.id))).toEqual(before);
+    });
+
+    it('rejects ids that are unknown, repeated, or not open on the board: 400 invalid_order, nothing changed', async () => {
+      const { board, one, two, archived, trashed, foreign } = sortedBoard();
+      const before = rows();
+      const cases = [
+        { ids: [one.id, 'no-such-task'], why: 'unknown id' },
+        { ids: [one.id, two.id, one.id], why: 'repeated id' },
+        { ids: [one.id, foreign.id], why: 'a task on another board' },
+        { ids: [one.id, archived.id], why: 'an archived task' },
+        { ids: [one.id, trashed.id], why: 'a trashed task' },
+      ];
+      for (const { ids, why } of cases) {
+        events.length = 0;
+        const res = await post(board.id, { ids });
+        expect(res.statusCode, why).toBe(400);
+        expect(res.json(), why).toEqual({ error: 'invalid_order' });
+        expect(rows(), why).toEqual(before);
+        expect(events, why).toEqual([]);
+      }
+      expect((await post(board.id, { ids: 'junk' })).json()).toMatchObject({ error: 'invalid' });
+      expect((await post('no-such-board', { ids: [] })).statusCode).toBe(404);
+      expect(rows()).toEqual(before);
+    });
+
+    it('is atomic: a write that fails partway leaves the board and every rank as they were, and emits nothing', async () => {
+      const { board, one, two, three } = sortedBoard();
+      const before = rows();
+      events.length = 0;
+
+      // The board and Three (a2 → a0) are written; Two keeps a1; then One's write (a0 → a2) fails
+      const res = await failing(db, 'UPDATE ON task', () => post(board.id, { ids: [three.id, two.id, one.id] }), `NEW.id = '${one.id}'`);
+      expect(res.statusCode).toBe(500);
+      expect(rows()).toEqual(before);
+      expect(events).toEqual([]);
+    });
+
+    it('after commit, emits each task whose rank changed, then the board', async () => {
+      const { board, one, two, three } = sortedBoard();
+      events.length = 0;
+
+      // One stays first (a0), the holding and landed tasks keep a3 and a4: only Three and Two get new ranks
+      expect((await post(board.id, { ids: [one.id, three.id, two.id] })).statusCode).toBe(200);
+      expect(byRank(board.id)).toEqual(['One', 'Three', 'Two', 'Held', 'Landed']);
+      const stored = (id: string) => tasksRepo.get(db, id);
+      expect(events.slice(0, -1)).toHaveLength(2);
+      expect(events.slice(0, -1)).toEqual(expect.arrayContaining([upsert('task', stored(three.id)), upsert('task', stored(two.id))]));
+      expect(events.at(-1)).toEqual(upsert('board', boardsRepo.get(db, board.id)));
+      expect(stored(three.id).version).toBe(three.version + 1);
+      expect(stored(one.id).version).toBe(one.version);
+
+      // The same order again on a manual board changes nothing and says nothing
+      events.length = 0;
+      const again = await post(board.id, { ids: [one.id, three.id, two.id] });
+      expect(again.statusCode).toBe(200);
+      expect(again.json()).toEqual({ board: boardsRepo.get(db, board.id), tasks: [] });
+      expect(boardsRepo.get(db, board.id).version).toBe(board.version + 1);
+      expect(events).toEqual([]);
+    });
+  });
 });

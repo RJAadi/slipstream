@@ -12,7 +12,7 @@
   import type { AppState } from '../lib/state.svelte.ts';
   import { api } from '../lib/api.ts';
   import { reorder } from '../motion/flip.ts';
-  import { withPlaceholder } from '../dnd/drag.ts';
+  import { withPlaceholder } from '../dnd/plan.ts';
   import { drag } from '../dnd/session.svelte.ts';
   import Icon from '../ui/Icon.svelte';
   import BoardHeader from './BoardHeader.svelte';
@@ -80,8 +80,14 @@
 
   function sort(mode: SortMode) {
     if (mode === board.sortMode) return;
+    const said = `${board.name} now sorts by ${SORT_WORDS[mode]}`;
+    if (mode === 'manual') {
+      // Manual starts from the order on screen, so nothing jumps
+      void app.setManualOrder(board.id, view.active.map((t) => t.id)).then((ok) => ok && app.toast(said));
+      return;
+    }
     app.patchBoard(board.id, { sortMode: mode });
-    app.toast(`${board.name} now sorts by ${SORT_WORDS[mode]}`);
+    app.toast(said);
   }
 
   function place(placement: Board['placement']) {

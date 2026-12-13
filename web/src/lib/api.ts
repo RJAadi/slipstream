@@ -72,6 +72,9 @@ export const api = {
     delete: (id: string, moveTasksTo?: string): Promise<{ ok: boolean }> =>
       send('DELETE', `/api/boards/${enc(id)}${moveTasksTo ? `?moveTasksTo=${enc(moveTasksTo)}` : ''}`),
     reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/boards/reorder', { ids }),
+    /** Manual, with these tasks ranked in this order (the rest after): the board and the tasks whose rank changed. */
+    manualOrder: (id: string, ids: string[]): Promise<{ board: Board; tasks: Task[] }> =>
+      send('POST', `/api/boards/${enc(id)}/manual-order`, { ids }),
   },
 
   sectors: {

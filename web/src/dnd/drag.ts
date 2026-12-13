@@ -16,18 +16,22 @@
  *   settles from the ghost on a sampled spring (600 ms). A drop on a tucked
  *   header shrinks the ghost into it, which flashes and bumps its count. A drop
  *   within the same sorted board changes nothing and says so, offering Switch
- *   to manual. The click that ends a drag doesn't open the card.
+ *   to manual, which keeps the order on screen with the task where it was
+ *   dropped. The click that ends a drag doesn't open the card.
  *
- * The keyboard way to move a task is the menu's "Move to…".
+ * Where a drop goes, and what it does, is worked out in plan.ts; this is the
+ * pointer side and the drop's actions. The keyboard way to move a task is the
+ * menu's "Move to…".
  */
 
 import { tick } from 'svelte';
-import type { Board, Id, SortMode, Task } from '@slipstream/shared';
-import type { DropAt, TaskActions } from '../lib/actions.ts';
+import type { Id } from '@slipstream/shared';
+import type { TaskActions } from '../lib/actions.ts';
 import type { AppState } from '../lib/state.svelte.ts';
 import { SORT_LABELS } from '../board/sort.ts';
 import { LONG_PRESS_SLOP_PX } from '../menu/longPress.ts';
 import { easing, springEasing } from '../motion/tokens.ts';
+import { computeDropIndex, orderWithDrop, planDrop, sortGroup, type DropPlan } from './plan.ts';
 import { drag as dragSession, type DragSession } from './session.svelte.ts';
 
 /** How far a pressed mouse or pen (or a long-pressed finger) moves before it drags. */
@@ -36,8 +40,6 @@ export const DRAG_START_PX = 6;
 export const SPRING_OPEN_MS = 600;
 /** The drop settle: a sampled spring. */
 export const SPRING_MS = 600;
-/** The key in a board's list that stands for the placeholder gap. */
-export const PLACEHOLDER = 'ph';
 
 const LIFT_MS = 220;
 const LIFT_SCALE = 1.03;
@@ -49,104 +51,6 @@ const OPENED_MS = 470;
 const EDGE_PX = 48;
 /** The click that ends a drag comes this soon after the pointer lifts. */
 const SWALLOW_MS = 150;
-
-// ---- Where a drop goes (pure) ----
-
-export interface ListRect {
-  top: number;
-  height: number;
-}
-
-/**
- * The index a drop at `y` takes among a list's strips (their layout boxes, top
- * to bottom): before the first strip whose middle is below the pointer.
- */
-export function computeDropIndex(listRects: ListRect[], y: number): number {
-  for (let i = 0; i < listRects.length; i++) {
-    if (y < listRects[i].top + listRects[i].height / 2) return i;
-  }
-  return listRects.length;
-}
-
-/**
- * A board's list keys with the gap at `index` among the strips that stay: just
- * after the strip before it. The dragged strip keeps its key (it is hidden), so
- * its element survives the drag.
- */
-export function withPlaceholder(keys: Id[], draggedId: Id | null, index: number): Id[] {
-  const out: Id[] = [];
-  let staying = 0;
-  if (index <= 0) out.push(PLACEHOLDER);
-  for (const key of keys) {
-    out.push(key);
-    if (key === draggedId) continue;
-    staying++;
-    if (staying === index) out.push(PLACEHOLDER);
-  }
-  if (index > staying) out.push(PLACEHOLDER);
-  return out;
-}
-
-/**
- * The part of a board's order a task can't leave whatever its rank: pinned
- * tasks first, then (when the board puts them first) overdue ones.
- */
-export function sortGroup(state: AppState, board: Board, now: number): (t: Task) => string {
-  return (t) => `${t.pinned ? 1 : 0}${board.overdueFirst && state.attentionOf(t, now).level === 3 ? 1 : 0}`;
-}
-
-/**
- * The neighbours to place a task between, for a drop at `index` in a manual
- * board's `list` (display order, without the task). Only tasks of the task's
- * own group count, so a drop past the pinned tasks lands first among the rest.
- * Tasks never ranked can't be placed against; ranks out of order keep `after`.
- */
-export function dropNeighbours(list: Task[], index: number, task: Task, groupOf: (t: Task) => string): DropAt {
-  const group = groupOf(task);
-  const peers: Task[] = [];
-  let above = 0;
-  list.forEach((t, i) => {
-    if (!t.manualRank || groupOf(t) !== group) return;
-    peers.push(t);
-    if (i < index) above++;
-  });
-  const after = peers[above - 1];
-  let before: Task | undefined = peers[above];
-  if (after && before && !(after.manualRank < before.manualRank)) before = undefined;
-  return { ...(after && { afterId: after.id }), ...(before && { beforeId: before.id }) };
-}
-
-export type DropPlan =
-  | { kind: 'none' }
-  | { kind: 'move'; taskId: Id; boardId: Id; at: DropAt | null; tucked: boolean }
-  /** Dropped elsewhere on its own sorted board: it goes back; Switch to manual puts it under `anchorId`. */
-  | { kind: 'sorted'; taskId: Id; boardId: Id; sortMode: SortMode; anchorId: Id | null };
-
-export interface DropInput {
-  task: Task;
-  /** The board it was dropped on. */
-  board: Board;
-  /** That board's active tasks in display order, without the task. */
-  list: Task[];
-  /** Where in `list` it was dropped. */
-  index: number;
-  /** Where it was in that order before the drag, or -1 when it came from another board. */
-  from: number;
-  groupOf: (t: Task) => string;
-  /** Dropped on the board's tucked header (at the end, as far as order goes). */
-  tucked?: boolean;
-}
-
-/** What a drop does. */
-export function planDrop({ task, board, list, index, from, groupOf, tucked = false }: DropInput): DropPlan {
-  const same = task.boardId === board.id;
-  if (same && index === from) return { kind: 'none' };
-  const manual = board.sortMode === 'manual';
-  if (same && !manual) {
-    return { kind: 'sorted', taskId: task.id, boardId: board.id, sortMode: board.sortMode, anchorId: list[index - 1]?.id ?? null };
-  }
-  return { kind: 'move', taskId: task.id, boardId: board.id, at: manual ? dropNeighbours(list, index, task, groupOf) : null, tucked };
-}
 
 export interface DropDeps {
   state: AppState;
@@ -165,19 +69,19 @@ export function handleDrop(plan: DropPlan, deps: DropDeps): void {
   }
 }
 
-/** Make the board manual (its current order is kept as ranked), then put the task under the task it was dropped under. */
-async function switchToManual(plan: Extract<DropPlan, { kind: 'sorted' }>, { state, actions, now }: DropDeps) {
-  await state.patchBoard(plan.boardId, { sortMode: 'manual' });
+/**
+ * Make the board manual in the order it shows, with the task put in where it
+ * was dropped: one call, which ranks the tasks so.
+ */
+async function switchToManual(plan: Extract<DropPlan, { kind: 'sorted' }>, { state, now }: DropDeps) {
   const board = state.boards.find((b) => b.id === plan.boardId);
   const task = state.tasksById.get(plan.taskId);
-  // The board refused (its snackbar says so), or the task went elsewhere meanwhile
-  if (!board || board.sortMode !== 'manual' || !task || task.boardId !== board.id) return;
-  const t = now();
-  const list = state.boardView(board.id, t).active.filter((x) => x.id !== task.id);
-  const anchor = plan.anchorId ? list.findIndex((x) => x.id === plan.anchorId) : -1;
-  state.toast(`${board.name} now sorts by manual order`);
-  if (plan.anchorId && anchor < 0) return;
-  await actions.move(task.id, board.id, dropNeighbours(list, anchor + 1, task, sortGroup(state, board, t)));
+  // The board went, or the task went elsewhere meanwhile
+  if (!board || !task || task.boardId !== board.id) return;
+  const shown = state.boardView(board.id, now()).active.map((t) => t.id);
+  if (await state.setManualOrder(board.id, orderWithDrop(shown, task.id, plan.index))) {
+    state.toast(`${board.name} now sorts by manual order`);
+  }
 }
 
 // ---- The pointer side ----

@@ -4,9 +4,10 @@
   headers, then + for a new standby board). A click opens a board as a full
   board in a split below the main boards, which shrink upward; several can be
   open, and the headers still tucked stack in a rail beside them, with Tuck
-  all. The split's height follows the splitter above it. Headers move to their
-  new places (FLIP) as boards open and tuck, and an opened board's body rises
-  in. Which boards are open and the split's height are kept in local prefs.
+  all. The split's height follows the splitter above it; the page grid eases
+  the row as boards open and tuck. Headers move to their new places (FLIP)
+  meanwhile, and an opened board's body rises in. Which boards are open and
+  the split's height are kept in local prefs.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
@@ -66,6 +67,18 @@
         ? 'var(--sb-open)'
         : `calc((100vh - var(--top-h)) * ${standby.ratio})`
   );
+
+  // The page grid sizes this row, and eases it except while the splitter is dragged
+  $effect(() => {
+    const grid = section?.parentElement;
+    if (!grid) return;
+    grid.style.setProperty('--sb-row', height);
+    grid.classList.toggle('sb-resizing', resizing);
+    return () => {
+      grid.style.removeProperty('--sb-row');
+      grid.classList.remove('sb-resizing');
+    };
+  });
 
   function areaHeight(): number {
     const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 64;
@@ -238,7 +251,6 @@
   class="standby"
   class:has-open={hasOpen}
   class:is-resizing={resizing}
-  style:height
   data-density={app.settings.display.density}
   data-motion={reduced ? 'reduced' : 'full'}
   aria-label="Standby"
@@ -313,16 +325,12 @@
 {/if}
 
 <style>
+  /* Its height is its row in the page grid (app.css) */
   .standby {
     position: relative;
     min-width: 0;
     min-height: 0;
     padding: 6px 16px 14px;
-    transition: height var(--dur-long1) var(--ease-emphasized);
-  }
-
-  .standby.is-resizing {
-    transition: none;
   }
 
   /* The splitter sits in the gap above the split; its grip shows on hover and focus */

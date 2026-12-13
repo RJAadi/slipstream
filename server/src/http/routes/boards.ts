@@ -5,10 +5,11 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.ts';
 import type { Board } from '../../../../shared/src/types.ts';
-import { BoardCreate, BoardPatch } from '../../../../shared/src/schemas.ts';
+import { BoardCreate, BoardManualOrder, BoardPatch } from '../../../../shared/src/schemas.ts';
 import { z } from 'zod';
 import { tx } from '../../db/db.ts';
 import * as boardsRepo from '../../repo/boards.ts';
+import * as boardsService from '../../services/boards.ts';
 import * as catalogService from '../../services/catalog.ts';
 import { isValidReorder } from '../reorder.ts';
 
@@ -58,6 +59,12 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       return { ok: true };
     }
   );
+
+  // Manual, in the order given (the order on screen), so the board doesn't jump
+  app.post<{ Params: { id: string } }>('/api/boards/:id/manual-order', async (request) => {
+    const { ids } = BoardManualOrder.parse(request.body);
+    return boardsService.setManualOrder({ db, bus, clock }, request.params.id, ids);
+  });
 
   app.post('/api/boards/reorder', async (request) => {
     const { ids } = z.object({ ids: z.array(z.string()) }).parse(request.body);

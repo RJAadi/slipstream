@@ -206,6 +206,24 @@ export class AppState {
     }
   }
 
+  /**
+   * Make a board manual with its active tasks in this order (top first), so it
+   * goes on showing them so; the server ranks them, its other tasks after. Not
+   * optimistic: the new ranks and the board arrive together, so the board never
+   * shows its old ranks as a manual order. Whether it worked.
+   */
+  async setManualOrder(id: Id, ids: Id[]): Promise<boolean> {
+    try {
+      const { board, tasks } = await api.boards.manualOrder(id, ids);
+      for (const task of tasks) this.apply({ type: 'upsert', entity: 'task', data: task });
+      this.apply({ type: 'upsert', entity: 'board', data: board });
+      return true;
+    } catch {
+      this.toast('Couldn’t switch to manual order');
+      return false;
+    }
+  }
+
   private loadBootstrap(data: Bootstrap): void {
     this.serverTime = data.serverTime;
     this.version = data.version;

@@ -131,6 +131,14 @@ export const BoardPatch = BoardCreate.partial().extend({
   version: z.number().int(),
 });
 
+/**
+ * A board's manual order: its open tasks' ids, top first. The board becomes
+ * manual with the tasks ranked so; its other open tasks follow in rank order.
+ */
+export const BoardManualOrder = z.object({
+  ids: z.array(z.string().min(1)),
+});
+
 // Sector schemas
 export const SectorCreate = z.object({
   name: z.string().min(1),

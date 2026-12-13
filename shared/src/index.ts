@@ -49,6 +49,7 @@ export {
   TaskPatch,
   BoardCreate,
   BoardPatch,
+  BoardManualOrder,
   SectorCreate,
   SectorPatch,
   FieldCreate,
