@@ -154,6 +154,13 @@ describe('quick add', () => {
     expect(document.querySelector('.qa-chip[data-kind="timer"]')!.textContent).toMatch(/Timer/);
   });
 
+  it('the syntax hint words each cap: ETA, timer, priority (! and !!; !!! is Urgent too)', () => {
+    open();
+    const hint = document.querySelector('.qa-syntax')!;
+    expect(hint.textContent!.replace(/\s+/g, ' ').trim()).toBe('@fri 15:30 ETA · +45m timer · ! !! priority · #sector · >board');
+    expect(Array.from(hint.querySelectorAll('code'), (c) => c.textContent)).toEqual(['@fri 15:30', '+45m', '!', '!!', '#sector', '>board']);
+  });
+
   it('opens on its input, and Esc closes it with focus back where it came from', async () => {
     const opener = document.body.appendChild(document.createElement('button'));
     const { input, onclosed } = open({ returnFocus: opener });

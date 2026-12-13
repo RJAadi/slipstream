@@ -302,7 +302,7 @@
       <div class="qa-field" data-k="qa-field">
         <label for="{uid}-in">New task</label>
         <span class="qa-syntax" aria-hidden="true">
-          <code>@fri 15:30</code><code>+45m</code><code>!</code><code>!!</code><code>#sector</code><code>&gt;board</code>
+          <code>@fri 15:30</code> ETA · <code>+45m</code> timer · <code>!</code> <code>!!</code> priority · <code>#sector</code> · <code>&gt;board</code>
         </span>
         <input
           bind:this={input}
@@ -475,12 +475,14 @@
     pointer-events: none;
   }
 
+  /* The caps and what each one sets, in the hint ink (the reference's "! to !!! priority · #sector") */
   .qa-syntax {
     position: absolute;
     top: 8px;
     right: 12px;
-    display: flex;
-    gap: 4px;
+    white-space: nowrap;
+    font: 400 calc(11px * var(--text-scale))/calc(16px * var(--text-scale)) var(--font-ui);
+    color: var(--md-sys-color-on-surface-3);
     pointer-events: none;
   }
 
