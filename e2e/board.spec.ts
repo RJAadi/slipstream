@@ -4,7 +4,7 @@
  * columns is never silently off-screen.
  */
 
-import { test, expect, openBoard, boardEl } from './fixtures.ts';
+import { test, expect, openBoard, boardEl, escapeRe } from './fixtures.ts';
 
 test('Load demo puts the demo boards in front and drops the empty first-run boards', async ({ page, api }) => {
   await api.loadDemo();
@@ -64,8 +64,14 @@ test('strip chips that don\'t fit give way to a +N chip, never clipped mid-word'
   await openBoard(page);
 
   const renew = boardEl(page, 'Operations').locator('.task[data-id]').filter({ hasText: 'Renew infra certificates' });
-  await expect(renew.locator('.fc-more')).toBeVisible();
-  await expect(renew.locator('.fc-more')).toHaveText(/^\+\d more$/);
+  const more = renew.locator('.fc-more');
+  await expect(more).toBeVisible();
+  await expect(more.locator('.n')).toHaveText(/^\+\d$/);
+  // A screen reader hears what the +N stands for, in the strip's description, as the tooltip names it
+  const n = Number((await more.locator('.n').textContent())!.slice(1));
+  const names = (await more.getAttribute('title'))!;
+  expect(names.split(', ')).toHaveLength(n);
+  await expect(renew.locator('.t-hit')).toHaveAccessibleDescription(new RegExp(`\\+${n} more: ${escapeRe(names)}$`));
   const clipped = await boardEl(page, 'Operations').evaluate((board) =>
     Array.from(board.querySelectorAll<HTMLElement>('.task[data-id] .t-fields')).flatMap((row) => {
       const right = row.getBoundingClientRect().right;

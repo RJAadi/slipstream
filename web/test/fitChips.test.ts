@@ -5,7 +5,7 @@
  * toward N too.
  */
 import { describe, expect, it } from 'vitest';
-import { chipsToCut } from '../src/board/fitChips.ts';
+import { chipsToCut, moreText } from '../src/board/fitChips.ts';
 
 const plus = () => 30;
 const GAP = 5;
@@ -47,5 +47,12 @@ describe('fitting strip chips', () => {
     expect(more).toBe(cut.length);
     const shown = 12 - cut.length;
     expect(shown * 40 + widths(more) + shown * GAP).toBeLessThanOrEqual(200);
+  });
+
+  it('tells a screen reader what the +N stands for, as the tooltip shows it', () => {
+    // The chip reads "+2" on screen; its hidden text completes "+2 more: certs, infra" in the strip's description
+    expect(moreText(['certs', 'infra'])).toBe(' more: certs, infra');
+    expect(moreText(['Link'])).toBe(' more: Link');
+    expect(moreText([])).toBe(' more');
   });
 });

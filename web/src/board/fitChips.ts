@@ -52,6 +52,14 @@ export function chipsToCut(
 }
 
 /**
+ * The "+N" chip's hidden text: " more", and what it stands for, so the strip's
+ * description reads "+2 more: certs, infra" where the tooltip names the same.
+ */
+export function moreText(names: readonly string[]): string {
+  return names.length ? ` more: ${names.join(', ')}` : ' more';
+}
+
+/**
  * Svelte action on a strip's `.t-fields`: cut what doesn't fit and fill in
  * the "+N" chip (`.fc-more`). Each chip carries its kind in `data-chip`. It
  * runs again when the row or a chip changes size (text size, fonts) and when
@@ -61,6 +69,7 @@ export function fitChips(node: HTMLElement, _chips?: unknown) {
   const run = () => {
     const plus = node.querySelector<HTMLElement>(':scope > .fc-more');
     const count = plus?.querySelector<HTMLElement>('.n');
+    const said = plus?.querySelector<HTMLElement>('.vh');
     if (!plus || !count) return;
     const chips = Array.from(node.querySelectorAll<HTMLElement>(':scope > .fc:not(.fc-more)'));
     for (const chip of chips) chip.classList.remove('is-cut');
@@ -80,9 +89,11 @@ export function fitChips(node: HTMLElement, _chips?: unknown) {
     for (const i of cut) live[i].classList.add('is-cut');
     if (more) {
       count.textContent = `+${more}`;
-      // The tooltip names what it stands for
+      // The tooltip names what it stands for, and so does the text a screen reader hears
       const away = chips.filter((chip) => !live.includes(chip) || chip.classList.contains('is-cut'));
-      plus.title = away.map((chip) => (chip.dataset.chip === 'link' ? 'Link' : chip.textContent?.trim())).join(', ');
+      const names = away.map((chip) => (chip.dataset.chip === 'link' ? 'Link' : (chip.textContent?.trim() ?? '')));
+      plus.title = names.join(', ');
+      if (said) said.textContent = moreText(names);
       plus.hidden = false;
     }
   };
