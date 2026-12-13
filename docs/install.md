@@ -77,7 +77,7 @@ The image:
 
 - runs as the `node` user (uid 1000, gid 1000);
 - sets `HOST=0.0.0.0`, `PORT=4780` and `DATA_DIR=/data`, and declares `/data` as a volume;
-- has a `HEALTHCHECK` on `/api/health` every 30 s.
+- has a `HEALTHCHECK` on `/api/health` every 30 s, on the port `PORT` names.
 
 `-p 127.0.0.1:4780:4780` publishes the port on the host's loopback address only. Use `-p 4780:4780` to reach it from other devices, and set a passcode with `-e SLIPSTREAM_PASSCODE=…`. A bind mount in place of the named volume must be writable by uid 1000.
 
