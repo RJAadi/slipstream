@@ -92,7 +92,7 @@ export function isTyping(target: EventTarget | null): boolean {
 
 const STRIP = '.task[data-id]';
 /** Menus, popovers and dialogs (the task card is one) handle their own keys. */
-const LAYER = '[role="menu"], [role="dialog"], .xo';
+const LAYER = '[role="menu"], [role="dialog"], [role="alertdialog"], .xo';
 
 /** The strip an element is in, outside any open card. */
 export function stripOf(el: EventTarget | null): HTMLElement | null {

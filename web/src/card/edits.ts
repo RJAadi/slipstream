@@ -12,7 +12,11 @@ import type { CardEdits, TaskFields, TaskOp } from './context.ts';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Plain words for the server's stable error codes. */
+/**
+ * Plain words for the server's stable error codes. The server sends a code it
+ * has one for without a message (`{ error: 'hold_in_past' }`); a 404 says what
+ * wasn't found (`Board not found: …`).
+ */
 const ERRORS: Record<string, string> = {
   hold_in_past: 'Pick a hold time in the future',
   invalid: 'That value isn’t valid',
@@ -20,8 +24,20 @@ const ERRORS: Record<string, string> = {
   invalid_position: 'Couldn’t move the task there',
 };
 
+const NOT_FOUND: Record<string, string> = {
+  Board: 'That board no longer exists',
+  Alarm: 'That alarm no longer exists',
+  Template: 'That template no longer exists',
+  Sector: 'That sector no longer exists',
+  Field: 'That field no longer exists',
+};
+
 export function errorWords(error: unknown, fallback = 'Couldn’t save that change'): string {
   if (error instanceof ApiError) {
+    if (error.code === 'not_found') {
+      const entity = /^(\w+) not found\b/.exec(error.detail ?? '')?.[1];
+      if (entity && NOT_FOUND[entity]) return NOT_FOUND[entity];
+    }
     return ERRORS[error.code] ?? (error.status === 400 && error.detail ? error.detail : fallback);
   }
   return fallback;

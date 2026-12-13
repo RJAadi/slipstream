@@ -2,7 +2,9 @@
  * The entries of a task's context menu (spec: Interaction): Land, In progress,
  * Hold ▸, Move to… ▸, Priority ▸, Pin, Acknowledge (only while the task pulses),
  * Duplicate, Save as template and Move to trash. The hints show the keys that
- * do the same on a focused strip.
+ * do the same on a focused strip (and, under Move to…, each board's code).
+ * Every item has a stable id, so the menu keeps its place while the entries
+ * are rebuilt (each second, and when an item such as Acknowledge comes or goes).
  */
 
 import type { Board, Priority, Task } from '@slipstream/shared';
@@ -43,15 +45,15 @@ export function taskMenu(task: Task, state: AppState, env: TaskMenuEnv): MenuEnt
 
   const hold: MenuEntry[] = [
     ...(place === 'holding'
-      ? ([{ kind: 'item', label: 'Stop holding', onselect: () => actions.unhold(id) }, { kind: 'separator' }] as MenuEntry[])
+      ? ([{ kind: 'item', id: 'unhold', label: 'Stop holding', onselect: () => actions.unhold(id) }, { kind: 'separator' }] as MenuEntry[])
       : []),
-    { kind: 'item', label: '15 min', onselect: () => actions.hold(id, now + 15 * MINUTE) },
-    { kind: 'item', label: '1 h', hint: 'H', onselect: () => actions.hold(id, now + HOUR) },
+    { kind: 'item', id: 'hold-15m', label: '15 min', onselect: () => actions.hold(id, now + 15 * MINUTE) },
+    { kind: 'item', id: 'hold-1h', label: '1 h', hint: 'H', onselect: () => actions.hold(id, now + HOUR) },
     ...(tomorrow !== null
-      ? ([{ kind: 'item', label: 'Tomorrow 09:00', onselect: () => actions.hold(id, tomorrow) }] as MenuEntry[])
+      ? ([{ kind: 'item', id: 'hold-tomorrow', label: 'Tomorrow 09:00', onselect: () => actions.hold(id, tomorrow) }] as MenuEntry[])
       : []),
     { kind: 'separator' },
-    { kind: 'item', label: 'Pick time…', onselect: env.pickTime },
+    { kind: 'item', id: 'hold-pick', label: 'Pick time…', onselect: env.pickTime },
   ];
 
   // Every other board, main boards first, each group in position order
@@ -60,7 +62,9 @@ export function taskMenu(task: Task, state: AppState, env: TaskMenuEnv): MenuEnt
   const standby = others.filter((b) => b.placement === 'standby').sort(byPosition);
   const boardItem = (b: Board): MenuEntry => ({
     kind: 'item',
+    id: `board:${b.id}`,
     label: b.name,
+    ...(b.code && { hint: b.code }),
     ...(b.placement === 'standby' && { ariaLabel: `${b.name} (standby)` }),
     onselect: () => actions.move(id, b.id),
   });
@@ -72,6 +76,7 @@ export function taskMenu(task: Task, state: AppState, env: TaskMenuEnv): MenuEnt
 
   const priority: MenuEntry[] = PRIORITIES.map((label, p) => ({
     kind: 'item',
+    id: `priority:${p}`,
     label,
     checked: task.priority === p,
     hint: String(p + 1),
@@ -87,20 +92,22 @@ export function taskMenu(task: Task, state: AppState, env: TaskMenuEnv): MenuEnt
       text: task.title,
       sub: `${board?.name ?? 'No board'} · ${PRIORITIES[task.priority]} priority`,
     },
-    { kind: 'item', label: 'Land', icon: 'check_circle', hint: 'L', disabled: place === 'landed', onselect: () => actions.land(id) },
+    { kind: 'item', id: 'land', label: 'Land', icon: 'check_circle', hint: 'L', disabled: place === 'landed', onselect: () => actions.land(id) },
     {
       kind: 'item',
+      id: 'status',
       label: inProgress ? 'Back to To do' : 'In progress',
       icon: 'play_circle',
       disabled: place === 'landed',
       onselect: () => (inProgress ? actions.toDo(id) : actions.start(id)),
     },
-    { kind: 'item', label: 'Hold', icon: 'pause_circle', disabled: place === 'landed', submenu: hold },
-    { kind: 'item', label: 'Move to…', icon: 'move_item', disabled: !move.length, submenu: move },
-    { kind: 'item', label: 'Priority', icon: 'priority_high', submenu: priority },
+    { kind: 'item', id: 'hold', label: 'Hold', icon: 'pause_circle', disabled: place === 'landed', submenu: hold },
+    { kind: 'item', id: 'move', label: 'Move to…', icon: 'move_item', disabled: !move.length, submenu: move },
+    { kind: 'item', id: 'priority', label: 'Priority', icon: 'priority_high', submenu: priority },
     { kind: 'separator' },
     {
       kind: 'item',
+      id: 'pin',
       label: task.pinned ? 'Unpin' : 'Pin',
       icon: task.pinned ? 'keep-fill' : 'keep',
       hint: 'P',
@@ -108,12 +115,12 @@ export function taskMenu(task: Task, state: AppState, env: TaskMenuEnv): MenuEnt
       onselect: () => actions.pin(id, !task.pinned),
     },
     ...(pulsing
-      ? ([{ kind: 'item', label: 'Acknowledge', icon: 'done_all', hint: 'A', onselect: () => actions.ack(id) }] as MenuEntry[])
+      ? ([{ kind: 'item', id: 'ack', label: 'Acknowledge', icon: 'done_all', hint: 'A', onselect: () => actions.ack(id) }] as MenuEntry[])
       : []),
-    { kind: 'item', label: 'Duplicate', icon: 'content_copy', onselect: () => actions.duplicate(id) },
-    { kind: 'item', label: 'Save as template', icon: 'bookmark_add', onselect: () => actions.saveAsTemplate(id) },
+    { kind: 'item', id: 'duplicate', label: 'Duplicate', icon: 'content_copy', onselect: () => actions.duplicate(id) },
+    { kind: 'item', id: 'template', label: 'Save as template', icon: 'bookmark_add', onselect: () => actions.saveAsTemplate(id) },
     { kind: 'separator' },
-    { kind: 'item', label: 'Move to trash', icon: 'delete', hint: 'Del', danger: true, onselect: () => actions.trash(id) },
+    { kind: 'item', id: 'trash', label: 'Move to trash', icon: 'delete', hint: 'Del', danger: true, onselect: () => actions.trash(id) },
   ];
 }
 

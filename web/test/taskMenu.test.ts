@@ -7,9 +7,9 @@ import { taskMenu } from '../src/menu/taskMenu.ts';
 
 const NOW = Date.parse('2026-12-13T14:30:00Z');
 
-function board(id: string, name: string, placement: Board['placement'], position: number): Board {
+function board(id: string, name: string, placement: Board['placement'], position: number, code: string | null = null): Board {
   return {
-    id, owner: 'test', createdAt: '', updatedAt: '', version: 1, name, code: null, position, placement,
+    id, owner: 'test', createdAt: '', updatedAt: '', version: 1, name, code, position, placement,
     sortMode: 'blend', faceFields: [], cardFields: [], overdueFirst: true, landedLingerMs: null, dueSoonWindowMs: null,
     notifyAtEta: null,
   };
@@ -32,10 +32,10 @@ function setup(t: Task, timeZone: string | null = null) {
   const state = new AppState({
     serverTime: new Date(NOW).toISOString(), version: '0.1.0',
     boards: [
-      board('home', 'Home', 'main', 1),
+      board('home', 'Home', 'main', 1, 'HOM'),
       board('fin', 'Finance', 'standby', 1),
-      board('ops', 'Operations', 'main', 0),
-      board('trv', 'Travel', 'standby', 0),
+      board('ops', 'Operations', 'main', 0, 'OPS'),
+      board('trv', 'Travel', 'standby', 0, 'TRV'),
       board('lrn', 'Learning', 'main', 2),
     ],
     sectors: [], fields: [], tasks: [t], alarms: [], templates: [], channels: [], settings, notifications: [],
@@ -103,6 +103,30 @@ describe('the task context menu', () => {
     expect(labels(sub)).not.toContain('Operations');
     item(sub, 'Travel').onselect!();
     expect(actions.move).toHaveBeenCalledWith('t1', 'trv');
+  });
+
+  it('shows each board’s code at the end of its row, when it has one', () => {
+    const sub = item(setup(task()).entries(), 'Move to…').submenu!;
+    expect(items(sub).map((e) => [e.label, e.hint])).toEqual([
+      ['Home', 'HOM'],
+      ['Learning', undefined],
+      ['Travel', 'TRV'],
+      ['Finance', undefined],
+    ]);
+  });
+
+  it('gives every item a stable id, the same whatever its label says now', () => {
+    const ids = (entries: MenuEntry[]): string[] =>
+      items(entries).flatMap((e) => [e.id!, ...(e.submenu ? ids(e.submenu) : [])]);
+    const plain = setup(task()).entries();
+    const all = ids(plain);
+    expect(all.every(Boolean)).toBe(true);
+    expect(new Set(all).size).toBe(all.length);
+    // Pin/Unpin and In progress/Back to To do are the same item either way
+    const other = setup(task({ pinned: true, status: 'in_progress' })).entries();
+    expect(item(other, 'Unpin').id).toBe(item(plain, 'Pin').id);
+    expect(item(other, 'Back to To do').id).toBe(item(plain, 'In progress').id);
+    expect(item(plain, 'Duplicate').id).toBe('duplicate');
   });
 
   it('holds for 15 min, 1 h, until tomorrow 09:00 in the display zone, or a picked time', () => {

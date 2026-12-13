@@ -383,11 +383,11 @@
     }
     saving = false;
     saved = true;
-    app.toast(
-      missed
-        ? `Added “${created.title}” to ${board.name}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save`
-        : `Added “${created.title}” to ${board.name}`
-    );
+    app.toast([
+      'Added ',
+      { strong: created.title },
+      missed ? ` to ${board.name}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save` : ` to ${board.name}`,
+    ]);
     requestClose();
   }
 

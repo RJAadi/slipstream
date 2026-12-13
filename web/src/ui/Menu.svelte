@@ -3,8 +3,11 @@
   the window edges. Items can lead with an icon or a check mark, end with a
   shortcut hint, be disabled or destructive, or open a submenu beside them.
   Arrow keys, Home/End and type-ahead move between items; ArrowRight and
-  ArrowLeft enter and leave a submenu. Every level renders at the end of <body>
-  so no board, scroll area or containment context can clip or offset it.
+  ArrowLeft enter and leave a submenu. Rows are keyed by item id (else label),
+  so when the entries are rebuilt while it is open, focus stays on the same
+  item, or moves to the nearest row if that item went. Every level renders at
+  the end of <body> so no board, scroll area or containment context can clip
+  or offset it.
 -->
 <script lang="ts" module>
   export type MenuEntry =
@@ -15,6 +18,8 @@
 
   export interface MenuItemEntry {
     kind: 'item';
+    /** Stable across rebuilds, where the label can change (Pin/Unpin); the label when not set. */
+    id?: string;
     label: string;
     icon?: string;
     /** Set for radio items (true on the current one), which lead with a check mark. */
@@ -46,6 +51,23 @@
   function focusStart(menu: Element | null) {
     const list = menu ? Array.from(menu.querySelectorAll<HTMLElement>(ITEMS)) : [];
     (list.find((b) => b.getAttribute('aria-checked') === 'true') ?? list[0])?.focus({ preventScroll: true });
+  }
+
+  interface Row {
+    key: string;
+    entry: MenuEntry;
+  }
+
+  /** Each entry with a key that names it, not its place: items by id or label, the rest by what they say. */
+  function rowsOf(entries: MenuEntry[]): Row[] {
+    const seen = new Map<string, number>();
+    return entries.map((entry, i) => {
+      const base =
+        entry.kind === 'item' ? `item:${entry.id ?? entry.label}` : entry.kind === 'header' ? `header:${entry.text}` : `${entry.kind}:${i}`;
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      return { key: n ? `${base}#${n}` : base, entry };
+    });
   }
 </script>
 
@@ -91,11 +113,42 @@
   let menu: HTMLDivElement;
   let pos = $state({ left: 0, top: 0, origin: 'top left' });
 
-  /** The open submenu: its entry's index and the item it hangs from. */
-  let sub = $state<{ index: number; item: HTMLElement } | null>(null);
+  const rows = $derived(rowsOf(entries));
+
+  /** The open submenu: its row's key and the item it hangs from. */
+  let sub = $state<{ key: string; item: HTMLElement } | null>(null);
   const subEntry = $derived.by(() => {
-    const e = sub ? entries[sub.index] : null;
+    const e = sub ? rows.find((r) => r.key === sub!.key)?.entry : null;
     return e?.kind === 'item' && e.submenu ? e : null;
+  });
+
+  // ---- Keeping focus while the entries are rebuilt ----
+
+  let held: { key: string; index: number } | null = null;
+
+  $effect.pre(() => {
+    void rows;
+    untrack(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const i = menu && active && menu.contains(active) ? items().indexOf(active as HTMLButtonElement) : -1;
+      held = i >= 0 ? { key: active!.dataset.key!, index: i } : null;
+    });
+  });
+
+  $effect(() => {
+    void rows;
+    untrack(() => {
+      const was = held;
+      held = null;
+      if (!was || !menu) return;
+      // Still on its item (rows are keyed, so the node stayed), or sent elsewhere on purpose
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      // The item went with the rebuild: the same id if it came back, else the row now in its place
+      const list = items();
+      const same = list.find((b) => b.dataset.key === was.key);
+      (same ?? list[Math.min(was.index, list.length - 1)])?.focus({ preventScroll: true });
+    });
   });
 
   function portal(node: HTMLElement) {
@@ -130,8 +183,8 @@
     if (focusBack && to?.isConnected) to.focus({ preventScroll: true });
   }
 
-  async function openSub(index: number, item: HTMLElement, focus: boolean) {
-    if (sub?.index !== index) sub = { index, item };
+  async function openSub(key: string, item: HTMLElement, focus: boolean) {
+    if (sub?.key !== key) sub = { key, item };
     if (!focus) return;
     await tick();
     focusStart(document.querySelector(`.menu[data-menu-tree="${tree}"][data-menu-level="${level + 1}"]`));
@@ -143,20 +196,20 @@
     if (focusItem) item?.focus({ preventScroll: true });
   }
 
-  function activate(entry: MenuItemEntry, index: number, el: HTMLElement) {
+  function activate(entry: MenuItemEntry, key: string, el: HTMLElement) {
     if (entry.disabled) return;
     if (entry.submenu) {
-      void openSub(index, el, true);
+      void openSub(key, el, true);
       return;
     }
     closeAll(true);
     entry.onselect?.();
   }
 
-  function hover(entry: MenuItemEntry, index: number, el: HTMLElement) {
+  function hover(entry: MenuItemEntry, key: string, el: HTMLElement) {
     if (entry.disabled) return;
     if (entry.submenu) {
-      if (sub?.index !== index) void openSub(index, el, false);
+      if (sub?.key !== key) void openSub(key, el, false);
     } else if (sub) {
       closeSub(false);
     }
@@ -179,11 +232,11 @@
       e.preventDefault();
       (key === 'Home' ? list[0] : list[list.length - 1])?.focus();
     } else if (key === 'ArrowRight') {
-      const index = i >= 0 ? Number(list[i].dataset.index) : -1;
-      const entry = entries[index];
-      if (entry?.kind === 'item' && entry.submenu) {
+      const rowKey = i >= 0 ? list[i].dataset.key : undefined;
+      const entry = rows.find((r) => r.key === rowKey)?.entry;
+      if (rowKey && entry?.kind === 'item' && entry.submenu) {
         e.preventDefault();
-        void openSub(index, list[i], true);
+        void openSub(rowKey, list[i], true);
       }
     } else if ((key === 'ArrowLeft' || key === 'Escape') && parent) {
       // Leave this submenu for the item it hangs from
@@ -258,7 +311,7 @@
     style:transform-origin={pos.origin}
     {onkeydown}
   >
-    {#each entries as entry, i (i)}
+    {#each rows as { key, entry } (key)}
       {#if entry.kind === 'header'}
         <div class="mh" class:is-cap={entry.caption} role="presentation">
           {entry.text}
@@ -278,11 +331,11 @@
           aria-checked={entry.checked}
           aria-disabled={entry.disabled || undefined}
           aria-haspopup={entry.submenu ? 'menu' : undefined}
-          aria-expanded={entry.submenu ? sub?.index === i : undefined}
+          aria-expanded={entry.submenu ? sub?.key === key : undefined}
           aria-label={entry.ariaLabel}
-          data-index={i}
-          onclick={(e) => activate(entry, i, e.currentTarget)}
-          onpointerenter={(e) => hover(entry, i, e.currentTarget)}
+          data-key={key}
+          onclick={(e) => activate(entry, key, e.currentTarget)}
+          onpointerenter={(e) => hover(entry, key, e.currentTarget)}
         >
           {#if entry.checked !== undefined}
             {#if entry.checked}<Icon name="check" size={20} />{:else}<span class="mi-pad"></span>{/if}

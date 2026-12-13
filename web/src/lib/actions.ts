@@ -4,14 +4,17 @@
  * (`AppState.optimistic`): it shows at once, is sent only after the edits ahead
  * of it, and its answer or SSE echo is folded into the queue instead of racing
  * a pending PATCH. Land, Trash and Move put up a snackbar with Undo; when the
- * change fails, the error message takes that snackbar's place.
+ * change fails, the error message takes that snackbar's place. Trash asks
+ * first when Settings → Behaviour → confirm before trash is on.
  */
 
-import type { Id, Priority, Task, Template } from '@slipstream/shared';
+import type { Alarm, AlarmDraft, Id, Priority, Task, Template } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
 import type { AppState, SnackAction } from './state.svelte.ts';
+import { keepFocus } from './keyboard.ts';
 import { errorWords, taskEdits } from '../card/edits.ts';
 import { clockOpts, whenShort } from '../board/when.ts';
+import { confirms } from '../ui/confirm.svelte.ts';
 
 export interface TaskActions {
   land(id: Id): Promise<void>;
@@ -52,9 +55,16 @@ export function moveNeighbours(tasks: Task[], id: Id, boardId: Id, rank: string)
 /**
  * A template made from a task: named after it, on its board, starting with what
  * a new task can take from it. The checklist starts undone; a timer keeps its
- * duration, but an absolute ETA is never copied.
+ * duration and the alarms set before the ETA are kept, but an absolute ETA, and
+ * alarms at a set time, are never copied.
  */
-export function templateBody(t: Task): { name: string; boardId: Id; defaults: Partial<Task> } {
+export function templateBody(
+  t: Task,
+  alarms: Alarm[] = []
+): { name: string; boardId: Id; defaults: Partial<Task> & { alarms: AlarmDraft[] } } {
+  const relative = alarms.flatMap((a): AlarmDraft[] =>
+    a.kind === 'before_eta' && a.offsetMs !== null ? [{ kind: 'before_eta', offsetMs: a.offsetMs, repeatEveryMs: a.repeatEveryMs }] : []
+  );
   return {
     name: t.title,
     boardId: t.boardId,
@@ -66,9 +76,14 @@ export function templateBody(t: Task): { name: string; boardId: Id; defaults: Pa
       values: t.values,
       checklist: t.checklist.map((item) => ({ ...item, done: false })),
       ...(t.etaMode === 'timer' ? { etaMode: 'timer' as const, timerDurationMs: t.timerDurationMs } : {}),
+      alarms: relative,
     },
   };
 }
+
+/** Moving back between old neighbours failed only because of them: one moved away or was deleted. */
+const neighbourGone = (error: unknown) =>
+  error instanceof ApiError && (error.code === 'invalid_position' || (error.status === 404 && error.code === 'not_found'));
 
 export function taskActions(app: AppState, live: { now: () => number }): TaskActions {
   const get = (id: Id) => app.tasksById.get(id);
@@ -96,10 +111,8 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       },
       () =>
         api.tasks.move(id, { boardId, ...near }).catch((error) => {
-          // The server can't place it there (a neighbour moved meanwhile): back on the board is what matters
-          if (error instanceof ApiError && error.status === 400 && (near.afterId || near.beforeId)) {
-            return api.tasks.move(id, { boardId });
-          }
+          // The server can't place it there (a neighbour moved or went meanwhile): back on the board is what matters
+          if ((near.afterId || near.beforeId) && neighbourGone(error)) return api.tasks.move(id, { boardId });
           throw error;
         })
     );
@@ -109,7 +122,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
     land(id) {
       const t = get(id);
       if (!t || t.landedAt) return Promise.resolve();
-      app.toast(`“${t.title}” landed`, undo(() => edits(id).op('unland')));
+      app.toast([{ strong: t.title }, ' landed'], undo(() => edits(id).op('unland')));
       return edits(id).op('land');
     },
 
@@ -124,7 +137,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
     hold(id, untilMs) {
       const t = get(id);
       if (!t) return Promise.resolve();
-      app.toast(`“${t.title}” holding until ${whenShort(untilMs, live.now(), clockOpts(app.settings))}`);
+      app.toast([{ strong: t.title }, ` holding until ${whenShort(untilMs, live.now(), clockOpts(app.settings))}`]);
       return edits(id).hold(untilMs);
     },
 
@@ -138,7 +151,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       if (!t || !to || t.boardId === boardId) return Promise.resolve();
       const from = { boardId: t.boardId, rank: t.manualRank };
       app.toast(
-        `Moved “${t.title}” to ${to.name}`,
+        ['Moved ', { strong: t.title }, ` to ${to.name}`],
         undo(() => {
           if (!app.boards.some((b) => b.id === from.boardId)) return app.toast('That board isn’t here any more');
           // Back to its old board, between the tasks it sat between (on an auto-sorted board the rank is moot)
@@ -174,7 +187,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       ).then(() => {
         if (!copy) return;
         app.apply({ type: 'upsert', entity: 'task', data: copy });
-        app.toast(`Duplicated as “${copy.title}”`);
+        app.toast(['Added ', { strong: copy.title }]);
       });
     },
 
@@ -182,19 +195,31 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       const t = get(id);
       if (!t) return;
       try {
-        const template: Template = await api.templates.create(templateBody(t));
+        const template: Template = await api.templates.create(templateBody(t, app.alarmsByTask.get(id)));
         app.apply({ type: 'upsert', entity: 'template', data: template });
-        app.toast(`Saved “${t.title}” as a template`);
+        app.toast(['Saved ', { strong: t.title }, ' as a template']);
       } catch (error) {
         app.toast(errorWords(error, 'Couldn’t save the template'));
       }
     },
 
-    trash(id) {
+    async trash(id) {
       const t = get(id);
-      if (!t) return Promise.resolve();
+      if (!t || t.trashedAt) return;
+      if (app.settings.behaviour.confirmTrash) {
+        const ok = await confirms.ask({
+          title: 'Move to trash?',
+          message: [{ strong: t.title }, ' goes to the trash.'],
+          confirmLabel: 'Move to trash',
+          danger: true,
+        });
+        const current = get(id);
+        if (!ok || !current || current.trashedAt) return;
+        // The dialog gave focus back to the strip, which is about to go: focus moves on to its neighbour
+        keepFocus(id);
+      }
       app.toast(
-        `Moved “${t.title}” to the trash`,
+        [{ strong: t.title }, ' moved to trash'],
         undo(() => queue(id, (x) => (x.trashedAt = null), () => api.tasks.restore(id)))
       );
       return queue(id, (x) => (x.trashedAt = iso(live.now())), () => api.tasks.trash(id));

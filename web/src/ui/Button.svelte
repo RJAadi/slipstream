@@ -16,6 +16,8 @@
     ariaLabel?: string;
     onclick?: (e: MouseEvent) => void;
     el?: HTMLButtonElement;
+    /** The control a dialog focuses when it opens. */
+    autofocus?: boolean;
     children: Snippet;
   }
 
@@ -28,6 +30,7 @@
     ariaLabel,
     onclick,
     el = $bindable(),
+    autofocus = false,
     children,
   }: Props = $props();
 </script>
@@ -40,6 +43,7 @@
   class:has-icon={!!icon}
   {disabled}
   aria-label={ariaLabel}
+  data-autofocus={autofocus || undefined}
   {onclick}
 >
   {#if icon}<Icon name={icon} size={18} />{/if}

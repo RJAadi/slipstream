@@ -1,11 +1,11 @@
 <!--
-  The shortcut sheet (`?`): a small M3 dialog listing the board's keys. Escape,
-  the Close button or a press on the scrim closes it, and focus goes back to
-  where it was.
+  The shortcut sheet (`?`): a small M3 dialog listing the board's keys, on the
+  shared Dialog. Escape, the Close button or a press on the scrim closes it,
+  and focus goes back to where it was.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
   import Button from '../ui/Button.svelte';
+  import Dialog from '../ui/Dialog.svelte';
 
   interface Props {
     reduced?: boolean;
@@ -30,99 +30,29 @@
     { keys: ['?'], what: 'This list' },
   ];
   const JOIN: Record<string, string> = { 'j k': '/', '1 4': '–', 'Shift F10': '+' };
-
-  let closeBtn = $state<HTMLButtonElement>();
-  let returnTo: HTMLElement | null = null;
-
-  function close() {
-    onclose();
-    if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
-  }
-
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    } else if (e.key === 'Tab') {
-      // The only control is Close: Tab stays on it
-      e.preventDefault();
-      closeBtn?.focus();
-    }
-  }
-
-  onMount(() => {
-    returnTo = document.activeElement as HTMLElement | null;
-    closeBtn?.focus({ preventScroll: true });
-  });
 </script>
 
-<div class="sheet" class:reduced>
-  <div class="sheet-scrim" role="presentation" onclick={close}></div>
-  <div
-    class="sheet-box"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="shortcut-sheet-title"
-    tabindex="-1"
-    {onkeydown}
-  >
-    <h2 id="shortcut-sheet-title">Keyboard shortcuts</h2>
-    <dl>
-      {#each KEYS as row (row.what)}
-        <div class="row">
-          <dt>
-            {#each row.keys as k, i (k)}
-              {#if i > 0}<span class="join">{JOIN[row.keys.join(' ')]}</span>{/if}<kbd>{k}</kbd>
-            {/each}
-          </dt>
-          <dd>{row.what}</dd>
-        </div>
-      {/each}
-    </dl>
-    <p class="note">On a focused task. Right-click or long-press a task for all its actions.</p>
-    <div class="actions">
-      <Button variant="text" bind:el={closeBtn} onclick={close}>Close</Button>
-    </div>
+<Dialog labelledby="shortcut-sheet-title" width={440} {reduced} {onclose}>
+  <h2 id="shortcut-sheet-title">Keyboard shortcuts</h2>
+  <dl>
+    {#each KEYS as row (row.what)}
+      <div class="row">
+        <dt>
+          {#each row.keys as k, i (k)}
+            {#if i > 0}<span class="join">{JOIN[row.keys.join(' ')]}</span>{/if}<kbd>{k}</kbd>
+          {/each}
+        </dt>
+        <dd>{row.what}</dd>
+      </div>
+    {/each}
+  </dl>
+  <p class="note">On a focused task. Right-click or long-press a task for all its actions.</p>
+  <div class="actions">
+    <Button variant="text" autofocus onclick={onclose}>Close</Button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .sheet {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-  }
-
-  .sheet-scrim {
-    position: absolute;
-    inset: 0;
-    background: var(--md-sys-color-scrim);
-    animation: sheet-fade var(--dur-medium2) linear;
-  }
-
-  .sheet-box {
-    position: relative;
-    width: min(440px, 100%);
-    max-height: 100%;
-    overflow-y: auto;
-    padding: 24px 24px 16px;
-    border-radius: var(--shape-xl);
-    background: var(--card-bg);
-    color: var(--md-sys-color-on-surface);
-    box-shadow: var(--elev-3);
-    outline: 0;
-    animation: sheet-in var(--dur-medium2) var(--ease-emphasized-decel);
-  }
-
-  .reduced .sheet-scrim,
-  .reduced .sheet-box {
-    animation-duration: 1ms;
-  }
-
   h2 {
     margin: 0 0 16px;
     font: 400 24px/32px var(--font-ui);
@@ -181,18 +111,5 @@
     display: flex;
     justify-content: flex-end;
     margin-top: 12px;
-  }
-
-  @keyframes sheet-fade {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @keyframes sheet-in {
-    from {
-      opacity: 0;
-      transform: scale(0.94);
-    }
   }
 </style>

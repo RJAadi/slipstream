@@ -19,9 +19,12 @@ import type {
 } from '@slipstream/shared';
 import { displayAttention, effective, partitionBoard, sortActive, rawAttention } from '@slipstream/shared';
 import { api, ApiError } from './api.ts';
+import { plainText, richParts, type Rich, type RichPart } from './rich.ts';
 
-/** How long a snackbar stays up. */
+/** How long a snackbar stays up (not counting while it is pointed at or has focus). */
 export const SNACK_MS = 4200;
+/** Once let go, a snackbar that was held stays at least this long more. */
+const SNACK_MIN_LEFT_MS = 1000;
 
 /** A snackbar's one action, such as Undo. */
 export interface SnackAction {
@@ -32,7 +35,10 @@ export interface SnackAction {
 /** The snackbar on screen: one at a time, a newer one replaces it. */
 export interface Snack {
   id: number;
+  /** The words alone. */
   message: string;
+  /** The same with its bold runs (a task's title). */
+  parts: RichPart[];
   action: SnackAction | null;
 }
 
@@ -89,6 +95,11 @@ export class AppState {
 
   private snackTimer: ReturnType<typeof setTimeout> | null = null;
   private snackCount = 0;
+  /** Time left on the snackbar, and when it runs out while its timer runs. */
+  private snackLeft = 0;
+  private snackDue = 0;
+  /** Pointed at or focused: the snackbar waits. */
+  private snackHeld = false;
 
   /** The snackbar's text, if one is up. */
   get snackbarMessage(): string | null {
@@ -108,11 +119,41 @@ export class AppState {
    * Show a short message in the snackbar, with an optional action (Undo). It
    * replaces whatever snackbar is up and goes after `ms`.
    */
-  toast(message: string, opts: { action?: SnackAction; ms?: number } = {}): void {
-    if (this.snackTimer) clearTimeout(this.snackTimer);
+  toast(text: Rich, opts: { action?: SnackAction; ms?: number } = {}): void {
+    this.stopSnackTimer();
     const id = ++this.snackCount;
-    this.snack = { id, message, action: opts.action ?? null };
-    this.snackTimer = setTimeout(() => this.dismissSnack(id), opts.ms ?? SNACK_MS);
+    this.snack = { id, message: plainText(text), parts: richParts(text), action: opts.action ?? null };
+    this.snackLeft = opts.ms ?? SNACK_MS;
+    if (!this.snackHeld) this.runSnackTimer();
+  }
+
+  /**
+   * Hold the snackbar while it is pointed at or has focus (WCAG 2.2.1), and
+   * let it go again: its time then carries on from what was left.
+   */
+  holdSnack(held: boolean): void {
+    if (held === this.snackHeld) return;
+    this.snackHeld = held;
+    if (held) {
+      this.stopSnackTimer();
+    } else if (this.snack) {
+      this.snackLeft = Math.max(this.snackLeft, SNACK_MIN_LEFT_MS);
+      this.runSnackTimer();
+    }
+  }
+
+  private runSnackTimer(): void {
+    const id = this.snack?.id;
+    if (id === undefined) return;
+    this.snackDue = Date.now() + this.snackLeft;
+    this.snackTimer = setTimeout(() => this.dismissSnack(id), this.snackLeft);
+  }
+
+  private stopSnackTimer(): void {
+    if (!this.snackTimer) return;
+    clearTimeout(this.snackTimer);
+    this.snackTimer = null;
+    this.snackLeft = Math.max(0, this.snackDue - Date.now());
   }
 
   /** Take the snackbar down: only that one when an id is given, so a late timer leaves a newer one up. */

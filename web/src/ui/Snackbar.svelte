@@ -1,17 +1,28 @@
 <!--
   M3 snackbar on the inverse surface, with an optional action (Undo) in
-  inverse primary. It stays in the page as a polite live region, so each new
-  message is announced; a newer message replaces the one on screen.
+  inverse primary; a task's title shows in bold. It stays in the page as a
+  polite live region, so each new message is announced; a newer message
+  replaces the one on screen. While it is pointed at or has focus it is held
+  (`onhold`), so its time doesn't run out under the pointer or the keyboard.
 -->
 <script lang="ts">
   import type { Snack } from '../lib/state.svelte.ts';
+  import RichText from './RichText.svelte';
 
   interface Props {
     snack: Snack | null;
     ondismiss: (id: number) => void;
+    /** Whether the snackbar is pointed at or has focus now. */
+    onhold?: (held: boolean) => void;
   }
 
-  let { snack, ondismiss }: Props = $props();
+  let { snack, ondismiss, onhold }: Props = $props();
+
+  let bar: HTMLDivElement;
+  let pointed = $state(false);
+  let focused = $state(false);
+  const held = $derived(!!snack && (pointed || focused));
+  $effect(() => onhold?.(held));
 
   // The last message stays rendered while the snackbar slides away
   let last: Snack | null = null;
@@ -25,10 +36,20 @@
   }
 </script>
 
-<div class="snackbar" class:is-on={!!snack} role="status" aria-live="polite">
+<div
+  bind:this={bar}
+  class="snackbar"
+  class:is-on={!!snack}
+  role="status"
+  aria-live="polite"
+  onpointerenter={() => (pointed = true)}
+  onpointerleave={() => (pointed = false)}
+  onfocusin={() => (focused = true)}
+  onfocusout={(e) => (focused = bar.contains(e.relatedTarget as Node | null))}
+>
   {#if shown}
     {#key shown.id}
-      <span class="snackbar-text">{shown.message}</span>
+      <span class="snackbar-text"><RichText text={shown.parts} /></span>
       {#if shown.action}
         <button type="button" class="snackbar-act sl" tabindex={snack ? 0 : -1} onclick={act}>{shown.action.label}</button>
       {/if}
@@ -73,6 +94,10 @@
 
   .snackbar-text {
     padding: 14px 0;
+  }
+
+  .snackbar-text :global(b) {
+    font-weight: 600;
   }
 
   .snackbar-act {

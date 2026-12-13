@@ -1,7 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, type Board, type Task } from '@slipstream/shared';
+
+vi.mock('../src/lib/api.ts', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, api: { tasks: { get: vi.fn(), trash: vi.fn(), restore: vi.fn() } } };
+});
+
+import { api } from '../src/lib/api.ts';
 import { installShortcuts, keepFocus, shortcutFor, type ShortcutHost } from '../src/lib/keyboard.ts';
+import { AppState } from '../src/lib/state.svelte.ts';
+import { taskActions } from '../src/lib/actions.ts';
+import { taskKey } from '../src/menu/taskMenu.ts';
+import { confirms } from '../src/ui/confirm.svelte.ts';
 
 afterEach(() => {
+  confirms.current?.answer(false);
   document.body.innerHTML = '';
 });
 
@@ -183,5 +196,59 @@ describe('keyboard shortcuts', () => {
     document.getElementById('ops')!.insertAdjacentHTML('beforeend', '<div class="task" data-id="c"><button class="t-hit">c</button></div>');
     await new Promise((r) => setTimeout(r, 0));
     expect(document.activeElement).toBe(hit('c'));
+  });
+
+  it('the Delete key respects “confirm before trash”, and a confirm dialog keeps its keys', async () => {
+    boards();
+    const board: Board = {
+      id: 'ops', owner: 'test', createdAt: '', updatedAt: '', version: 1, name: 'Operations', code: 'OPS', position: 0,
+      placement: 'main', sortMode: 'manual', faceFields: [], cardFields: [], overdueFirst: true, landedLingerMs: null,
+      dueSoonWindowMs: null, notifyAtEta: null,
+    };
+    const task = (id: string): Task => ({
+      id, boardId: 'ops', title: `Task ${id}`, sectorId: null, link: null, notes: null, eta: null, etaMode: 'eta',
+      timerDurationMs: null, dueSoonWindowMs: null, notifyAtEta: null, priority: 1, status: 'todo', pinned: false,
+      holdUntil: null, manualRank: `a${id}`, ackLevel: 0, ackAt: null, landedAt: null, archivedAt: null, trashedAt: null,
+      values: {}, checklist: [], repeat: null, repeatParentId: null, timeTracked: { runningSince: null, accumulatedMs: 0 },
+      owner: 'test', createdAt: '', updatedAt: '', version: 1,
+    });
+    const app = new AppState({
+      serverTime: new Date().toISOString(), version: '0.1.0', boards: [board], sectors: [], fields: [],
+      tasks: [task('a'), task('b')], alarms: [], templates: [], channels: [], settings: structuredClone(DEFAULT_SETTINGS),
+      notifications: [], auth: { required: false, exposedWithoutPasscode: false },
+    });
+    const trash = api.tasks.trash as unknown as ReturnType<typeof vi.fn>;
+    trash.mockImplementation(async (id: string) => ({ ...task(id), trashedAt: new Date().toISOString(), version: 2 }));
+    const actions = taskActions(app, { now: () => Date.now() });
+    // What the app does with a task key
+    const stop = installShortcuts(
+      host({ task: (shortcut, id) => void (shortcut.kind !== 'menu' && taskKey(shortcut, app.tasksById.get(id)!, app, { now: Date.now(), actions })) })
+    );
+
+    // On (the default): Delete asks; nothing is trashed yet
+    hit('a').focus();
+    press('Delete');
+    expect(confirms.current?.title).toBe('Move to trash?');
+    expect(app.tasksById.get('a')!.trashedAt).toBeNull();
+    expect(trash).not.toHaveBeenCalled();
+    // Keys inside the confirm dialog are its own: another Delete or l does nothing to the board
+    document.body.insertAdjacentHTML('beforeend', '<div role="alertdialog"><button id="cancel">Cancel</button></div>');
+    document.getElementById('cancel')!.focus();
+    press('Delete');
+    press('l');
+    expect(trash).not.toHaveBeenCalled();
+    confirms.current!.answer(false);
+    await Promise.resolve();
+    expect(app.tasksById.get('a')!.trashedAt).toBeNull();
+
+    // Off: Delete trashes at once, with Undo
+    app.settings.behaviour.confirmTrash = false;
+    hit('b').focus();
+    press('Delete');
+    expect(confirms.current).toBeNull();
+    expect(app.tasksById.get('b')!.trashedAt).not.toBeNull();
+    expect(app.snack?.action?.label).toBe('Undo');
+    await vi.waitFor(() => expect(trash).toHaveBeenCalledWith('b'));
+    stop();
   });
 });

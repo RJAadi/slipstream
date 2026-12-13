@@ -149,4 +149,41 @@ describe('the menu', () => {
     await fireEvent.pointerDown(document.body);
     expect(onclose).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps focus on the same item when the entries are rebuilt around it, or on its neighbour when it goes', async () => {
+    const log: string[] = [];
+    const list = (ack: boolean, dup = true): MenuEntry[] => [
+      { kind: 'item', id: 'pin', label: 'Pin', onselect: () => log.push('pin') },
+      ...(ack ? [{ kind: 'item', id: 'ack', label: 'Acknowledge', onselect: () => log.push('ack') } as MenuEntry] : []),
+      ...(dup ? [{ kind: 'item', id: 'duplicate', label: 'Duplicate', onselect: () => log.push('duplicate') } as MenuEntry] : []),
+      { kind: 'item', id: 'template', label: 'Save as template', onselect: () => log.push('template') },
+    ];
+    const { rerender } = render(Menu, { props: { at: { x: 100, y: 100 }, entries: list(false), label: 'Task actions', onclose: vi.fn() } });
+    await tick();
+    const dup = Array.from(document.querySelectorAll<HTMLElement>('.mi')).find((b) => b.textContent?.includes('Duplicate'))!;
+    dup.focus();
+
+    // Acknowledge appears above it (the task started to pulse): the row under focus is still Duplicate
+    await rerender({ entries: list(true) });
+    await tick();
+    expect(focused()).toBe('Duplicate');
+    expect(document.activeElement).toBe(dup);
+    expect(Array.from(document.querySelectorAll('.mi')).map((b) => b.textContent?.trim())).toEqual(['Pin', 'Acknowledge', 'Duplicate', 'Save as template']);
+    await fireEvent.click(document.activeElement!);
+    expect(log).toEqual(['duplicate']);
+  });
+
+  it('moves focus to the nearest row when the focused one goes', async () => {
+    const list = (dup: boolean): MenuEntry[] => [
+      { kind: 'item', id: 'pin', label: 'Pin' },
+      ...(dup ? [{ kind: 'item', id: 'duplicate', label: 'Duplicate' } as MenuEntry] : []),
+      { kind: 'item', id: 'template', label: 'Save as template' },
+    ];
+    const { rerender } = render(Menu, { props: { at: { x: 100, y: 100 }, entries: list(true), label: 'Task actions', onclose: vi.fn() } });
+    await tick();
+    Array.from(document.querySelectorAll<HTMLElement>('.mi')).find((b) => b.textContent?.includes('Duplicate'))!.focus();
+    await rerender({ entries: list(false) });
+    await tick();
+    expect(focused()).toBe('Save as template');
+  });
 });

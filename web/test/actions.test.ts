@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type Board, type Task } from '@slipstream/shared';
+import { DEFAULT_SETTINGS, type Alarm, type Board, type Task } from '@slipstream/shared';
 
 vi.mock('../src/lib/api.ts', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -24,6 +24,7 @@ vi.mock('../src/lib/api.ts', async (importOriginal) => {
 import { api, ApiError } from '../src/lib/api.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
 import { moveNeighbours, taskActions, templateBody } from '../src/lib/actions.ts';
+import { confirms } from '../src/ui/confirm.svelte.ts';
 
 const NOW = Date.parse('2026-12-13T14:30:00Z');
 const tasksApi = api.tasks as unknown as Record<string, ReturnType<typeof vi.fn>>;
@@ -46,6 +47,13 @@ function task(id: string, over: Partial<Task> = {}): Task {
   };
 }
 
+function alarm(id: string, over: Partial<Alarm> = {}): Alarm {
+  return {
+    id, taskId: 'x', kind: 'before_eta', offsetMs: 0, at: null, firedAt: null, acknowledgedAt: null, repeatEveryMs: null,
+    owner: 'test', createdAt: '', updatedAt: '', version: 1, ...over,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
@@ -59,6 +67,7 @@ let actions: ReturnType<typeof taskActions>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  confirms.current?.answer(false);
   state = new AppState({
     serverTime: new Date(NOW).toISOString(), version: '0.1.0',
     boards: [board('ops', 'Operations'), board('home', 'Home')],
@@ -76,7 +85,9 @@ describe('land, trash and move offer Undo', () => {
     tasksApi.unland.mockImplementation(async () => task('x', { version: 3 }));
     const done = actions.land('x');
     expect(state.tasksById.get('x')!.status).toBe('landed');
-    expect(state.snack?.message).toBe('“Task x” landed');
+    // The title in bold, as the reference has it, with no quotes
+    expect(state.snack?.message).toBe('Task x landed');
+    expect(state.snack?.parts).toEqual([{ strong: 'Task x' }, ' landed']);
     expect(state.snack?.action?.label).toBe('Undo');
     await done;
 
@@ -88,10 +99,12 @@ describe('land, trash and move offer Undo', () => {
   });
 
   it('trash shows a snackbar whose Undo restores', async () => {
+    state.settings.behaviour.confirmTrash = false;
     tasksApi.trash.mockImplementation(async () => task('x', { trashedAt: new Date(NOW).toISOString(), version: 2 }));
     tasksApi.restore.mockImplementation(async () => task('x', { version: 3 }));
     await actions.trash('x');
-    expect(state.snack?.message).toBe('Moved “Task x” to the trash');
+    expect(state.snack?.message).toBe('Task x moved to trash');
+    expect(state.snack?.parts).toEqual([{ strong: 'Task x' }, ' moved to trash']);
     state.snack!.action!.run();
     expect(state.tasksById.get('x')!.trashedAt).toBeNull();
     await flush();
@@ -103,7 +116,8 @@ describe('land, trash and move offer Undo', () => {
     await actions.move('x', 'home');
     expect(tasksApi.move).toHaveBeenLastCalledWith('x', { boardId: 'home' });
     expect(state.tasksById.get('x')!.boardId).toBe('home');
-    expect(state.snack?.message).toBe('Moved “Task x” to Home');
+    expect(state.snack?.message).toBe('Moved Task x to Home');
+    expect(state.snack?.parts).toEqual(['Moved ', { strong: 'Task x' }, ' to Home']);
 
     state.snack!.action!.run();
     expect(state.tasksById.get('x')!.boardId).toBe('ops');
@@ -132,8 +146,9 @@ describe('land, trash and move offer Undo', () => {
   it('undo still moves the task back when the server can’t place it between its old neighbours', async () => {
     tasksApi.move
       .mockImplementationOnce(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, version: 2 }))
+      // As the server sends it: a neighbour moved to another board meanwhile, or no rank fits between them
       .mockImplementationOnce(async () => {
-        throw new ApiError(400, 'error', undefined, 'Invalid position: cannot generate rank between neighbours');
+        throw new ApiError(400, 'invalid_position');
       })
       .mockImplementationOnce(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, version: 4 }));
     await actions.move('x', 'home');
@@ -145,7 +160,40 @@ describe('land, trash and move offer Undo', () => {
       ['x', { boardId: 'ops' }],
     ]);
     expect(state.tasksById.get('x')).toMatchObject({ boardId: 'ops', version: 4 });
-    expect(state.snack?.message).toBe('Moved “Task x” to Home');
+    expect(state.snack?.message).toBe('Moved Task x to Home');
+  });
+
+  it('undo falls back the same way when an old neighbour was deleted, and not for other errors', async () => {
+    tasksApi.move
+      .mockImplementationOnce(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, version: 2 }))
+      .mockImplementationOnce(async () => {
+        throw new ApiError(404, 'not_found', undefined, 'Task not found: after');
+      })
+      .mockImplementationOnce(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, version: 4 }));
+    await actions.move('x', 'home');
+    state.snack!.action!.run();
+    await flush();
+    await flush();
+    expect(tasksApi.move.mock.calls.slice(1)).toEqual([
+      ['x', { boardId: 'ops', afterId: 'before', beforeId: 'after' }],
+      ['x', { boardId: 'ops' }],
+    ]);
+    expect(state.tasksById.get('x')).toMatchObject({ boardId: 'ops', version: 4 });
+
+    // Anything else is a real failure: no second try, the task stays where it was, and the snackbar says so
+    tasksApi.move.mockReset();
+    tasksApi.move
+      .mockImplementationOnce(async (id: string, to: { boardId: string }) => task(id, { boardId: to.boardId, version: 5 }))
+      .mockImplementationOnce(async () => {
+        throw new ApiError(400, 'invalid');
+      });
+    await actions.move('x', 'home');
+    state.snack!.action!.run();
+    await flush();
+    await flush();
+    expect(tasksApi.move).toHaveBeenCalledTimes(2);
+    expect(state.tasksById.get('x')!.boardId).toBe('home');
+    expect(state.snack?.message).toBe('That value isn’t valid');
   });
 
   it('one snackbar at a time: a newer one replaces the older', async () => {
@@ -154,10 +202,10 @@ describe('land, trash and move offer Undo', () => {
     const first = state.snack!;
     void actions.land('before');
     expect(state.snack!.id).not.toBe(first.id);
-    expect(state.snack!.message).toBe('“Task before” landed');
+    expect(state.snack!.message).toBe('Task before landed');
     // The older snackbar's timer doesn't take the newer one away
     state.dismissSnack(first.id);
-    expect(state.snack?.message).toBe('“Task before” landed');
+    expect(state.snack?.message).toBe('Task before landed');
     await flush();
   });
 });
@@ -185,6 +233,7 @@ describe('actions and the edit queue', () => {
   });
 
   it('a failed action puts the task back and says so in place of its snackbar', async () => {
+    state.settings.behaviour.confirmTrash = false;
     tasksApi.trash.mockRejectedValue(new Error('offline'));
     await actions.trash('x');
     expect(state.tasksById.get('x')!.trashedAt).toBeNull();
@@ -196,7 +245,57 @@ describe('actions and the edit queue', () => {
     tasksApi.duplicate.mockImplementation(async () => task('copy', { title: 'Task x (copy)' }));
     await actions.duplicate('x');
     expect(state.tasksById.get('copy')?.title).toBe('Task x (copy)');
-    expect(state.snack?.message).toBe('Duplicated as “Task x (copy)”');
+    expect(state.snack?.message).toBe('Added Task x (copy)');
+    expect(state.snack?.parts).toEqual(['Added ', { strong: 'Task x (copy)' }]);
+  });
+});
+
+describe('confirm before trash (Settings → Behaviour)', () => {
+  it('with confirmTrash on, nothing is trashed until confirmed, and Cancel leaves the task alone', async () => {
+    expect(state.settings.behaviour.confirmTrash).toBe(true);
+    tasksApi.trash.mockImplementation(async () => task('x', { trashedAt: new Date(NOW).toISOString(), version: 2 }));
+
+    const cancelled = actions.trash('x');
+    expect(confirms.current).toMatchObject({ title: 'Move to trash?', confirmLabel: 'Move to trash', danger: true });
+    expect(confirms.current!.message).toEqual([{ strong: 'Task x' }, ' goes to the trash.']);
+    expect(state.tasksById.get('x')!.trashedAt).toBeNull();
+    confirms.current!.answer(false);
+    await cancelled;
+    expect(confirms.current).toBeNull();
+    expect(tasksApi.trash).not.toHaveBeenCalled();
+    expect(state.tasksById.get('x')!.trashedAt).toBeNull();
+    expect(state.snack).toBeNull();
+
+    const confirmed = actions.trash('x');
+    expect(tasksApi.trash).not.toHaveBeenCalled();
+    confirms.current!.answer(true);
+    await confirmed;
+    expect(tasksApi.trash).toHaveBeenCalledWith('x');
+    expect(state.tasksById.get('x')!.trashedAt).not.toBeNull();
+    // Still offers Undo after confirming
+    expect(state.snack?.message).toBe('Task x moved to trash');
+    expect(state.snack?.action?.label).toBe('Undo');
+  });
+
+  it('with confirmTrash off, it trashes at once with Undo', async () => {
+    state.settings.behaviour.confirmTrash = false;
+    tasksApi.trash.mockImplementation(async () => task('x', { trashedAt: new Date(NOW).toISOString(), version: 2 }));
+    const done = actions.trash('x');
+    expect(confirms.current).toBeNull();
+    expect(state.tasksById.get('x')!.trashedAt).not.toBeNull();
+    expect(state.snack?.action?.label).toBe('Undo');
+    await done;
+    expect(tasksApi.trash).toHaveBeenCalledWith('x');
+  });
+
+  it('a second question replaces the first, which counts as Cancel', async () => {
+    const first = actions.trash('x');
+    void actions.trash('before');
+    await first;
+    expect(confirms.current!.message).toEqual([{ strong: 'Task before' }, ' goes to the trash.']);
+    confirms.current!.answer(false);
+    expect(state.tasksById.get('x')!.trashedAt).toBeNull();
+    expect(tasksApi.trash).not.toHaveBeenCalled();
   });
 });
 
@@ -213,6 +312,7 @@ describe('save as template', () => {
       defaults: {
         sectorId: 's1', priority: 2, link: 'https://example.com/r', notes: 'Use the template', values: { f1: 'Draft' },
         checklist: [{ id: 'c1', text: 'Collect numbers', done: false }, { id: 'c2', text: 'Send', done: false }],
+        alarms: [],
       },
     });
     const timer = templateBody(task('y', { etaMode: 'timer', timerDurationMs: 45 * 60_000, eta: '2026-12-13T15:15:00Z' }));
@@ -220,11 +320,28 @@ describe('save as template', () => {
     expect(timer.defaults).not.toHaveProperty('eta');
   });
 
-  it('posts the template and confirms it', async () => {
+  it('keeps the alarms set relative to the ETA, but not those at a set time', () => {
+    const alarms = [
+      alarm('a1', { kind: 'before_eta', offsetMs: 15 * 60_000, firedAt: '2026-12-13T14:00:00Z', acknowledgedAt: '2026-12-13T14:01:00Z' }),
+      alarm('a2', { kind: 'at', offsetMs: null, at: '2026-12-14T08:00:00Z' }),
+      alarm('a3', { kind: 'before_eta', offsetMs: 0, repeatEveryMs: 5 * 60_000 }),
+    ];
+    expect(templateBody(task('x'), alarms).defaults.alarms).toEqual([
+      { kind: 'before_eta', offsetMs: 15 * 60_000, repeatEveryMs: null },
+      { kind: 'before_eta', offsetMs: 0, repeatEveryMs: 5 * 60_000 },
+    ]);
+    expect(templateBody(task('x')).defaults.alarms).toEqual([]);
+  });
+
+  it('posts the template, with the task’s alarms, and confirms it', async () => {
     (api.templates.create as ReturnType<typeof vi.fn>).mockImplementation(async (body: { name: string }) => ({ id: 'tp1', ...body }));
+    state.apply({ type: 'upsert', entity: 'alarm', data: alarm('a1', { taskId: 'x', kind: 'before_eta', offsetMs: 600_000 }) });
     await actions.saveAsTemplate('x');
-    expect(api.templates.create).toHaveBeenCalledWith(templateBody(state.tasksById.get('x')!));
+    expect(api.templates.create).toHaveBeenCalledWith(templateBody(state.tasksById.get('x')!, state.alarmsByTask.get('x')));
+    expect((api.templates.create as ReturnType<typeof vi.fn>).mock.calls[0][0].defaults.alarms).toEqual([
+      { kind: 'before_eta', offsetMs: 600_000, repeatEveryMs: null },
+    ]);
     expect(state.templates.map((t) => t.id)).toEqual(['tp1']);
-    expect(state.snack?.message).toBe('Saved “Task x” as a template');
+    expect(state.snack?.message).toBe('Saved Task x as a template');
   });
 });

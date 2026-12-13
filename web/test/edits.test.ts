@@ -8,10 +8,10 @@ vi.mock('../src/lib/api.ts', async (importOriginal) => {
   return { ...actual, api: { tasks: { get: vi.fn(), patch: vi.fn() } } };
 });
 
-import { api } from '../src/lib/api.ts';
+import { api, ApiError } from '../src/lib/api.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
 import { taskChange } from '../src/lib/rebase.ts';
-import { createBody, draftTask, newTaskBoard, taskEdits } from '../src/card/edits.ts';
+import { createBody, draftTask, errorWords, newTaskBoard, taskEdits } from '../src/card/edits.ts';
 import { cleanRule, REPEAT_TIME } from '../src/card/repeat.ts';
 import { sortedBy } from '../src/board/sort.ts';
 
@@ -149,5 +149,20 @@ describe('the card header', () => {
     expect(sortedBy('manual')).toBe('sorted by Manual');
     expect(sortedBy('blend')).toBe('sorted by ETA + priority');
     expect(sortedBy('eta')).toBe('sorted by ETA');
+  });
+});
+
+describe('error words', () => {
+  it('names the server’s stable codes as it sends them (code only, or with a not-found message)', () => {
+    expect(errorWords(new ApiError(400, 'hold_in_past'))).toBe('Pick a hold time in the future');
+    expect(errorWords(new ApiError(400, 'invalid_position'))).toBe('Couldn’t move the task there');
+    expect(errorWords(new ApiError(400, 'invalid'))).toBe('That value isn’t valid');
+    expect(errorWords(new ApiError(404, 'not_found', undefined, 'Task not found: t1'))).toBe('This task no longer exists');
+    expect(errorWords(new ApiError(404, 'not_found', undefined, 'Board not found: b1'))).toBe('That board no longer exists');
+    expect(errorWords(new ApiError(404, 'not_found'))).toBe('This task no longer exists');
+    // A 400 without a stable code still says what the server said; anything else, the fallback
+    expect(errorWords(new ApiError(400, 'error', undefined, 'Before task is on a different board'))).toBe('Before task is on a different board');
+    expect(errorWords(new ApiError(500, 'internal_error'))).toBe('Couldn’t save that change');
+    expect(errorWords(new Error('offline'), 'Couldn’t add the task')).toBe('Couldn’t add the task');
   });
 });

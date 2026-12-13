@@ -17,6 +17,7 @@
   import ContextMenu, { taskMenus } from '../menu/ContextMenu.svelte';
   import { taskKey } from '../menu/taskMenu.ts';
   import Snackbar from '../ui/Snackbar.svelte';
+  import ConfirmHost from '../ui/ConfirmHost.svelte';
 
   interface AppContext {
     appState: AppState;
@@ -106,7 +107,13 @@
     <ShortcutSheet {reduced} onclose={() => (helpOpen = false)} />
   {/if}
 
-  <Snackbar snack={ctx.appState.snack} ondismiss={(id) => ctx?.appState.dismissSnack(id)} />
+  <ConfirmHost {reduced} />
+
+  <Snackbar
+    snack={ctx.appState.snack}
+    ondismiss={(id) => ctx?.appState.dismissSnack(id)}
+    onhold={(held) => ctx?.appState.holdSnack(held)}
+  />
 {:else}
   <div class="loading">Loading...</div>
 {/if}

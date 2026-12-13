@@ -117,7 +117,8 @@
   // ---- Opening: right-click, long-press, and the click a long-press leaves behind ----
 
   onMount(() => {
-    let suppressClickUntil = 0;
+    /** The click the lift after a long-press leaves on its strip, which must not also open the card. */
+    let swallow: { strip: HTMLElement; until: number } | null = null;
 
     const stripAt = (target: EventTarget | null): HTMLElement | null => {
       const el = target instanceof Element ? target : null;
@@ -145,20 +146,25 @@
       delay: () => app.settings.behaviour.longPressMs,
       onpress: (strip, x, y) => {
         taskMenus.openedAt = performance.now();
-        // The lift that follows a long-press must not also open the card
-        suppressClickUntil = taskMenus.openedAt + 800;
+        swallow = { strip, until: taskMenus.openedAt + 800 };
         taskMenus.open({ taskId: strip.dataset.id!, strip, at: { x, y }, viaKeyboard: false });
         navigator.vibrate?.(10);
       },
     });
     const onPointerDown = (e: PointerEvent) => {
+      // A new press (a tap on the menu, say): the clicks that follow are its own
+      swallow = null;
       const strip = stripAt(e.target);
       if (strip) press.down(e, strip);
     };
     const onPointerMove = (e: PointerEvent) => press.move(e);
     const onPointerEnd = () => press.cancel();
     const onClick = (e: MouseEvent) => {
-      if (performance.now() < suppressClickUntil) {
+      const s = swallow;
+      if (!s) return;
+      swallow = null;
+      // Only that one click, and only on the strip that was long-pressed
+      if (performance.now() < s.until && e.target instanceof Node && s.strip.contains(e.target)) {
         e.preventDefault();
         e.stopPropagation();
       }

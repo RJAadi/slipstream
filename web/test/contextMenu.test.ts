@@ -2,7 +2,22 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { DEFAULT_SETTINGS, type Board, type Task } from '@slipstream/shared';
+
+vi.mock('../src/lib/api.ts', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...actual,
+    api: {
+      tasks: { get: vi.fn(), pin: vi.fn(), duplicate: vi.fn(), trash: vi.fn(), restore: vi.fn() },
+      templates: { create: vi.fn() },
+    },
+  };
+});
+
+import { api } from '../src/lib/api.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
+import ConfirmHost from '../src/ui/ConfirmHost.svelte';
+import { confirms } from '../src/ui/confirm.svelte.ts';
 import { TimeStore } from '../src/lib/time.svelte.ts';
 import { LongPress } from '../src/menu/longPress.ts';
 import ContextMenu, { taskMenus } from '../src/menu/ContextMenu.svelte';
@@ -24,8 +39,12 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+const tasksApi = api.tasks as unknown as Record<string, ReturnType<typeof vi.fn>>;
+
 afterEach(() => {
   taskMenus.close();
+  confirms.current?.answer(false);
+  vi.clearAllMocks();
   document.body.innerHTML = '';
   vi.useRealTimers();
 });
@@ -64,7 +83,7 @@ describe('long-press', () => {
 });
 
 describe('the strip context menu', () => {
-  function setup() {
+  function setup(over: Partial<Task> = {}) {
     const board: Board = {
       id: 'ops', owner: 'test', createdAt: '', updatedAt: '', version: 1, name: 'Operations', code: 'OPS', position: 0,
       placement: 'main', sortMode: 'blend', faceFields: [], cardFields: [], overdueFirst: true, landedLingerMs: null,
@@ -76,6 +95,7 @@ describe('the strip context menu', () => {
       pinned: false, holdUntil: null, manualRank: 'a0', ackLevel: 0, ackAt: null, landedAt: null, archivedAt: null,
       trashedAt: null, values: {}, checklist: [], repeat: null, repeatParentId: null,
       timeTracked: { runningSince: null, accumulatedMs: 0 }, owner: 'test', createdAt: '', updatedAt: '', version: 1,
+      ...over,
     };
     const state = new AppState({
       serverTime: new Date().toISOString(), version: '0.1.0', boards: [board], sectors: [], fields: [], tasks: [task],
@@ -88,8 +108,18 @@ describe('the strip context menu', () => {
       '<div class="task" data-id="t1"><button class="t-hit">strip</button><a class="fc-link" href="https://example.com">link</a></div>'
     );
     render(ContextMenu, { props: { state, time } });
-    return { state, time, strip: document.querySelector<HTMLElement>('.task')!, hit: document.querySelector<HTMLElement>('.t-hit')! };
+    render(ConfirmHost, { props: { reduced: true } });
+    return { state, time, task, strip: document.querySelector<HTMLElement>('.task')!, hit: document.querySelector<HTMLElement>('.t-hit')! };
   }
+
+  const row = (label: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.menu .mi')).find((b) => b.querySelector('.mi-t')?.textContent === label)!;
+  const pointer = (type: string, target: Element, x = 40, y = 60) => {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    Object.defineProperty(e, 'pointerType', { value: 'touch' });
+    target.dispatchEvent(e);
+    return e;
+  };
 
   it('opens at the pointer on right-click, names the task, and closes on Escape back to the strip', async () => {
     const { strip, hit, time } = setup();
@@ -138,6 +168,95 @@ describe('the strip context menu', () => {
     await tick();
     expect(e.defaultPrevented).toBe(true);
     expect(document.querySelectorAll('.menu')).toHaveLength(1);
+    time.stop();
+  });
+
+  it('a tap on its own menu right after a long-press runs the item; only the lift on the strip is swallowed', async () => {
+    vi.useFakeTimers();
+    const { hit, state, time } = setup();
+    tasksApi.pin.mockImplementation(async () => ({ ...state.tasksById.get('t1')!, pinned: true, version: 2 }));
+    pointer('pointerdown', hit);
+    vi.advanceTimersByTime(state.settings.behaviour.longPressMs);
+    await tick();
+    await tick();
+    expect(document.querySelector('.menu')).not.toBeNull();
+    // The lift that ended the long-press clicks the strip: that click doesn't open the card
+    pointer('pointerup', hit);
+    const lift = new MouseEvent('click', { bubbles: true, cancelable: true });
+    hit.dispatchEvent(lift);
+    expect(lift.defaultPrevented).toBe(true);
+
+    // A tap on Pin straight after (well inside 800 ms) pins
+    const pin = row('Pin');
+    pointer('pointerdown', pin);
+    pointer('pointerup', pin);
+    const tap = new MouseEvent('click', { bubbles: true, cancelable: true });
+    pin.dispatchEvent(tap);
+    expect(tap.defaultPrevented).toBe(false);
+    expect(state.tasksById.get('t1')!.pinned).toBe(true);
+    expect(tasksApi.pin).toHaveBeenCalledWith('t1', true);
+    await tick();
+    expect(document.querySelector('.menu')).toBeNull();
+    time.stop();
+  });
+
+  it('Enter on Duplicate still duplicates when Acknowledge appears above it while the menu is open', async () => {
+    const { state, strip, task, time } = setup();
+    tasksApi.duplicate.mockImplementation(async () => ({ ...task, id: 't2', title: 'Review the orders migration (copy)' }));
+    taskMenus.open({ taskId: 't1', strip, at: null, viaKeyboard: true });
+    await tick();
+    await tick();
+    row('Duplicate').focus();
+    expect(Array.from(document.querySelectorAll('.menu .mi-t')).map((t) => t.textContent)).not.toContain('Acknowledge');
+
+    // The task goes overdue: it pulses, and Acknowledge joins the menu above Duplicate
+    state.apply({ type: 'upsert', entity: 'task', data: { ...task, eta: new Date(Date.now() - 10 * 60_000).toISOString(), version: 2 } });
+    await tick();
+    await tick();
+    expect(Array.from(document.querySelectorAll('.menu .mi-t')).map((t) => t.textContent)).toContain('Acknowledge');
+    expect((document.activeElement as HTMLElement).querySelector('.mi-t')?.textContent).toBe('Duplicate');
+    // A button's Enter is its click
+    await fireEvent.click(document.activeElement!);
+    await vi.waitFor(() => expect(tasksApi.duplicate).toHaveBeenCalledWith('t1'));
+    expect(state.tasksById.get('t2')).toBeDefined();
+    time.stop();
+  });
+
+  it('Move to trash asks first (Cancel focused); Cancel keeps the task, confirming trashes it with Undo', async () => {
+    const { state, strip, hit, task, time } = setup();
+    tasksApi.trash.mockImplementation(async () => ({ ...task, trashedAt: new Date().toISOString(), version: 2 }));
+    hit.focus();
+    taskMenus.open({ taskId: 't1', strip, at: null, viaKeyboard: true });
+    await tick();
+    await tick();
+    await fireEvent.click(row('Move to trash'));
+    await tick();
+    await tick();
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('Move to trash?');
+    expect(dialog.querySelector('b')?.textContent).toBe('Review the orders migration');
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel');
+    await fireEvent.click(document.activeElement!);
+    await tick();
+    await tick();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(state.tasksById.get('t1')!.trashedAt).toBeNull();
+    expect(tasksApi.trash).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(hit);
+
+    taskMenus.open({ taskId: 't1', strip, at: null, viaKeyboard: true });
+    await tick();
+    await tick();
+    await fireEvent.click(row('Move to trash'));
+    await tick();
+    await tick();
+    const confirm = Array.from(document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')).find((b) => b.textContent?.trim() === 'Move to trash')!;
+    await fireEvent.click(confirm);
+    await vi.waitFor(() => expect(tasksApi.trash).toHaveBeenCalledWith('t1'));
+    expect(state.tasksById.get('t1')!.trashedAt).not.toBeNull();
+    expect(state.snack?.action?.label).toBe('Undo');
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     time.stop();
   });
 });
