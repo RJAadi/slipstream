@@ -4,10 +4,14 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.ts';
+import type { FieldDef } from '../../../../shared/src/types.ts';
 import { FieldCreate, FieldPatch } from '../../../../shared/src/schemas.ts';
+import { z } from 'zod';
+import { tx } from '../../db/db.ts';
 import * as fieldsRepo from '../../repo/fields.ts';
 import * as catalogService from '../../services/catalog.ts';
 import { assertValuesAreLinks } from '../../services/fieldValues.ts';
+import { isValidReorder } from '../reorder.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock, scheduler } = deps;
@@ -53,14 +57,24 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     return { ok: true };
   });
 
-  app.post<{ Body: { ids: string[] } }>('/api/fields/reorder', async (request) => {
-    const { ids } = request.body;
-    const now = new Date(clock.now()).toISOString();
+  app.post('/api/fields/reorder', async (request) => {
+    const { ids } = z.object({ ids: z.array(z.string()) }).parse(request.body);
+    const existing = fieldsRepo.list(db);
 
-    for (let i = 0; i < ids.length; i++) {
-      const field = fieldsRepo.get(db, ids[i]);
-      fieldsRepo.update(db, ids[i], { position: i }, field.version, now);
+    if (!isValidReorder(ids, existing.map((f) => f.id))) {
+      const error = new Error('Invalid reorder: must be a permutation of all field ids') as any;
+      error.statusCode = 400;
+      error.code = 'invalid_order';
+      throw error;
     }
+
+    const now = new Date(clock.now()).toISOString();
+    const reordered: FieldDef[] = tx(db, () =>
+      ids.map((id, position) => fieldsRepo.update(db, id, { position }, fieldsRepo.get(db, id).version, now))
+    );
+
+    const changed = reordered.filter((f, i) => f.position !== existing.find((e) => e.id === f.id)!.position);
+    for (const field of changed) bus.emit({ type: 'upsert', entity: 'field', data: field });
 
     return { ok: true };
   });

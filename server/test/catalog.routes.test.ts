@@ -318,14 +318,91 @@ describe('catalog routes', () => {
       ['upsert', 'template', 'Bravo', 2, 2],
     ]);
 
-    // An unknown id changes nothing.
+    // Invalid orders: unknown, duplicate, or missing ids all give 400 invalid_order and change nothing.
     events.length = 0;
-    const bad = await post('/api/templates/reorder', { ids: [bravo.id, 'no-such-template'] });
-    expect(bad.statusCode).toBe(404);
-    const after = (await app.inject({ method: 'GET', url: '/api/templates' })).json();
-    expect(after.map((t: any) => [t.name, t.position])).toEqual(order);
-    expect(events).toEqual([]);
+    const badCases = [
+      { ids: [bravo.id, 'no-such-template'], why: 'unknown id' },
+      { ids: [alpha.id, alpha.id, bravo.id], why: 'duplicate id' },
+      { ids: [alpha.id], why: 'missing ids' },
+    ];
+    for (const { ids, why } of badCases) {
+      events.length = 0;
+      const res = await post('/api/templates/reorder', { ids });
+      expect(res.statusCode, why).toBe(400);
+      expect(res.json(), why).toEqual({ error: 'invalid_order' });
+      const afterBad = (await app.inject({ method: 'GET', url: '/api/templates' })).json();
+      expect(afterBad.map((t: any) => [t.name, t.position]), why).toEqual(order);
+      expect(events, why).toEqual([]);
+    }
     expect((await post('/api/templates/reorder', { ids: 'junk' })).statusCode).toBe(400);
+  });
+
+  it('POST /api/boards/reorder validates, is atomic, emits changed rows', async () => {
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+    const boards = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    const ids = boards.map((b: any) => b.id);
+    events.length = 0;
+
+    // Valid reorder: swap first two
+    const res = await post('/api/boards/reorder', { ids: [ids[1], ids[0], ...ids.slice(2)] });
+    expect(res.statusCode).toBe(200);
+    expect(events.filter((e: any) => e.type === 'upsert' && e.entity === 'board')).toHaveLength(2); // only changed
+
+    // Invalid orders give 400 invalid_order and change nothing
+    const before = JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload);
+    for (const badIds of [[ids[0], 'no-such'], [ids[0], ids[0]], [ids[0]]]) {
+      events.length = 0;
+      const bad = await post('/api/boards/reorder', { ids: badIds });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json()).toEqual({ error: 'invalid_order' });
+      expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/boards' })).payload)).toEqual(before);
+      expect(events).toEqual([]);
+    }
+  });
+
+  it('POST /api/sectors/reorder validates, is atomic, emits changed rows', async () => {
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+    const sectors = JSON.parse((await app.inject({ method: 'GET', url: '/api/sectors' })).payload);
+    const ids = sectors.map((s: any) => s.id);
+    events.length = 0;
+
+    const res = await post('/api/sectors/reorder', { ids: ids.reverse() });
+    expect(res.statusCode).toBe(200);
+    expect(events.filter((e: any) => e.type === 'upsert' && e.entity === 'sector').length).toBeGreaterThan(0);
+
+    const before = JSON.parse((await app.inject({ method: 'GET', url: '/api/sectors' })).payload);
+    for (const badIds of [[ids[0], 'no-such'], [ids[0], ids[0]], [ids[0]]]) {
+      events.length = 0;
+      const bad = await post('/api/sectors/reorder', { ids: badIds });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json()).toEqual({ error: 'invalid_order' });
+      expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/sectors' })).payload)).toEqual(before);
+      expect(events).toEqual([]);
+    }
+  });
+
+  it('POST /api/fields/reorder validates, is atomic, emits changed rows', async () => {
+    const post = (url: string, payload: object) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+    const fields = JSON.parse((await app.inject({ method: 'GET', url: '/api/fields' })).payload);
+    const ids = fields.map((f: any) => f.id);
+    events.length = 0;
+
+    const res = await post('/api/fields/reorder', { ids: ids.reverse() });
+    expect(res.statusCode).toBe(200);
+    expect(events.filter((e: any) => e.type === 'upsert' && e.entity === 'field').length).toBeGreaterThan(0);
+
+    const before = JSON.parse((await app.inject({ method: 'GET', url: '/api/fields' })).payload);
+    for (const badIds of [[ids[0], 'no-such'], [ids[0], ids[0]], [ids[0]]]) {
+      events.length = 0;
+      const bad = await post('/api/fields/reorder', { ids: badIds });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json()).toEqual({ error: 'invalid_order' });
+      expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/fields' })).payload)).toEqual(before);
+      expect(events).toEqual([]);
+    }
   });
 
   it('stale PATCH → 409', async () => {

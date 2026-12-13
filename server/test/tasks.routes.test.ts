@@ -120,7 +120,7 @@ describe('tasks routes', () => {
       const task = await newTask(await mainBoardId(), 'Hold me');
       const res = await post(`/api/tasks/${task.id}/hold`, { until: new Date(Date.now() - 60_000).toISOString() });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'hold_in_past', message: expect.any(String) });
+      expect(res.json()).toEqual({ error: 'hold_in_past' });
     });
 
     it('a move next to a task on another board → 400 invalid_position', async () => {
@@ -129,14 +129,14 @@ describe('tasks routes', () => {
       const moving = await newTask(other.id, 'Moving');
       const res = await post(`/api/tasks/${moving.id}/move`, { boardId: other.id, afterId: here.id });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'invalid_position', message: expect.any(String) });
+      expect(res.json()).toEqual({ error: 'invalid_position' });
     });
 
     it('destroying a task that is not in the trash → 400 not_trashed', async () => {
       const task = await newTask(await mainBoardId(), 'Not trashed');
       const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${task.id}`, headers: JSON_HEADERS });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'not_trashed', message: expect.any(String) });
+      expect(res.json()).toEqual({ error: 'not_trashed' });
     });
 
     it('a Fastify error keeps the generic code', async () => {

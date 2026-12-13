@@ -10,6 +10,7 @@ import { TemplateCreate, TemplatePatch } from '../../../../shared/src/schemas.ts
 import { tx } from '../../db/db.ts';
 import * as templatesRepo from '../../repo/templates.ts';
 import { assertUrlValues } from '../../services/fieldValues.ts';
+import { isValidReorder } from '../reorder.ts';
 
 const Reorder = z.object({ ids: z.array(z.string()) });
 
@@ -60,15 +61,26 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     return { ok: true };
   });
 
-  /** Gives the templates `ids` positions 0, 1, 2…, all or none, then emits each one. */
+  /** Gives the templates `ids` positions 0, 1, 2…, all or none, then emits each one that changed. */
   app.post('/api/templates/reorder', async (request) => {
     const { ids } = Reorder.parse(request.body);
-    const now = new Date(clock.now()).toISOString();
+    const existing = templatesRepo.list(db);
 
+    if (!isValidReorder(ids, existing.map((t) => t.id))) {
+      const error = new Error('Invalid reorder: must be a permutation of all template ids') as any;
+      error.statusCode = 400;
+      error.code = 'invalid_order';
+      throw error;
+    }
+
+    const now = new Date(clock.now()).toISOString();
     const reordered: Template[] = tx(db, () =>
       ids.map((id, position) => templatesRepo.update(db, id, { position }, templatesRepo.get(db, id).version, now))
     );
-    for (const template of reordered) bus.emit({ type: 'upsert', entity: 'template', data: template });
+
+    // Emit only templates whose position actually changed
+    const changed = reordered.filter((t, i) => t.position !== existing.find((e) => e.id === t.id)!.position);
+    for (const template of changed) bus.emit({ type: 'upsert', entity: 'template', data: template });
 
     return { ok: true };
   });
