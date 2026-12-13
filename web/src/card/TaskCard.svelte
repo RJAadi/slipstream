@@ -10,14 +10,13 @@
 <script lang="ts">
   import './card.css';
   import { onMount, tick, untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import type { Alarm, Board, Id, Priority, Task } from '@slipstream/shared';
   import { effective, rawAttention } from '@slipstream/shared';
   import { taskActions } from '../lib/actions.ts';
   import { keepFocus } from '../lib/keyboard.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
-  import { reducedMotion } from '../motion/tokens.ts';
+  import { motion } from '../motion/motion.svelte.ts';
   import { sectorLook } from '../board/sector.ts';
   import { sortedBy } from '../board/sort.ts';
   import type { ClockOpts } from '../board/when.ts';
@@ -135,8 +134,7 @@
   const look = $derived(sectorLook(sector));
   const alarms = $derived(creating ? draftAlarms.list : (app.alarmsByTask.get(task.id) ?? []));
 
-  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
+  const reduced = $derived(motion.reduced);
   const clock = $derived<ClockOpts>({
     tz: app.settings.display.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     hour12: app.settings.display.clock.hour12,

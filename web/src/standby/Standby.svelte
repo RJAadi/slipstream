@@ -268,7 +268,6 @@
   class:has-open={hasOpen}
   class:is-resizing={resizing}
   data-density={app.settings.display.density}
-  data-motion={reduced ? 'reduced' : 'full'}
   aria-label="Standby"
 >
   {#if hasOpen}

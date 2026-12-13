@@ -84,7 +84,8 @@ export const decelerateEase = cubicBezier(0.05, 0.7, 0.1, 1);
 
 /**
  * Whether motion should be reduced: Settings → Motion wins, and "system"
- * follows the OS prefers-reduced-motion setting.
+ * follows the OS setting (`osPrefersReduced`). The page applies it once, in
+ * motion.svelte.ts.
  */
 export function reducedMotion(setting: Settings['display']['motion'], osPrefersReduced: boolean): boolean {
   if (setting === 'system') return osPrefersReduced;

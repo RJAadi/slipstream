@@ -154,9 +154,4 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .bell.swing {
-      animation: none;
-    }
-  }
 </style>

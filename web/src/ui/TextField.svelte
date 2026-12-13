@@ -222,9 +222,7 @@
     color: var(--over-text);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    label {
-      transition: none;
-    }
+  :global(:root[data-motion='reduced']) label {
+    transition: none;
   }
 </style>

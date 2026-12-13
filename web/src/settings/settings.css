@@ -311,12 +311,10 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .st-editor {
-    animation: none;
-  }
+:root[data-motion='reduced'] .st-editor {
+  animation: none;
+}
 
-  .st-chev {
-    transition: none;
-  }
+:root[data-motion='reduced'] .st-chev {
+  transition: none;
 }

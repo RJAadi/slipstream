@@ -194,9 +194,7 @@
     background: var(--sc);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .sp-cell {
-      transition: none;
-    }
+  :global(:root[data-motion='reduced']) .sp-cell {
+    transition: none;
   }
 </style>

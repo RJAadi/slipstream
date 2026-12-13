@@ -138,9 +138,7 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .pop {
-      animation-duration: 1ms;
-    }
+  :global(:root[data-motion='reduced']) .pop {
+    animation-duration: 1ms;
   }
 </style>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import { AppState } from '../lib/state.svelte.ts';
   import { TimeStore } from '../lib/time.svelte.ts';
   import { connectEvents } from '../lib/sse.ts';
@@ -9,7 +8,7 @@
   import { taskActions } from '../lib/actions.ts';
   import { installShortcuts, keepFocus } from '../lib/keyboard.ts';
   import { followAppearance } from '../theme/live.svelte.ts';
-  import { reducedMotion } from '../motion/tokens.ts';
+  import { motion } from '../motion/motion.svelte.ts';
   import TopBar from './TopBar.svelte';
   import Login from './Login.svelte';
   import ExposedBanner from './ExposedBanner.svelte';
@@ -170,8 +169,8 @@
   // ---- Keyboard shortcuts ----
 
   let helpOpen = $state(false);
-  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(!!ctx && reducedMotion(ctx.appState.settings.display.motion, osReduced.current));
+  // Settings → Motion, as the page applies it (theme/live follows the setting)
+  const reduced = $derived(motion.reduced);
 
   $effect(() => {
     if (!ctx) return;

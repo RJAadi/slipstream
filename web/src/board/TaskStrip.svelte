@@ -499,21 +499,21 @@
     display: block;
   }
 
-  :global([data-motion='reduced']) .task[data-level]::after,
-  :global([data-motion='reduced']) .task[data-level] .bell {
+  :global(:root[data-motion='reduced']) .task[data-level]::after,
+  :global(:root[data-motion='reduced']) .task[data-level] .bell {
     animation: none;
   }
 
-  :global([data-motion='reduced']) .task[data-level] > .flag {
+  :global(:root[data-motion='reduced']) .task[data-level] > .flag {
     display: block;
   }
 
-  :global([data-motion='reduced']) .t-av {
+  :global(:root[data-motion='reduced']) .t-av {
     transition-duration: 1ms;
   }
 
   /* A search dims and undims at once (the last transition, opacity, is left out) */
-  :global([data-motion='reduced']) .task {
+  :global(:root[data-motion='reduced']) .task {
     transition-property: transform, box-shadow, background-color;
   }
 

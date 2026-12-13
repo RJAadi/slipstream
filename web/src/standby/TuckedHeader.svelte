@@ -244,7 +244,7 @@
     }
   }
 
-  :global([data-motion='reduced']) .sb-tucked.is-drop .spring {
+  :global(:root[data-motion='reduced']) .sb-tucked.is-drop .spring {
     animation: none;
     transform: none;
   }

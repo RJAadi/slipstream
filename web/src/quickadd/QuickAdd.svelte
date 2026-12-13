@@ -16,12 +16,11 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import type { Id, Task } from '@slipstream/shared';
   import { taskActions } from '../lib/actions.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
-  import { reducedMotion } from '../motion/tokens.ts';
+  import { motion } from '../motion/motion.svelte.ts';
   import { clockOpts } from '../board/when.ts';
   import { createBody, createTask, draftTask, errorWords } from '../card/edits.ts';
   import { closeCard, fitSurface, landStrip, openCard, settleCard, stripOnScreen, toBox, type Explosion } from '../card/explode.ts';
@@ -47,8 +46,7 @@
   let { state: app, time, boardId = null, fab = null, returnFocus = null, onclosed }: Props = $props();
 
   const uid = $props.id();
-  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
+  const reduced = $derived(motion.reduced);
   const clock = $derived(clockOpts(app.settings));
   // Undo on the "Added" snackbar takes the new task back
   const actions = untrack(() => taskActions(app, { now: () => time.now }));

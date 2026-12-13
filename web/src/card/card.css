@@ -500,8 +500,6 @@
   visibility: hidden;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .task.sl.is-lifting {
-    transition-duration: 1ms;
-  }
+:root[data-motion='reduced'] .task.sl.is-lifting {
+  transition-duration: 1ms;
 }

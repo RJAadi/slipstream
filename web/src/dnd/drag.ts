@@ -251,11 +251,11 @@ export function createDragController(options: DragOptions): { destroy(): void } 
 
   function makeGhost(strip: HTMLElement, boardEl: HTMLElement, r: DOMRect) {
     // The layer answers the strip's container queries with the board's width, and carries its density
+    // (Motion is on the root, which the layer sits under like everything else)
     const layer = doc.createElement('div');
     layer.className = 'drag-layer';
     const scope = strip.closest<HTMLElement>('[data-density]');
     if (scope?.dataset.density) layer.dataset.density = scope.dataset.density;
-    if (scope?.dataset.motion) layer.dataset.motion = scope.dataset.motion;
     layer.style.width = `${boardEl.getBoundingClientRect().width}px`;
 
     const ghost = strip.cloneNode(true) as HTMLElement;

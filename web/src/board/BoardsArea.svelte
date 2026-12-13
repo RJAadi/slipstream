@@ -5,10 +5,9 @@
   names the nearest one (overflow.ts) and scrolls it in.
 -->
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
-  import { reducedMotion } from '../motion/tokens.ts';
+  import { motion } from '../motion/motion.svelte.ts';
   import Icon from '../ui/Icon.svelte';
   import Board from './Board.svelte';
   import { edgeLabel, offBoards, type Edge } from './overflow.ts';
@@ -21,8 +20,7 @@
 
   let { state: app, time }: Props = $props();
 
-  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
+  const reduced = $derived(motion.reduced);
 
   const clock = $derived<ClockOpts>({
     tz: app.settings.display.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -74,7 +72,6 @@
     bind:this={row}
     class="boards"
     data-density={app.settings.display.density}
-    data-motion={reduced ? 'reduced' : 'full'}
     style:--n={Math.max(1, mainBoards.length)}
     onscroll={measure}
   >

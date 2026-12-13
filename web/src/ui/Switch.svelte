@@ -112,10 +112,8 @@
     position: relative;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .sw,
-    .sw-handle {
-      transition: none;
-    }
+  :global(:root[data-motion='reduced']) .sw,
+  :global(:root[data-motion='reduced']) .sw-handle {
+    transition: none;
   }
 </style>

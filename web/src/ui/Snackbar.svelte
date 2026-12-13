@@ -119,9 +119,7 @@
     outline-color: var(--md-sys-color-inverse-primary);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .snackbar {
-      transition-duration: 1ms;
-    }
+  :global(:root[data-motion='reduced']) .snackbar {
+    transition-duration: 1ms;
   }
 </style>

@@ -38,12 +38,11 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import { taskActions } from '../lib/actions.ts';
   import { keepFocus } from '../lib/keyboard.ts';
-  import { reducedMotion } from '../motion/tokens.ts';
+  import { motion } from '../motion/motion.svelte.ts';
   import { clockOpts } from '../board/when.ts';
   import Button from '../ui/Button.svelte';
   import DateTimePicker from '../ui/DateTimePicker.svelte';
@@ -62,8 +61,7 @@
 
   const actions = $derived(taskActions(app, { now: () => time.now }));
 
-  const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
+  const reduced = $derived(motion.reduced);
   const clock = $derived(clockOpts(app.settings));
 
   const request = $derived(taskMenus.current);
