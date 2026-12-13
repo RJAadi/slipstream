@@ -9,11 +9,5 @@ export default defineWorkspace([
     },
   },
   'server/vitest.config.ts',
-  {
-    test: {
-      name: 'web',
-      include: ['web/test/**/*.test.ts'],
-      environment: 'jsdom',
-    },
-  },
+  'web/vitest.config.ts',
 ]);

@@ -1,0 +1,90 @@
+/* Global styles */
+
+@font-face {
+  font-family: 'Google Sans Flex';
+  src: url(/src/assets/fonts/google-sans-flex-latin.woff2) format('woff2-variations');
+  font-weight: 1 1000;
+  font-stretch: 25% 151%;
+  font-style: oblique 0deg 10deg;
+  font-display: swap;
+}
+
+:root {
+  /* M3 shape scale */
+  --shape-xs: 4px;
+  --shape-sm: 8px;
+  --shape-md: 12px;
+  --shape-lg: 16px;
+  --shape-lgi: 20px;
+  --shape-xl: 28px;
+  --shape-full: 999px;
+
+  /* M3 motion tokens */
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --dur-short2: 100ms;
+  --dur-short4: 200ms;
+  --dur-medium2: 300ms;
+  --dur-long1: 450ms;
+
+  /* Type: Google Sans Flex */
+  --font-ui: 'Google Sans Flex', system-ui, 'Segoe UI', sans-serif;
+  --rond: 'ROND' 100;
+
+  /* Layout */
+  --top-h: 64px;
+  --sb-tucked: 82px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page, #ebf3fc);
+  color: var(--md-sys-color-on-surface, #242424);
+  font: 400 14px/20px var(--font-ui);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color var(--dur-medium2) var(--ease-emphasized);
+}
+
+#app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+input {
+  caret-color: var(--md-sys-color-primary);
+}

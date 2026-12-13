@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "concurrently -n server,web \"PORT=4780 DATA_DIR=./data-dev tsx watch server/src/main.ts\" \"vite\"",
     "build": "npm run build:web && npm run build:server",
-    "build:web": "vite build",
+    "build:web": "cd web && vite build",
     "build:server": "node server/build.mjs",
     "start": "node server/dist/main.js",
     "test": "vitest run",

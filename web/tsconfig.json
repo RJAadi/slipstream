@@ -2,9 +2,9 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
+    "lib": ["ES2023", "DOM"],
     "types": ["vite/client"],
-    "composite": true,
-    "declaration": true
+    "noEmit": true
   },
   "include": ["src/**/*", "test/**/*"],
   "references": [
