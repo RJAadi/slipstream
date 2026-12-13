@@ -8,7 +8,8 @@
  * on every task; custom fields follow in board order, then library order.
  *
  * The first select field the board lists goes in the State tile, under the
- * task's state, as the reference card shows its status. A select with more than
+ * task's state, as the reference card shows its status; the tile then carries
+ * the select's key, so the strip's select chip travels into it. A select with more than
  * SELECT_INLINE_MAX options shows only its chosen chip, with the options in a
  * picker, and a long checklist lists its first CHECKLIST_SHOWN items, so a long
  * list never grows the card past the window.
@@ -20,7 +21,7 @@ export type CoreKind = 'title' | 'eta' | 'priority' | 'state' | 'link' | 'create
 export type BuiltinKind = 'checklist' | 'alarms' | 'notes' | 'progress' | 'time_tracked' | 'repeat';
 
 export type TileSpec =
-  | { kind: CoreKind; k: CoreKind; cols: number; rows: number; field?: FieldDef }
+  | { kind: CoreKind; k: CoreKind | `field:${string}`; cols: number; rows: number; field?: FieldDef }
   | { kind: BuiltinKind; k: BuiltinKind; cols: number; rows: number; field: FieldDef }
   | { kind: 'custom'; k: `field:${string}`; cols: number; rows: number; field: FieldDef };
 
@@ -154,7 +155,8 @@ export function cardTiles(
         tiles.push({ kind, k: kind, cols, rows, field });
       }
     } else if (slot === 'state' && stateSelect) {
-      tiles.push({ kind: slot, k: slot, cols, rows, field: stateSelect });
+      // Keyed as the select, so the strip's select chip travels into it on the explode
+      tiles.push({ kind: slot, k: `field:${stateSelect.id}`, cols, rows, field: stateSelect });
     } else {
       tiles.push({ kind: slot as CoreKind, k: slot as CoreKind, cols, rows });
     }

@@ -96,18 +96,21 @@ describe('cardTiles', () => {
 
   it('puts the board\'s first select into the State tile, as the reference card does', () => {
     const tiles = cardTiles(task(), board(['f-ref', 'f-status', 'f-stage']), fields, 0);
-    expect(keys(tiles)).toEqual(['title', 'eta', 'priority', 'state', 'link', 'created', 'field:f-ref', 'field:f-stage']);
-    expect(tiles.find((t) => t.k === 'state')?.field?.id).toBe('f-status');
+    // The State tile carries the select's key (the strip's Status chip travels into it)
+    expect(keys(tiles)).toEqual(['title', 'eta', 'priority', 'field:f-status', 'link', 'created', 'field:f-ref', 'field:f-stage']);
+    expect(tiles.find((t) => t.kind === 'state')?.field?.id).toBe('f-status');
   });
 
   it('keeps a select the board does not list in its own tile when the task has a value', () => {
     const tiles = cardTiles(task({ values: { 'f-stage': 'x' } }), board(['f-status']), fields, 0);
-    expect(tiles.find((t) => t.k === 'state')?.field?.id).toBe('f-status');
+    expect(tiles.find((t) => t.kind === 'state')?.field?.id).toBe('f-status');
     expect(keys(tiles)).toContain('field:f-stage');
   });
 
   it('leaves the State tile to itself when the board lists no select', () => {
-    expect(cardTiles(task(), board(['f-ref']), fields, 0).find((t) => t.k === 'state')?.field).toBeUndefined();
+    const state = cardTiles(task(), board(['f-ref']), fields, 0).find((t) => t.kind === 'state');
+    expect(state?.field).toBeUndefined();
+    expect(state?.k).toBe('state');
   });
 
   it('collapses a select with more than six options to its chosen chip and a picker', () => {

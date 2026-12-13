@@ -156,7 +156,8 @@ describe('FLUENT_PRIMARY', () => {
 describe('chipSegment', () => {
   it('names the card tile each chip travels to', () => {
     const chips = faceChips(rich, ['f-status', 'builtin:progress', LINK_FACE_ID], fields);
-    expect(chips.map(chipSegment)).toEqual(['state', 'field:f-status', 'progress', 'link']);
-    expect(faceChips(rich, ['builtin:checklist'], fields).map(chipSegment)).toEqual(['state', 'checklist']);
+    // In progress travels to Time tracked only while the timer runs (rich's isn't running)
+    expect(chips.map(chipSegment)).toEqual([null, 'field:f-status', 'progress', 'link']);
+    expect(faceChips(rich, ['builtin:checklist'], fields).map(chipSegment)).toEqual([null, 'checklist']);
   });
 });

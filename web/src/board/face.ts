@@ -16,7 +16,7 @@ const REPEAT_FIELD_ID = 'builtin:repeat';
 export const MAX_FACE_FIELDS = 3;
 
 export type FaceChip =
-  | { key: string; kind: 'state'; label: 'In progress'; icon: 'play_circle' }
+  | { key: string; kind: 'state'; label: 'In progress'; icon: 'play_circle'; running: boolean }
   | { key: string; kind: 'repeat'; label: string; icon: 'repeat' }
   | { key: string; kind: 'checklist'; label: string; done: number; total: number }
   | { key: string; kind: 'progress'; label: string; value: number }
@@ -120,10 +120,15 @@ function chipFor(task: Task, id: Id, fields: ReadonlyMap<Id, FieldDef>): FaceChi
 
 /**
  * The card tile a chip stands for: when the strip opens into its card, the chip
- * travels to that tile (see card/explode.ts).
+ * travels to that tile (see card/explode.ts). A select chip goes to its field's
+ * tile (the State tile, for the select it holds); In progress goes to Time
+ * tracked while the timer runs, and otherwise has no tile to travel to (null),
+ * as on the reference.
  */
-export function chipSegment(chip: FaceChip): string {
-  return chip.kind === 'select' ? `field:${chip.field}` : chip.kind;
+export function chipSegment(chip: FaceChip): string | null {
+  if (chip.kind === 'select') return `field:${chip.field}`;
+  if (chip.kind === 'state') return chip.running ? 'time_tracked' : null;
+  return chip.kind;
 }
 
 /**
@@ -140,7 +145,7 @@ export function faceChips(task: Task, faceFields: readonly Id[], fields: Readonl
 
   if (!landed) {
     if (task.status === 'in_progress') {
-      chips.push({ key: 'state', kind: 'state', label: 'In progress', icon: 'play_circle' });
+      chips.push({ key: 'state', kind: 'state', label: 'In progress', icon: 'play_circle', running: !!task.timeTracked?.runningSince });
     } else if (task.repeat && !placesRepeat && repeatField?.enabled !== false) {
       chips.push({ key: 'state', kind: 'repeat', label: repeatLabel(task.repeat), icon: 'repeat' });
     }

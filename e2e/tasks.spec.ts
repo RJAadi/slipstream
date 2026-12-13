@@ -162,10 +162,12 @@ test('every demo card fits at 1440×900, with Status in the State tile behind a 
 
   // The 11-option Status is one chip in the State tile; its picker lists every option
   await strip(page, 'Renew infra certificates').locator('.t-hit').click();
-  const state = page.locator('.xo [data-k="state"]');
+  // The State tile carries the Status key (its strip chip travels into it); no other tile shows Status
+  const state = page.locator('.xo .tile.t-sel');
   const status = state.getByRole('button', { name: 'Status: Waiting. Change' });
   await expect(status).toBeVisible();
-  await expect(page.locator('.xo [data-k^="field:"]').filter({ hasText: 'Status' })).toHaveCount(0);
+  await expect(state).toHaveAttribute('data-k', /^field:/);
+  await expect(page.locator('.xo .tile.t-cust').filter({ hasText: 'Status' })).toHaveCount(0);
   await status.click();
   const picker = page.getByRole('dialog', { name: 'Status' });
   await expect(picker.getByRole('radio')).toHaveCount(11);

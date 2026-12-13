@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { FieldDef, Task } from '@slipstream/shared';
+import { chipSegment, faceChips } from '../src/board/face.ts';
+import { cardTiles } from '../src/card/tiles.ts';
 import {
   EXPLODE_MS,
   cardFrame,
@@ -113,5 +116,55 @@ describe('explode', () => {
     expect(cardFrame(800, 600)).toEqual({ width: 752, left: 24, maxHeight: 560 });
     expect(cardTop(900, 815)).toBe(43);
     expect(cardTop(900, 880)).toBe(20);
+  });
+
+  it("pairs the strip's Status chip with the State tile, and its In progress chip with Time tracked, as the reference does", () => {
+    const def = (id: string, key: string, type: FieldDef['type'], builtin: boolean, config: FieldDef['config'] = {}): FieldDef => ({
+      id, key, label: key, type, config, builtin, enabled: true, position: 0, owner: 'local', createdAt: '', updatedAt: '', version: 1,
+    });
+    const status = def('f-status', 'Status', 'select', false, {
+      options: Array.from({ length: 11 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}`, color: 'teal' as const })),
+    });
+    const fields = new Map(
+      [def('01PRI', 'priority', 'priority', true), def('01TIM', 'time_tracked', 'time_tracked', true), def('01CHK', 'checklist', 'checklist', true), status].map(
+        (f) => [f.id, f]
+      )
+    );
+    const task = {
+      id: 't1', boardId: 'b1', title: 'T', sectorId: null, link: null, notes: null, eta: null, etaMode: 'eta', timerDurationMs: null,
+      dueSoonWindowMs: null, notifyAtEta: null, priority: 1, status: 'in_progress', pinned: false, holdUntil: null, manualRank: 'a0',
+      ackLevel: 0, ackAt: null, landedAt: null, archivedAt: null, trashedAt: null, values: { 'f-status': 'o3' },
+      checklist: [{ id: 'c', text: 'x', done: false }], repeat: null, repeatParentId: null,
+      timeTracked: { runningSince: '2026-12-13T09:00:00.000Z', accumulatedMs: 0 }, owner: 'local', createdAt: '', updatedAt: '', version: 1,
+    } as Task;
+
+    // The strip's segments, keyed as TaskStrip keys them, and the card's tiles, keyed as TileFrame keys them
+    const segment = (i: number) => ({ rect: box(86 + i * 90, 320, 80, 24), radius: '8px' });
+    const keys = faceChips(task, ['f-status', 'builtin:checklist'], fields).map(chipSegment);
+    const sources = new Map(keys.flatMap((k, i) => (k ? [[k, segment(i)] as const] : [])));
+    const targets = cardTiles(task, { cardFields: ['f-status', '01TIM', '01CHK'] }, fields, 0).map((t, i) => ({
+      k: t.k,
+      rect: box(270 + (i % 4) * 230, 121 + Math.floor(i / 4) * 140, 219, 130),
+      radius: '20px',
+    }));
+    const plan = planExplode({ strip, stripRadius: '16px', card, sources, targets, viewport: { width: VW, height: VH } });
+
+    const pairs = new Map(plan.travel.map((t) => [t.k, t]));
+    expect(pairs.get('field:f-status')?.from).toEqual(segment(keys.indexOf('field:f-status')).rect);
+    expect(pairs.get('field:f-status')?.to).toEqual(targets.find((t) => t.k === 'field:f-status')!.rect);
+    expect(pairs.get('time_tracked')?.from).toEqual(segment(keys.indexOf('time_tracked')).rect);
+    expect(pairs.has('checklist')).toBe(true);
+    // The State tile carries the Status key, and no tile inside the card repeats it
+    expect(targets.filter((t) => t.k === 'field:f-status')).toHaveLength(1);
+    expect(plan.fades.map((f) => f.k)).not.toContain('field:f-status');
+  });
+
+  it('keys the In progress chip to Time tracked only while the timer runs (the reference keys it when tracking)', () => {
+    const fields = new Map<string, FieldDef>();
+    const base = { status: 'in_progress', landedAt: null, repeat: null, values: {} } as unknown as Task;
+    const running = faceChips({ ...base, timeTracked: { runningSince: '2026-12-13T09:00:00.000Z', accumulatedMs: 0 } }, [], fields);
+    const idle = faceChips({ ...base, timeTracked: { runningSince: null, accumulatedMs: 0 } }, [], fields);
+    expect(running.map(chipSegment)).toEqual(['time_tracked']);
+    expect(idle.map(chipSegment)).toEqual([null]);
   });
 });
