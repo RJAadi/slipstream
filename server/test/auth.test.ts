@@ -269,12 +269,7 @@ describe('auth', () => {
     const storedHash = secretsRepo.get(db, 'passcode_hash');
     expect(storedHash).toBeNull();
 
-        await app.close();
-    const bus2 = new EventBus();
-    const config2 = loadConfig({ PORT: '4780', HOST: '127.0.0.1', DATA_DIR: './data' });
-    app = buildApp({ db, bus: bus2, config: config2, clock });
-    await app.ready();
-
+    // The same app is open again, without a cookie
     const openResponse = await app.inject({
       method: 'GET',
       url: '/api/bootstrap',
@@ -539,8 +534,17 @@ describe('auth', () => {
     });
     expect(try8.statusCode).toBe(401);
 
+    // Inside 8s window (just before end) → 429
+    clock.advance(7900);
+    const during8s = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { passcode: 'wrong' },
+    });
+    expect(during8s.statusCode).toBe(429);
+
     // Advance past 8s lock, next attempt verified → 401, 16s lock
-    clock.advance(8100);
+    clock.advance(200);
     const try9 = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -750,6 +754,42 @@ describe('auth', () => {
     // At most 5 should get 401 (reached verification), rest get 429
     expect(got401).toBeLessThanOrEqual(5);
     expect(got429).toBeGreaterThanOrEqual(15);
+  });
+
+  it('› wrong attempts that finish after a success do not lock the user out', async () => {
+    const hash = await hashPasscode('correct');
+    secretsRepo.put(db, 'passcode_hash', hash);
+    const login = (passcode: string) =>
+      app.inject({ method: 'POST', url: '/api/auth/login', payload: { passcode } });
+
+    // From fresh state: 1 correct + 4 wrong in parallel. Five verifications share
+    // four crypto threads, so at least one wrong one finishes after the success.
+    const burst = await Promise.all([login('correct'), ...Array.from({ length: 4 }, () => login('wrong'))]);
+    expect(burst.map((r) => r.statusCode)).toEqual([200, 401, 401, 401, 401]);
+
+    // The success reset the back-off; the late failures don't bring it back
+    for (let minute = 1; minute <= 3; minute++) {
+      clock.advance(60_000);
+      expect((await login('correct')).statusCode, `+${minute} min`).toBe(200);
+    }
+  });
+
+  it('› capped attempts do not postpone the 15-minute decay', async () => {
+    const login = (passcode: string) =>
+      app.inject({ method: 'POST', url: '/api/auth/login', payload: { passcode } });
+
+    // With no passcode set, attempts reach verification but never count as
+    // failures, so after five the cap answers 429 until the state decays
+    for (let i = 0; i < 5; i++) expect((await login('any')).statusCode).toBe(401);
+    for (const wait of [5, 5, 4]) {
+      clock.advance(wait * 60_000);
+      expect((await login('any')).statusCode).toBe(429);
+    }
+
+    // 15 min after the last verified attempt the state is gone, despite the 429s
+    secretsRepo.put(db, 'passcode_hash', await hashPasscode('correct'));
+    clock.advance(60_000 + 1_000);
+    expect((await login('correct')).statusCode).toBe(200);
   });
 
   // I1: CSRF content-type tests
