@@ -22,7 +22,7 @@ The server reads a few environment variables at start. Everything else is set in
 | `SLIPSTREAM_PASSCODE` | unset | unset | Passcode to set at start when none is stored yet, 4 to 128 characters. A value outside that range stops the server at start. See [Passcode and sessions](#passcode-and-sessions). |
 | `PUBLIC_URL` | unset | unset | The address the instance is reached at, such as `https://slipstream.example.com`. Used for the click-through link and the Acknowledge button in ntfy notifications. Trailing slashes are removed. |
 | `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning and falls back to the system zone. See [Time zone](#time-zone). |
-| `TRUST_PROXY` | unset (off) | unset (off) | Trust `X-Forwarded-For` from a reverse proxy. See [`TRUST_PROXY`](#trust_proxy). |
+| `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
 
 `deploy/compose.yaml` lists each of them as a commented entry. `deploy/k8s/deployment.yaml` sets `HOST`, `PORT` and `DATA_DIR`, reads `SLIPSTREAM_PASSCODE` from an optional Secret, and has a commented `TRUST_PROXY` entry.
 
@@ -32,12 +32,14 @@ Off by default. The server then uses the address of the TCP connection as the cl
 
 | Value | Effect |
 |---|---|
-| unset or empty | Off. |
-| `1` or `true` | Trust every proxy hop. The client's address is the left-most `X-Forwarded-For` entry. |
-| any other number, such as `2` | Passed to Fastify as a hop count. The Fastify version in use (5.12) trusts no proxy for a hop count, so this has the same effect as off. |
-| any other text, such as `10.0.0.0/8` or `127.0.0.1, 10.0.0.0/8` | A comma-separated list of proxy addresses or CIDR ranges to trust. The client's address is the right-most `X-Forwarded-For` entry that is not in the list. |
+| unset, empty, `false`, `off` or `0` | Off. |
+| a whole number N, such as `1` | Trust N proxy hops, counted from the TCP connection. The client's address is the Nth `X-Forwarded-For` entry from the right: with `1`, the entry the proxy added. |
+| a comma-separated list of IP addresses, CIDR ranges and the names `loopback`, `linklocal` and `uniquelocal`, such as `10.0.0.0/8` or `loopback, 10.0.0.0/8` | Trust the proxies at those addresses. The client's address is the right-most `X-Forwarded-For` entry that is not in the list. |
+| `true` | Trust every hop. The client's address is the left-most `X-Forwarded-For` entry. |
 
-With `1` or `true`, a client can choose the left-most `X-Forwarded-For` entry by sending the header itself. A list of the proxy's addresses uses the entry that the proxy added. The value is handed to Fastify's `trustProxy` option; `false` is read as an address and stops the server at start, so leave the variable unset to turn it off.
+Any other value stops the server at start with a one-line message that names `TRUST_PROXY`. `true`, `false`, `off` and the address names are case-insensitive.
+
+A proxy adds the address it received the request from at the right of `X-Forwarded-For`, after any entries the client sent. A hop count and an address list read the entry the proxy added, so a client can't choose its own address. With `true`, a client chooses the left-most entry by sending the header itself, so use `true` only behind a proxy that replaces `X-Forwarded-For` instead of appending to it. A hop count trusts the TCP connection's peer whatever its address: use one only when clients can reach Slipstream through the proxy alone, and otherwise list the proxy's addresses.
 
 ## Time zone
 

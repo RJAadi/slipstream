@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from '../db/db.ts';
 import type { EventBus } from '../events.ts';
-import type { Config } from '../config.ts';
+import type { Config, TrustProxy } from '../config.ts';
 import type { Clock } from '../scheduler/clock.ts';
 import { NotFoundError, VersionConflictError } from '../repo/rows.ts';
 import { BackupError } from '../backup/backup.ts';
@@ -66,11 +66,26 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * Fastify's `trustProxy` for a TRUST_PROXY setting. Fastify 5 trusts nothing
+ * for a plain number (a hop count can't vouch for the TCP peer), so a hop
+ * count becomes the function that trusts the first `hops` hops: the peer is
+ * hop 0, then X-Forwarded-For from the right.
+ */
+function fastifyTrustProxy(trust: TrustProxy): boolean | string[] | ((address: string, hop: number) => boolean) {
+  if (typeof trust === 'boolean') return trust;
+  if ('hops' in trust) {
+    const { hops } = trust;
+    return (_address, hop) => hop < hops;
+  }
+  return trust.addresses;
+}
+
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: false,
     bodyLimit: 1024 * 1024, // 1 MB
-    trustProxy: (deps.config.trustProxy ?? false) as any,
+    trustProxy: fastifyTrustProxy(deps.config.trustProxy),
   });
 
   const routeDeps: RouteDeps = { ...deps, eventStreams: createEventStreamRegistry(deps) };

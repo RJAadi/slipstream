@@ -4,7 +4,7 @@
 
 import { mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadConfig } from './config.ts';
+import { ConfigError, loadConfig } from './config.ts';
 import { openDb, migrate } from './db/db.ts';
 import { seed } from './seed.ts';
 import { buildApp } from './http/app.ts';
@@ -73,6 +73,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error('Fatal error:', error);
+  // A bad setting is reported as its one-line message, without a stack trace
+  if (error instanceof ConfigError) console.error(`Fatal error: ${error.message}`);
+  else console.error('Fatal error:', error);
   process.exit(1);
 });

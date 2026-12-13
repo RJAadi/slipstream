@@ -188,7 +188,7 @@ Behind an ingress, add these to the container's `env:` in `deployment.yaml` (it 
               value: "1"
 ```
 
-`PUBLIC_URL` is used in ntfy links; `TRUST_PROXY` lets the sign-in back-off see each client's address. `1` trusts every hop, so a client can set its own `X-Forwarded-For` entry; to trust only the ingress controller, give its pod network range instead, such as `10.0.0.0/8`. See [`TRUST_PROXY`](configuration.md#trust_proxy) for the values it takes.
+`PUBLIC_URL` is used in ntfy links; `TRUST_PROXY` lets the sign-in back-off see each client's address. `1` trusts one hop, the ingress controller: the client's address is the `X-Forwarded-For` entry the controller added, so an entry a client sends itself is ignored. A pod that reaches the Service directly, past the ingress, is trusted as a proxy as well; to rule that out, list the ingress controller's addresses instead. See [`TRUST_PROXY`](configuration.md#trust_proxy) for the values it takes.
 
 Apply again with `kubectl apply -k deploy/k8s -n slipstream`.
 
