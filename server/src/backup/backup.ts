@@ -32,7 +32,7 @@ import type { BackupEntry } from '../../../shared/src/types.ts';
 import { NotFoundError, objectToRow, rowToObject } from '../repo/rows.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import * as secretsRepo from '../repo/secrets.ts';
-import { REDACTED_TOKEN } from '../notify/ntfy.ts';
+import { REDACTED_TOKEN, sameNtfyServer } from '../notify/ntfy.ts';
 
 type Data = BackupFile['data'];
 type ChannelRow = Data['channels'][number];
@@ -437,19 +437,15 @@ function replaceAll(db: DatabaseSync, data: Data, epoch: number | null): void {
 }
 
 /**
- * The stored token of the same channel: matched by id, else by type, server
- * and topic (the first such channel). A token never moves to another server.
+ * The stored token for a restored channel: that of the first current channel
+ * of the same type on the same server, whatever its id or topic. A token
+ * never moves to another server, not even with the channel it was set on.
  */
 function currentTokens(db: DatabaseSync): (channel: ChannelRow) => string | null {
-  const endpoint = (c: ChannelRow) => JSON.stringify([c.type, c.config.server, c.config.topic]);
-  const byId = new Map<string, string | null>();
-  const byEndpoint = new Map<string, string | null>();
-  for (const c of readRows<ChannelRow>(db, 'channel')) {
-    byId.set(c.id, c.config.token ?? null);
-    if (!byEndpoint.has(endpoint(c))) byEndpoint.set(endpoint(c), c.config.token ?? null);
-  }
+  const current = readRows<ChannelRow>(db, 'channel');
   return (channel) =>
-    byId.has(channel.id) ? (byId.get(channel.id) ?? null) : (byEndpoint.get(endpoint(channel)) ?? null);
+    current.find((c) => c.type === channel.type && sameNtfyServer(c.config.server, channel.config.server))?.config
+      .token ?? null;
 }
 
 /** Inserts rows by the table's own column list, so only known columns are ever named. */

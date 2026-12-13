@@ -108,7 +108,7 @@ With several tabs open, one tab per browser shows each notification: the oldest 
 |---|---|---|
 | Server | `https://ntfy.sh` | An `http://` or `https://` URL: the public server, or your own, such as `https://ntfy.example.com`. |
 | Topic | empty | Letters, digits, `-` and `_`, up to 64 characters. Needed before the channel can be turned on. On a public server, anyone who knows the topic can read it, so pick one that is hard to guess. |
-| Access token | none | For a server with access control. Write-only: once saved, the field shows that a token is stored, the API returns it as `••••`, and typing a new one replaces it. **Remove token** clears it. |
+| Access token | none | For a server with access control. Write-only: once saved, the field shows that a token is stored, the API returns it as `••••`, and typing a new one replaces it. **Remove token** clears it. The token belongs to its server: saving another server URL removes it, unless a new token is saved with it. |
 | ntfy priority | Low 2, Normal 3, High 4, Urgent 5 | The ntfy priority (1 to 5) sent for each task priority. |
 | Send to ntfy | off | Turns the channel on. Alarms and the notifications at each ETA (see [Notify at ETA](usage.md#notifications)) then go to the topic. |
 
@@ -189,5 +189,5 @@ Restore either a backup from the list (**Restore**) or a file from this or anoth
 
 Every open tab then reloads the restored data.
 
-- A backup **without secrets** keeps the current passcode, sessions, server secret and ntfy token.
+- A backup **without secrets** keeps the current passcode, sessions, server secret and ntfy token. The token is kept only when the restored ntfy channel names the same server as the current one.
 - A backup **with secrets** signs out every session, this browser's included. If the backup has a passcode, every browser signs in again with the passcode that was set when it was taken. If it has none, the current passcode stays, and signing in again uses that one.

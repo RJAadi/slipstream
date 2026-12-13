@@ -473,6 +473,33 @@ describe('backup and restore', () => {
     expect(channelsRepo.list(db)).toEqual([
       expect.objectContaining({ id: file.data.channels[0].id, config: expect.objectContaining({ token: null }) }),
     ]);
+
+    // Nor does the token of the same channel since moved to another server.
+    const [current] = channelsRepo.list(db);
+    channelsRepo.update(
+      db,
+      current.id,
+      { config: { ...current.config, server: 'https://other.example.com', token: 'tk_five' } },
+      current.version,
+      iso(T0)
+    );
+    restoreAll(db, file, { dir, now: T0 });
+    expect(channelsRepo.list(db)).toEqual([
+      expect.objectContaining({
+        id: file.data.channels[0].id,
+        config: expect.objectContaining({ server: 'https://ntfy.example.com', token: null }),
+      }),
+    ]);
+
+    // The token stays with its server whatever the topic: a new topic on the same server keeps it.
+    db.exec('DELETE FROM channel');
+    channelsRepo.insert(
+      db,
+      { enabled: true, config: { server: 'https://ntfy.example.com/', topic: 'renamed', token: 'tk_six', priorityMap: [2, 3, 4, 5] } },
+      iso(T0)
+    );
+    restoreAll(db, file, { dir, now: T0 });
+    expect(channelsRepo.list(db)[0].config).toMatchObject({ topic: 'strips', token: 'tk_six' });
   });
 
   it('› prune keeps 14', () => {

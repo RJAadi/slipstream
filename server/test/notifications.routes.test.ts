@@ -281,6 +281,26 @@ describe('notification and channel routes', () => {
       expect(cleared.json().config).toMatchObject({ token: null, hasToken: false });
     });
 
+    it('PUT to another server clears the token unless a new one is sent', async () => {
+      await put({ enabled: true, config: config({ token: SECRET_TOKEN }) });
+
+      // The same server, written another way, keeps it
+      await put({ enabled: true, config: config({ server: 'https://ntfy.example/' }) });
+      expect(storedToken()).toBe(SECRET_TOKEN);
+
+      const moved = await put({ enabled: true, config: config({ server: 'https://other.example' }) });
+      expect(storedToken()).toBeNull();
+      expect(moved.json().config).toMatchObject({ token: null, hasToken: false });
+
+      await put({ enabled: true, config: config({ token: SECRET_TOKEN }) });
+      await put({ enabled: true, config: config({ server: 'https://other.example', token: '••••' }) });
+      expect(storedToken()).toBeNull();
+
+      await put({ enabled: true, config: config({ token: SECRET_TOKEN }) });
+      await put({ enabled: true, config: config({ server: 'https://other.example', token: 'tk_other' }) });
+      expect(storedToken()).toBe('tk_other');
+    });
+
     it('PUT validates the config and the version', async () => {
       expect((await put({ enabled: true, config: config({ server: 'ftp://ntfy.example' }) })).statusCode).toBe(400);
       expect((await put({ enabled: true, config: config({ priorityMap: [2, 3, 4, 9] }) })).statusCode).toBe(400);

@@ -22,6 +22,19 @@ export const NTFY_TIMEOUT_MS = 10_000;
 /** Shown in place of a stored access token in every API response. */
 export const REDACTED_TOKEN = '••••';
 
+/**
+ * Whether two ntfy server URLs name the same server (scheme, host and port),
+ * however they are written. An access token belongs to its server and never
+ * goes to another one.
+ */
+export function sameNtfyServer(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return a === b;
+  }
+}
+
 export type PublicChannel = Omit<Channel, 'config'> & {
   config: Channel['config'] & { hasToken: boolean };
 };

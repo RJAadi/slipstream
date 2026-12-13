@@ -139,7 +139,7 @@
         autocomplete="off"
         value=""
         placeholder={c.config.hasToken ? '••••••••' : undefined}
-        supporting={c.config.hasToken ? 'Saved. Type a new one to replace it.' : 'Only for a server that needs one'}
+        supporting={c.config.hasToken ? 'Saved. Type a new one to replace it; a new server removes it.' : 'Only for a server that needs one'}
         onsave={(t) => t.trim() && void putNtfy({ config: { token: t.trim() } })}
       />
       {#if c.config.hasToken}

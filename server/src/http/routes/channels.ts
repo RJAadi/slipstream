@@ -3,7 +3,9 @@
  *
  * The access token is write-only. Responses carry `token: "••••"` (or null)
  * and `hasToken`. On PUT, an absent token or the redaction marker keeps the
- * stored token, null or "" clears it, and any other string replaces it.
+ * stored token, null or "" clears it, and any other string replaces it. The
+ * token belongs to its server: a PUT to another server keeps it only when it
+ * sends a new one.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -12,7 +14,7 @@ import type { AppDeps } from '../app.ts';
 import type { Channel } from '../../../../shared/src/types.ts';
 import { NtfyConfig, ntfyTopicWhenEnabled } from '../../../../shared/src/schemas.ts';
 import * as channelsRepo from '../../repo/channels.ts';
-import { redactChannel, sendNtfy, REDACTED_TOKEN } from '../../notify/ntfy.ts';
+import { redactChannel, sameNtfyServer, sendNtfy, REDACTED_TOKEN } from '../../notify/ntfy.ts';
 
 const NtfyPut = z
   .object({
@@ -25,6 +27,7 @@ const NtfyPut = z
     path: ['config', 'topic'],
   });
 
+/** The token to store; `stored` is null when the PUT moves the channel to another server. */
 function nextToken(input: string | null | undefined, stored: string | null): string | null {
   if (input === undefined || input === REDACTED_TOKEN) return stored;
   const token = input?.trim();
@@ -61,7 +64,10 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
         config: {
           server: body.config.server,
           topic: body.config.topic,
-          token: nextToken(body.config.token, current.config.token),
+          token: nextToken(
+            body.config.token,
+            sameNtfyServer(body.config.server, current.config.server) ? current.config.token : null
+          ),
           priorityMap: body.config.priorityMap,
         },
       },
