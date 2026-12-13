@@ -5,6 +5,7 @@ node_modules/
 dist/
 shared/dist/
 server/public/
+*.tsbuildinfo
 
 # Data directories
 data/

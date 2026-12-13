@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+import { build } from 'esbuild';
+
+await build({
+  entryPoints: ['server/src/main.ts'],
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  outfile: 'server/dist/main.js',
+  plugins: [
+    {
+      name: 'externalize-deps',
+      setup(build) {
+        // Mark all bare imports as external EXCEPT @slipstream/* packages
+        build.onResolve({ filter: /^[^.\/]/ }, (args) => {
+          // Bundle @slipstream/* workspace packages
+          if (args.path.startsWith('@slipstream/')) {
+            return undefined; // Let esbuild resolve and bundle it
+          }
+          // Externalize everything else (npm packages and node: builtins)
+          return { path: args.path, external: true };
+        });
+      },
+    },
+  ],
+});

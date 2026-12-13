@@ -15,7 +15,7 @@
     "dev": "concurrently -n server,web \"PORT=4780 DATA_DIR=./data-dev tsx watch server/src/main.ts\" \"vite\"",
     "build": "npm run build:web && npm run build:server",
     "build:web": "vite build",
-    "build:server": "esbuild server/src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=server/dist/main.js --packages=external",
+    "build:server": "node server/build.mjs",
     "start": "node server/dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc -b && svelte-check --workspace web",
