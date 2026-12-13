@@ -7,7 +7,6 @@ import { z } from 'zod';
 import type { RouteDeps } from '../app.ts';
 import { tx } from '../../db/db.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
-import * as settingsRepo from '../../repo/settings.ts';
 import { hashPasscode, verifyPasscode } from '../../security/passcode.ts';
 import { issueSession, getSessionCookieOptions, SESSION_COOKIE_NAME } from '../../security/session.ts';
 
@@ -76,9 +75,7 @@ export function register(app: FastifyInstance, deps: RouteDeps): void {
         return reply.status(500).send({ error: 'internal_error' });
       }
 
-      const settings = settingsRepo.get(db);
-      const sessionDays = settings.security.sessionDays;
-      const sessionValue = issueSession(secret, newEpoch, sessionDays, clock.now());
+      const sessionValue = issueSession(secret, newEpoch, clock.now());
       reply.setCookie(SESSION_COOKIE_NAME, sessionValue, getSessionCookieOptions(request.protocol === 'https'));
     }
 

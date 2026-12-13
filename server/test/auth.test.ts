@@ -882,6 +882,13 @@ describe('auth', () => {
     expect(response.statusCode).toBe(200);
   });
 
+  it('› a session is issued from the secret, the epoch and the time alone; its length is for the reader', () => {
+    expect(issueSession.length).toBe(3);
+    const at = Date.parse('2026-12-13T10:00:00Z');
+    const [payload] = issueSession('secret', 2, at).split('.');
+    expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toEqual({ iat: at / 1000, epoch: 2 });
+  });
+
   // I2: Session expiry tests
   it('› expired session → 401', async () => {
     const hash = await hashPasscode('test1234');
@@ -889,7 +896,7 @@ describe('auth', () => {
     const secret = secretsRepo.get(db, 'server_secret')!;
     // Create an expired session (issued 31 days ago)
     const oldTime = clock.now() - 31 * 86400 * 1000;
-    const expiredSession = issueSession(secret, 0, 30, oldTime);
+    const expiredSession = issueSession(secret, 0, oldTime);
 
     const response = await app.inject({
       method: 'GET',
@@ -907,7 +914,7 @@ describe('auth', () => {
     const secret = secretsRepo.get(db, 'server_secret')!;
     // Create a session issued 1 hour in the future
     const futureTime = clock.now() + 3600 * 1000;
-    const futureSession = issueSession(secret, 0, 30, futureTime);
+    const futureSession = issueSession(secret, 0, futureTime);
 
     const response = await app.inject({
       method: 'GET',
@@ -1055,7 +1062,7 @@ describe('auth', () => {
     secretsRepo.put(db, 'passcode_hash', hash);
     const secret = secretsRepo.get(db, 'server_secret')!;
     // Create a valid session
-    const validSession = issueSession(secret, 0, 30, clock.now());
+    const validSession = issueSession(secret, 0, clock.now());
     const [payloadB64, hmac] = validSession.split('.');
 
     // Tamper with the payload (decode, modify, re-encode)

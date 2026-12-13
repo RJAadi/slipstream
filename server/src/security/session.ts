@@ -12,11 +12,10 @@ const SESSION_COOKIE_NAME = 'slipstream_session';
  * Issue a session cookie value
  * @param secret - HMAC secret (server_secret)
  * @param epoch - Session epoch (bumped on signout-all)
- * @param days - Session duration in days
- * @param currentTime - Current time in ms (from clock)
+ * @param currentTime - Current time in ms (from clock); readSession decides how long it lasts
  * @returns Cookie value: base64url({iat,epoch}).hmac
  */
-export function issueSession(secret: string, epoch: number, days: number, currentTime: number): string {
+export function issueSession(secret: string, epoch: number, currentTime: number): string {
   const iat = Math.floor(currentTime / 1000);
   const payload = JSON.stringify({ iat, epoch });
   const payloadB64 = Buffer.from(payload).toString('base64url');

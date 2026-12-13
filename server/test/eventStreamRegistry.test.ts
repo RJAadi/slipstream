@@ -29,7 +29,7 @@ describe('event stream registry', () => {
   /** A session cookie value as the session check stores it, signed with the current server_secret. */
   function currentSession(): string {
     const epoch = parseInt(secretsRepo.get(db, 'session_epoch') || '0', 10);
-    return issueSession(secretsRepo.get(db, 'server_secret')!, epoch, settingsRepo.get(db).security.sessionDays, clock.now());
+    return issueSession(secretsRepo.get(db, 'server_secret')!, epoch, clock.now());
   }
 
   const fakeStream = (session: string | null) => ({ session, end: vi.fn() }) satisfies EventStream;

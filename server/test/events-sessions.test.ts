@@ -259,7 +259,7 @@ describe('event streams and sessions', () => {
       const epoch = backupEpoch(before);
       file.data.secrets = { ...file.data.secrets, session_epoch: String(epoch) };
       // A cookie from the backup's timeline: its server_secret, its epoch.
-      const backupCookie = `slipstream_session=${issueSession(file.data.secrets.server_secret!, epoch, 30, clock.now())}`;
+      const backupCookie = `slipstream_session=${issueSession(file.data.secrets.server_secret!, epoch, clock.now())}`;
       const s = await stream(cookie);
 
       expect((await restore(file, cookie)).reauth).toBe(true);

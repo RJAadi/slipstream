@@ -177,7 +177,7 @@ describe('backup and restore', () => {
     file.data.secrets = { ...file.data.secrets, session_epoch: String(backupEpoch) };
     const now = T0 + HOUR;
     // A cookie of this timeline (epoch 3) and one of the backup's.
-    const cookies = [issueSession(secret, 3, 30, now), issueSession(secret, backupEpoch, 30, now)];
+    const cookies = [issueSession(secret, 3, now), issueSession(secret, backupEpoch, now)];
 
     const result = restoreAll(db, file, { dir, now });
 
@@ -200,7 +200,7 @@ describe('backup and restore', () => {
     ['MAX_SAFE_INTEGER, so the next epoch is not safe', String(Number.MAX_SAFE_INTEGER)],
   ])('› a backup whose session_epoch is too large (%s) is invalid_backup, and nothing changes', async (_which, epoch) => {
     secretsRepo.put(db, 'passcode_hash', HASH_A);
-    const cookie = `slipstream_session=${issueSession(secretsRepo.get(db, 'server_secret')!, 3, 30, clock.now())}`;
+    const cookie = `slipstream_session=${issueSession(secretsRepo.get(db, 'server_secret')!, 3, clock.now())}`;
     const file = structuredClone(exportAll(db, { includeSecrets: true, now: T0 }));
     file.data.secrets = { ...file.data.secrets, server_secret: 'another-server-secret-0123456789', session_epoch: epoch };
     const before = snapshot();
@@ -423,7 +423,7 @@ describe('backup and restore', () => {
   it('› secrets excluded by default and kept on restore', async () => {
     secretsRepo.put(db, 'passcode_hash', HASH_A);
     const serverSecret = secretsRepo.get(db, 'server_secret')!;
-    const cookie = `slipstream_session=${issueSession(serverSecret, 3, 30, clock.now())}`;
+    const cookie = `slipstream_session=${issueSession(serverSecret, 3, clock.now())}`;
     const headers = { ...JSON_HEADERS, cookie };
 
     const made = await app.inject({ method: 'POST', url: '/api/backups', headers });

@@ -201,10 +201,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
 
     const epochStr = secretsRepo.get(db, 'session_epoch') || '0';
     const epoch = parseInt(epochStr, 10);
-    const settings = settingsRepo.get(db);
-    const sessionDays = settings.security.sessionDays;
-
-    const sessionValue = issueSession(secret, epoch, sessionDays, now);
+    const sessionValue = issueSession(secret, epoch, now);
     reply.setCookie(SESSION_COOKIE_NAME, sessionValue, getSessionCookieOptions(request.protocol === 'https'));
     return { ok: true };
   });
