@@ -1,11 +1,12 @@
 /**
- * Time (spec §11: hold and wake; land and repeat; attention pulses), in real
- * time with short offsets. The scheduler arms its timer for the next due
- * instant (a hold's end, an alarm) and is poked by every change, so "now + 3 s"
- * fires at about 3 s; WAKE_MS is the bound the specs allow for it.
+ * Time (spec §11: hold and wake; land and repeat; attention pulses, and an
+ * ETA passing), in real time with short offsets. The scheduler arms its timer
+ * for the next due instant (a hold's end, an alarm, an ETA) and is poked by
+ * every change, so "now + 3 s" fires at about 3 s; WAKE_MS is the bound the
+ * specs allow for it.
  */
 
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, openBoard, strip, boardEl, snackbar, iso, ZONE } from './fixtures.ts';
 
 const SEC = 1000;
@@ -19,6 +20,9 @@ const pulseOf = (el: Locator) => el.evaluate((node) => getComputedStyle(node, ':
 
 const timeOfDay = (ms: number) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, timeStyle: 'short', hourCycle: 'h23' }).format(ms);
+
+/** The top bar's bell, named by how many notifications are waiting. */
+const bellOf = (page: Page) => page.locator('.topbar').getByRole('button', { name: /^Notifications, \d+ waiting$/ });
 
 test('a held task leaves the board for the holding stack and comes back when the hold ends; past its ETA it comes back overdue', async ({
   page,
@@ -46,6 +50,7 @@ test('a held task leaves the board for the holding stack and comes back when the
 
   // Back when the hold ends, not before; the one past its ETA is Overdue and pulses again
   await expect(strip(page, 'Call the plumber')).toBeVisible({ timeout: WAKE_MS });
+  // A coarse lower bound: the wait above polls up to 1 s apart, so this catches a wake more than about 1 s early
   expect(Date.now()).toBeGreaterThanOrEqual(until);
   await expect(strip(page, 'Post the parcel')).toHaveAttribute('data-level', '3');
   await expect(strip(page, 'Post the parcel')).toHaveAttribute('data-pulsing', '');
@@ -121,6 +126,7 @@ test('attention: due soon and overdue pulse, and an alarm going off turns a task
   await api.alarmAt(contract.id, fireAt);
   await expect(review).toHaveAttribute('data-level', '1');
   await expect(review).toHaveAttribute('data-level', '2', { timeout: WAKE_MS });
+  // A coarse lower bound: the wait above polls up to 1 s apart, so this catches an Alert more than about 1 s early
   expect(Date.now()).toBeGreaterThanOrEqual(fireAt);
   await expect(review).toHaveAttribute('data-pulsing', '');
   expect(await pulseOf(review)).toMatch(/pulse-fast/);
@@ -128,7 +134,7 @@ test('attention: due soon and overdue pulse, and an alarm going off turns a task
 
   // Its notification: the snackbar with Acknowledge, and the bell rings with the count
   await expect(snackbar(page).locator('.snackbar-text')).toContainText('Review the contract');
-  const bell = page.locator('.topbar').getByRole('button', { name: /^Notifications, \d+ waiting$/ });
+  const bell = bellOf(page);
   await expect(bell).toHaveAccessibleName('Notifications, 2 waiting');
   await expect(bell.locator('.bell')).toHaveClass(/is-ringing/);
 
@@ -149,4 +155,33 @@ test('attention: due soon and overdue pulse, and an alarm going off turns a task
   expect(await pulseOf(overdue)).toBe('none');
   await expect(bell).toHaveAccessibleName('Notifications, 0 waiting');
   await expect.poll(async () => (await api.task(permit.id)).ackLevel).toBe(3);
+});
+
+test('an ETA passing turns Due soon to Overdue, and the overdue notification comes at the ETA', async ({ page, api }) => {
+  const board = await api.board('Tasks');
+  const eta = Date.now() + 3 * SEC;
+  const gate = await api.createTask(board.id, 'Fix the gate', { eta: iso(eta) });
+  await openBoard(page);
+
+  // Seconds before its ETA: Due soon, the gentle pulse, and nothing waiting yet
+  const gateStrip = strip(page, 'Fix the gate');
+  await expect(gateStrip).toHaveAttribute('data-level', '1');
+  expect(await pulseOf(gateStrip)).toMatch(/pulse-soft/);
+  const bell = bellOf(page);
+  await expect(bell).toHaveAccessibleName('Notifications, 0 waiting');
+
+  // The ETA passes: Overdue and the strong pulse
+  await expect(gateStrip).toHaveAttribute('data-level', '3', { timeout: WAKE_MS });
+  // A coarse lower bound: the wait above polls up to 1 s apart, so this catches an Overdue more than about 1 s early
+  expect(Date.now()).toBeGreaterThanOrEqual(eta);
+  await expect(gateStrip).toHaveAttribute('data-pulsing', '');
+  expect(await pulseOf(gateStrip)).toMatch(/pulse-strong/);
+
+  // The server's notification for the ETA: the snackbar says so and the bell counts it
+  await expect(snackbar(page).locator('.snackbar-text')).toHaveText(`Fix the gate is overdue (ETA ${timeOfDay(eta)})`, { timeout: WAKE_MS });
+  await expect(bell).toHaveAccessibleName('Notifications, 1 waiting');
+  const sent = (await api.notifications()).filter((n) => n.taskId === gate.id);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ level: 3, alarmId: null, acknowledgedAt: null });
+  expect(Date.parse(sent[0].createdAt)).toBeGreaterThanOrEqual(eta);
 });
