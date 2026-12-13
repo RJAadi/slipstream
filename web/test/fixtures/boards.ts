@@ -1,10 +1,11 @@
 /**
- * Boards and tasks for the drag and drop and sort tests: Operations sorts by
- * ETA (a 10 min, b 20, c 30) while its ranks run the other way (c a0, b a1,
- * a a2), so no rank order matches what it shows; Home is manual (m1 < m2 < m3);
- * Finance is a standby board.
+ * Boards, tasks, sectors and fields for the tests. `boardsBootstrap` is the
+ * drag and drop and sort tests' set: Operations sorts by ETA (a 10 min, b 20,
+ * c 30) while its ranks run the other way (c a0, b a1, a a2), so no rank order
+ * matches what it shows; Home is manual (m1 < m2 < m3); Finance is a standby
+ * board.
  */
-import { DEFAULT_SETTINGS, type Board, type Bootstrap, type Task } from '@slipstream/shared';
+import { DEFAULT_SETTINGS, type Board, type Bootstrap, type FieldDef, type Sector, type Task } from '@slipstream/shared';
 
 export const NOW = Date.parse('2026-12-13T14:30:00Z');
 
@@ -25,6 +26,18 @@ export function task(id: string, over: Partial<Task> = {}): Task {
     holdUntil: null, manualRank: 'a0', ackLevel: 0, ackAt: null, landedAt: null, archivedAt: null, trashedAt: null,
     values: {}, checklist: [], repeat: null, repeatParentId: null, timeTracked: { runningSince: null, accumulatedMs: 0 },
     owner: 'test', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1, ...over,
+  };
+}
+
+export function sector(id: string, name: string, over: Partial<Sector> = {}): Sector {
+  return { id, name, color: 'teal', icon: null, position: 0, owner: 'test', createdAt: '', updatedAt: '', version: 1, ...over };
+}
+
+/** A field of `type`; select and multiselect take their options as `[id, label]` pairs. */
+export function field(id: string, type: FieldDef['type'], options: [string, string][] = []): FieldDef {
+  return {
+    id, key: id, label: id, type, config: options.length ? { options: options.map(([oid, label]) => ({ id: oid, label, color: 'blue' })) } : {},
+    builtin: false, enabled: true, position: 0, owner: 'test', createdAt: '', updatedAt: '', version: 1,
   };
 }
 

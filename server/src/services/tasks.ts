@@ -15,9 +15,12 @@ import * as alarmsRepo from '../repo/alarms.ts';
 import * as notificationsRepo from '../repo/notifications.ts';
 import * as boardsRepo from '../repo/boards.ts';
 import * as settingsRepo from '../repo/settings.ts';
+import * as sectorsRepo from '../repo/sectors.ts';
+import * as fieldsRepo from '../repo/fields.ts';
 import { nextOccurrence } from '../../../shared/src/repeat.ts';
 import { TASK_TITLE_MAX } from '../../../shared/src/schemas.ts';
 import { rawAttention, alarmFireAt } from '../../../shared/src/attention.ts';
+import { filterTasks } from '../../../shared/src/search.ts';
 import { assertUrlValues } from './fieldValues.ts';
 
 interface TaskServiceDeps {
@@ -255,6 +258,18 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
 
     return task!;
+  }
+
+  /**
+   * The scope's tasks (newest first), narrowed to those `q` finds as the web's
+   * search does: title, notes, sector name, text values and option labels. The
+   * archive and trash are bounded by cleanup, so this filters in memory.
+   */
+  function list(filter: tasksRepo.TaskFilter & { q?: string }): Task[] {
+    const { q, ...where } = filter;
+    const tasks = tasksRepo.list(db, where);
+    if (!q?.trim()) return tasks;
+    return filterTasks(tasks, q, { sectors: sectorsRepo.list(db), fields: fieldsRepo.list(db) });
   }
 
   function patch(id: Id, p: TaskPatch): Task {
@@ -875,6 +890,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   return {
+    list,
     create,
     patch,
     land,

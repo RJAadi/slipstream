@@ -69,3 +69,10 @@ export type { QuickAddResult, QuickAddToken } from './quickadd.ts';
 
 // Re-export repeat rules
 export { nextOccurrence } from './repeat.ts';
+
+// Re-export quiet hours
+export { isQuiet, notificationQuiet } from './quiet.ts';
+
+// Re-export search
+export { filterTasks } from './search.ts';
+export type { FilterContext } from './search.ts';

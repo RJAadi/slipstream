@@ -7,7 +7,6 @@ const TABLE = 'task';
 
 export interface TaskFilter {
   scope: 'board' | 'archive' | 'trash' | 'all';
-  q?: string;
   boardId?: Id;
 }
 
@@ -30,13 +29,6 @@ export function list(db: DatabaseSync, filter?: TaskFilter): Task[] {
     if (filter.boardId) {
       sql += ' AND board_id = ?';
       params.push(filter.boardId);
-    }
-
-    // Apply search query (case-insensitive LIKE on title and notes)
-    if (filter.q) {
-      sql += ' AND (title LIKE ? OR notes LIKE ?)';
-      const searchPattern = `%${filter.q}%`;
-      params.push(searchPattern, searchPattern);
     }
   }
 

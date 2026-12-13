@@ -270,36 +270,6 @@ describe('Database and repositories', () => {
     expect(allTasks.length).toBe(3);
   });
 
-  test('q matches notes', () => {
-    const now = createISOTimestamp();
-
-    const board = boards.insert(
-      db,
-      { name: 'Test Board', placement: 'main', position: 0 },
-      now
-    );
-
-    tasks.insert(
-      db,
-      { boardId: board.id, title: 'Task 1', notes: 'Contains searchterm here' },
-      now
-    );
-
-    tasks.insert(
-      db,
-      { boardId: board.id, title: 'Task 2', notes: 'Different content' },
-      now
-    );
-
-    const results = tasks.list(db, { scope: 'board', boardId: board.id, q: 'searchterm' });
-    expect(results.length).toBe(1);
-    expect(results[0].title).toBe('Task 1');
-
-    // Should be case-insensitive
-    const resultsUpper = tasks.list(db, { scope: 'board', boardId: board.id, q: 'SEARCHTERM' });
-    expect(resultsUpper.length).toBe(1);
-  });
-
   test('nullable boolean columns keep null (inherit) distinct from false', () => {
     const now = createISOTimestamp();
     const board = boards.insert(db, { name: 'Inherit', placement: 'main', position: 0 }, now);

@@ -15,14 +15,13 @@
  * and shows what the task's own ack shows (the server acks the task for it).
  */
 
-import type { Id, Notification, Task } from '@slipstream/shared';
+import { notificationQuiet, type Id, type Notification, type Task } from '@slipstream/shared';
 import { api } from '../lib/api.ts';
 import { richParts, type Rich } from '../lib/rich.ts';
 import type { AppState } from '../lib/state.svelte.ts';
 import { acknowledge, errorWords } from '../card/edits.ts';
 import type { LeaderElection } from './browser.ts';
 import { browserZone } from '../board/when.ts';
-import { isQuiet } from './quiet.ts';
 
 /** Alert: an alarm went off. The bell rings while one is waiting. */
 export const ALERT_LEVEL = 2;
@@ -117,7 +116,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     const { attention, quietHours, display } = app.settings;
     const now = deps.now();
     const zone = display.timeZone ?? browserZone();
-    const loud = open.find((n) => !isQuiet(now, taskOf(n)?.priority ?? null, quietHours, zone));
+    const loud = open.find((n) => !notificationQuiet(now, quietHours, zone, taskOf(n)?.priority));
     if (!loud) return;
     if (attention.chime && chimeHere()) deps.chime(attention.volume);
     if (deps.election.isLeader()) {

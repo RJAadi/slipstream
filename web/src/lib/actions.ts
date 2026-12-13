@@ -3,10 +3,10 @@
  * card. Every change to a task goes through its edit queue
  * (`AppState.optimistic`): it shows at once, is sent only after the edits ahead
  * of it, and its answer or SSE echo is folded into the queue instead of racing
- * a pending PATCH. Land, Trash and Move put up a snackbar with Undo; when the
- * change fails, the error message takes that snackbar's place. Trash asks
- * first when Settings → Behaviour → confirm before trash is on (but not as the
- * Undo of adding a task).
+ * a pending PATCH. Land, Trash, Move and Restore put up a snackbar with Undo;
+ * when the change fails, the error message takes that snackbar's place. Trash
+ * asks first when Settings → Behaviour → confirm before trash is on (but not as
+ * the Undo of adding a task).
  */
 
 import type { Alarm, AlarmDraft, Id, Priority, Task, Template } from '@slipstream/shared';
@@ -40,8 +40,13 @@ export interface TaskActions {
    * (the Undo of an add) does neither: it only takes back what was just made.
    */
   trash(id: Id, opts?: { quiet?: boolean }): Promise<void>;
-  /** Out of the trash or the archive, back onto its board; it needn't be loaded (search finds it on the server). */
-  restore(id: Id): Promise<void>;
+  /**
+   * One step back, as the server does it: out of the trash to where it was (its
+   * board, or the archive when cleanup moved it on from there), or out of the
+   * archive onto its board, with Undo. It needn't be loaded (search finds it on
+   * the server): `known` is the copy the result came with, for the Undo.
+   */
+  restore(id: Id, known?: Task): Promise<void>;
 }
 
 /** Where a moved task goes on its board: after one task, before another (by manual rank). */
@@ -128,7 +133,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       },
     });
   /** A change through the task's queue; a failure is put back by the queue and said in the snackbar. */
-  const queue = (id: Id, change: (t: Task) => void, send: () => Promise<unknown>) =>
+  const queue = (id: Id, change: (t: Task) => void, send: (target: Task) => Promise<unknown>) =>
     app.optimistic(id, change, send).catch(fail);
   const undo = (run: () => unknown): { action: SnackAction } => ({ action: { label: 'Undo', run: () => void run() } });
 
@@ -262,24 +267,32 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       return trash();
     },
 
-    async restore(id) {
-      const said = (t: Task) => {
+    async restore(id, known) {
+      // Undo puts back what the restore took off: its time in the trash, or its place in the archive as it was
+      // (PATCH, not trash: that would start its time in the trash over, and the archive has no endpoint of its own)
+      const before = (t: Task): Partial<Task> =>
+        t.trashedAt ? { trashedAt: t.trashedAt } : { archivedAt: t.archivedAt, landedAt: t.landedAt, status: t.status };
+      const putBack = (back: Partial<Task>) =>
+        queue(id, (x) => Object.assign(x, back), (target) => api.tasks.patch(id, { ...back, version: target.version }));
+      const said = (t: Task, back: Partial<Task> | null) => {
         const board = app.boards.find((b) => b.id === t.boardId);
-        app.toast([{ strong: t.title }, board ? ` restored to ${board.name}` : ' restored']);
+        const where = t.archivedAt ? ' restored to the Archive' : board ? ` restored to ${board.name}` : ' restored';
+        app.toast([{ strong: t.title }, where], back ? undo(() => putBack(back)) : {});
       };
       const t = get(id);
       if (!t) {
-        // Not loaded (the archive and trash aren't): the server's copy comes back onto its board
+        // Not loaded (the archive and trash aren't): the server's copy comes back, to its board or the archive
         try {
           const restored = await api.tasks.restore(id);
           app.apply({ type: 'upsert', entity: 'task', data: restored });
-          said(restored);
+          said(restored, known ? before(known) : null);
         } catch (error) {
           fail(error);
         }
         return;
       }
       if (!t.trashedAt && !t.archivedAt) return;
+      const back = before(t);
       let restored: Task | null = null;
       await queue(
         id,
@@ -295,7 +308,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
         },
         async () => (restored = await api.tasks.restore(id))
       );
-      if (restored) said(restored);
+      if (restored) said(restored, back);
     },
   };
 }

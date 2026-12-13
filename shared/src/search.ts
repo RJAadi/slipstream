@@ -1,9 +1,10 @@
 /**
- * Client-side search over loaded tasks: the strips it dims and rings, and the
- * results panel's On boards group.
+ * Search: what a query finds a task by. The web filters its loaded tasks with
+ * it (the strips it dims and rings, the results' On boards group) and the
+ * server its archive and trash (`GET /api/tasks?q=`), so both find the same.
  */
 
-import type { FieldDef, FieldType, Sector, Task } from '@slipstream/shared';
+import type { FieldDef, FieldType, Sector, Task } from './types.ts';
 
 export interface FilterContext {
   sectors: readonly Sector[];

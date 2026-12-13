@@ -211,4 +211,44 @@ describe('tasks routes', () => {
       expect((await patch(`/api/fields/${field.id}`, { version: field.version, type: 'url' })).statusCode).toBe(200);
     });
   });
+
+  describe('GET /api/tasks?q= finds a task as the web search does', () => {
+    const find = async (scope: string, q: string) =>
+      (await app.inject({ method: 'GET', url: `/api/tasks?scope=${scope}&q=${encodeURIComponent(q)}` })).json().map((t: any) => t.title);
+
+    it('an archived task matches by its sector name and its select label, case-insensitively', async () => {
+      const boardId = await mainBoardId();
+      const sector = (await post('/api/sectors', { name: 'Infrastructure', color: 'teal', position: 20 })).json();
+      const field = (
+        await post('/api/fields', {
+          key: 'stage', label: 'Stage', type: 'select', position: 60,
+          config: { options: [{ id: 'rev', label: 'In review', color: 'blue' }, { id: 'ok', label: 'Approved', color: 'green' }] },
+        })
+      ).json();
+      const task = (await post('/api/tasks', { boardId, title: 'Rotate certificates', sectorId: sector.id, values: { [field.id]: 'rev' } })).json();
+      const archived = await patch(`/api/tasks/${task.id}`, { version: task.version, archivedAt: new Date().toISOString() });
+      expect(archived.statusCode).toBe(200);
+      await newTask(boardId, 'Water the plants');
+
+      expect(await find('archive', 'INFRASTRUCTURE')).toEqual(['Rotate certificates']);
+      expect(await find('archive', 'in review')).toEqual(['Rotate certificates']);
+      // An option it doesn't have, or the field's own label, isn't a match
+      expect(await find('archive', 'approved')).toEqual([]);
+      expect(await find('archive', 'stage')).toEqual([]);
+      // The scope still holds: it isn't on a board or in the trash
+      expect(await find('board', 'infrastructure')).toEqual([]);
+      expect(await find('trash', 'infrastructure')).toEqual([]);
+    });
+
+    it('still matches title and notes, case-insensitively; a blank q lists the whole scope', async () => {
+      const boardId = await mainBoardId();
+      const one = (await post('/api/tasks', { boardId, title: 'Call the bank', notes: 'Ask about the SEARCHTERM fee' })).json();
+      await newTask(boardId, 'Something else');
+      expect(await find('board', 'searchterm')).toEqual(['Call the bank']);
+      expect(await find('board', 'CALL THE')).toEqual(['Call the bank']);
+      const all = (await app.inject({ method: 'GET', url: '/api/tasks?scope=board&q=%20' })).json();
+      expect(all.map((t: any) => t.id)).toContain(one.id);
+      expect(all.length).toBeGreaterThan(1);
+    });
+  });
 });

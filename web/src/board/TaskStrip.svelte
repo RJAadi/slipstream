@@ -4,7 +4,7 @@
   ETA fill and a ring; data-pulsing animates the ring on a pseudo-element.
 -->
 <script lang="ts">
-  import type { FieldDef, Id, Level, Sector, Task } from '@slipstream/shared';
+  import { filterTasks, type FieldDef, type Id, type Level, type Sector, type Task } from '@slipstream/shared';
   import { FLUENT_DOT_DARK, FLUENT_PRIMARY } from '../theme/fluent.ts';
   import Icon from '../ui/Icon.svelte';
   import EtaPill from './EtaPill.svelte';
@@ -12,7 +12,6 @@
   import { chipSegment, faceChips } from './face.ts';
   import { sectorLook } from './sector.ts';
   import { whenShort, type ClockOpts } from './when.ts';
-  import { filterTasks } from '../search/filter.ts';
   import { search } from '../search/search.svelte.ts';
 
   interface Props {
@@ -161,7 +160,8 @@
     transition:
       transform var(--dur-medium2) var(--ease-emphasized),
       box-shadow var(--dur-short4) var(--ease-standard),
-      background-color var(--dur-medium2) linear;
+      background-color var(--dur-medium2) linear,
+      opacity var(--dur-medium2) linear;
   }
 
   /* The state layer clips by default; the attention ring sits outside the card */
@@ -490,6 +490,11 @@
 
   :global([data-motion='reduced']) .t-av {
     transition-duration: 1ms;
+  }
+
+  /* A search dims and undims at once (the last transition, opacity, is left out) */
+  :global([data-motion='reduced']) .task {
+    transition-property: transform, box-shadow, background-color;
   }
 
   /* pulse-soft, pulse-fast and pulse-strong are global (app.css): tucked standby headers pulse the same way */

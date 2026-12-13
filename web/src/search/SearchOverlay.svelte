@@ -5,16 +5,17 @@
   and drives it: `move` steps the highlight, `activate` opens the highlighted
   board result (or the first one when nothing is highlighted) or restores the
   highlighted archive or trash result. Archive and trash rows offer Restore;
-  a restored task moves up to On boards.
+  a restored task moves to the group it went back to (On boards, or the
+  Archive for one cleanup had moved on from there to the Trash), and the
+  highlight goes with it.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { Id, Task } from '@slipstream/shared';
+  import { filterTasks, type Id, type Task } from '@slipstream/shared';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TaskActions } from '../lib/actions.ts';
   import Popover from '../ui/Popover.svelte';
   import { sectorLook } from '../board/sector.ts';
-  import { filterTasks } from './filter.ts';
   import { remoteSearch, type RemoteResults } from './remote.ts';
 
   interface Props {
@@ -60,13 +61,28 @@
     const here = app.tasksById.get(id);
     return !!here && !here.archivedAt && !here.trashedAt;
   };
-  // The server's answers, less what has come back to a board since, narrowed to the query as it is now
-  const fromServer = (tasks: Task[]) => filterTasks(tasks.filter((t) => !onBoard(t.id)), query, ctx);
+  /**
+   * The server's answers as they are now, narrowed to the query as it is now:
+   * each by its newest copy (a restore here or a change elsewhere is loaded),
+   * less those back on a board, which are among the loaded ones.
+   */
+  const offBoard = $derived.by(() => {
+    const seen = new Set<Id>();
+    const now: Task[] = [];
+    for (const answer of [...remote.archive, ...remote.trash]) {
+      if (seen.has(answer.id) || onBoard(answer.id)) continue;
+      seen.add(answer.id);
+      const here = app.tasksById.get(answer.id);
+      now.push(here && here.version >= answer.version ? here : answer);
+    }
+    return filterTasks(now, query, ctx);
+  });
+  const toRow = (group: Group) => (task: Task): Row => ({ key: `${group}-${task.id}`, group, task });
 
   const rows = $derived<Row[]>([
-    ...filterTasks(app.tasks.filter((t) => onBoard(t.id)), query, ctx).map((task) => ({ key: `board-${task.id}`, group: 'board' as const, task })),
-    ...fromServer(remote.archive).map((task) => ({ key: `archive-${task.id}`, group: 'archive' as const, task })),
-    ...fromServer(remote.trash).map((task) => ({ key: `trash-${task.id}`, group: 'trash' as const, task })),
+    ...filterTasks(app.tasks.filter((t) => onBoard(t.id)), query, ctx).map(toRow('board')),
+    ...offBoard.filter((t) => !t.trashedAt).map(toRow('archive')),
+    ...offBoard.filter((t) => t.trashedAt).map(toRow('trash')),
   ]);
   const answered = $derived(remote.q === query.trim());
 
@@ -105,16 +121,19 @@
     return !!node && !!panel?.contains(node);
   }
 
-  async function restore(row: Row) {
+  async function restore(from: Row) {
     if (restoring) return;
-    restoring = row.task.id;
+    restoring = from.task.id;
     try {
-      await actions.restore(row.task.id);
+      await actions.restore(from.task.id, from.task);
     } finally {
       restoring = null;
     }
-    // The highlight goes with it to On boards
-    if (picked?.key === row.key) picked = { key: `board-${row.task.id}`, query };
+    // The highlight goes with it to the group it is in now (or stays put when it didn't move)
+    if (picked?.key === from.key) {
+      const moved = rows.find((r) => r.task.id === from.task.id);
+      picked = moved ? { key: moved.key, query } : null;
+    }
   }
 
   function meta(task: Task): string {

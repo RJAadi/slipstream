@@ -18,7 +18,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
       q?: string;
       boardId?: string;
     };
-    return tasksRepo.list(db, { scope, q, boardId });
+    return service.list({ scope, q, boardId });
   });
 
   app.get('/api/tasks/:id', async (request) => {

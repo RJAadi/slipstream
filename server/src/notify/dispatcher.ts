@@ -18,7 +18,7 @@ import * as channelsRepo from '../repo/channels.ts';
 import * as notificationsRepo from '../repo/notifications.ts';
 import * as settingsRepo from '../repo/settings.ts';
 import * as secretsRepo from '../repo/secrets.ts';
-import { isQuiet } from './quiet.ts';
+import { notificationQuiet } from '../../../shared/src/quiet.ts';
 import { sendNtfy, type FetchFn, type NtfyMessage, type NtfyResult } from './ntfy.ts';
 import { signAck } from './acktoken.ts';
 
@@ -36,7 +36,6 @@ export interface DispatcherDeps {
   tz: string;
 }
 
-const URGENT = 3;
 const NORMAL = 1;
 const NOTES_EXCERPT_CHARS = 140;
 
@@ -87,8 +86,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   async function deliver(n: Notification, task: Task | null): Promise<void> {
     const settings = settingsRepo.get(db);
     const tz = effectiveTimeZone(settings, deps.tz);
-    const urgentAllowed = settings.quietHours.allowUrgent && task?.priority === URGENT;
-    const quiet = isQuiet(clock.now(), settings.quietHours, tz) && !urgentAllowed;
+    const quiet = notificationQuiet(clock.now(), settings.quietHours, tz, task?.priority);
 
     bus.emit({ type: 'notification', data: n, quiet });
 

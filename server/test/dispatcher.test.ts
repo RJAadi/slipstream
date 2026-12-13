@@ -4,7 +4,6 @@ import { seed } from '../src/seed.ts';
 import { EventBus } from '../src/events.ts';
 import { fakeClock } from '../src/scheduler/clock.ts';
 import { createDispatcher } from '../src/notify/dispatcher.ts';
-import { isQuiet } from '../src/notify/quiet.ts';
 import { verifyAck } from '../src/notify/acktoken.ts';
 import * as boardsRepo from '../src/repo/boards.ts';
 import * as tasksRepo from '../src/repo/tasks.ts';
@@ -203,34 +202,5 @@ describe('dispatcher', () => {
     // 23:30 UTC is 08:30 in Tokyo, outside 22:00–07:00.
     await dispatcher.deliver(notify(task), task);
     expect(calls).toHaveLength(1);
-  });
-});
-
-describe('isQuiet', () => {
-  const window = { enabled: true, start: '22:00', end: '07:00', allowUrgent: true };
-  const utc = (h: number, m: number) => Date.UTC(2026, 11, 14, h, m);
-
-  it('treats a window that crosses midnight as quiet on both sides', () => {
-    expect(isQuiet(utc(21, 59), window, 'UTC')).toBe(false);
-    expect(isQuiet(utc(22, 0), window, 'UTC')).toBe(true);
-    expect(isQuiet(utc(23, 30), window, 'UTC')).toBe(true);
-    expect(isQuiet(utc(3, 0), window, 'UTC')).toBe(true);
-    expect(isQuiet(utc(6, 59), window, 'UTC')).toBe(true);
-    expect(isQuiet(utc(7, 0), window, 'UTC')).toBe(false);
-  });
-
-  it('handles same-day windows, disabled windows and empty windows', () => {
-    const lunch = { ...window, start: '12:00', end: '13:30' };
-    expect(isQuiet(utc(11, 59), lunch, 'UTC')).toBe(false);
-    expect(isQuiet(utc(12, 45), lunch, 'UTC')).toBe(true);
-    expect(isQuiet(utc(13, 30), lunch, 'UTC')).toBe(false);
-    expect(isQuiet(utc(23, 30), { ...window, enabled: false }, 'UTC')).toBe(false);
-    expect(isQuiet(utc(23, 30), { ...window, start: '22:00', end: '22:00' }, 'UTC')).toBe(false);
-  });
-
-  it('reads the wall clock in the given time zone', () => {
-    // 21:30 UTC is 22:30 in Amsterdam (CET, UTC+1 in December).
-    expect(isQuiet(utc(21, 30), window, 'UTC')).toBe(false);
-    expect(isQuiet(utc(21, 30), window, 'Europe/Amsterdam')).toBe(true);
   });
 });
