@@ -1,0 +1,31 @@
+{
+  "name": "@slipstream/monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web \"tsx watch server/src/main.ts\" \"vite\"",
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "vite build",
+    "build:server": "esbuild server/src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=server/dist/main.js --external:@slipstream/shared",
+    "start": "node server/dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc -b && svelte-check --workspace web",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.48.2",
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

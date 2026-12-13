@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+shared/dist/
+server/public/
+
+# Data directories
+data/
+data-dev/
+
+# Test outputs
+coverage/
+.vitest-cache/
+
+# Playwright
+playwright-report/
+test-results/
+.playwright/
+
+# Task planning
+.superpowers/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local

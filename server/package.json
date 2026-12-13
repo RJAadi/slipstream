@@ -1,0 +1,19 @@
+{
+  "name": "@slipstream/server",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@date-fns/tz": "^1.2.1",
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "date-fns": "^4.1.0",
+    "fastify": "^5.12.9",
+    "fractional-indexing": "^3.2.0",
+    "ulid": "^2.3.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2",
+    "tsx": "^4.19.2"
+  }
+}

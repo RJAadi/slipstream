@@ -1,0 +1,17 @@
+{
+  "name": "@slipstream/web",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "svelte": "^5.17.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.4",
+    "@testing-library/svelte": "^5.2.5",
+    "@types/markdown-it": "^14.1.2",
+    "jsdom": "^25.0.1",
+    "svelte-check": "^4.1.3",
+    "vite": "^6.0.7"
+  }
+}
