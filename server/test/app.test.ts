@@ -237,6 +237,26 @@ describe('app', () => {
     expect(staticResponse.payload).toContain('<html>');
   });
 
+  it('no response may be framed by another page: the app, its files, the API and its errors', async () => {
+    writeFileSync(join(tempDir, 'app.js'), 'console.log(1)');
+    const responses = [
+      await app.inject({ method: 'GET', url: '/' }),
+      await app.inject({ method: 'GET', url: '/some/path' }),
+      await app.inject({ method: 'GET', url: '/app.js' }),
+      await app.inject({ method: 'GET', url: '/api/health' }),
+      await app.inject({ method: 'GET', url: '/api/bootstrap' }),
+      await app.inject({ method: 'GET', url: '/api/unknown' }),
+      await app.inject({ method: 'POST', url: '/api/tasks', headers: { 'content-type': 'application/json' }, payload: {} }),
+      await app.inject({ method: 'POST', url: '/api/tasks', payload: 'x' }),
+      await app.inject({ method: 'GET', url: '/api/bootstrap', headers: { host: 'rebind.attacker.example' } }),
+    ];
+    expect(responses.map((r) => r.statusCode)).toEqual([200, 200, 200, 200, 200, 404, 400, 415, 403]);
+    for (const res of responses) {
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+    }
+  });
+
   it('an encoded /api path that matches no route is a JSON 404, not index.html', async () => {
     for (const url of ['/%61pi/unknown', '/%61%70%69/unknown?x=1', '/api%2Funknown']) {
       const res = await app.inject({ method: 'GET', url });

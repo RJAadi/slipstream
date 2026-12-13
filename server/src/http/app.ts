@@ -123,6 +123,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
   });
 
+  // No page of another site may frame the app or the API (click-jacking), errors included
+  app.addHook('onRequest', async (_request, reply) => {
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Content-Security-Policy', "frame-ancestors 'none'");
+  });
+
   // Host check (DNS rebinding), before anything else runs: every route, the page and the 404s
   const allowHost = hostCheck(deps.config);
   if (allowHost) {
