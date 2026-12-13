@@ -15,8 +15,8 @@ const SESSION_COOKIE_NAME = 'slipstream_session';
  * @param currentTime - Current time in ms (from clock)
  * @returns Cookie value: base64url({iat,epoch}).hmac
  */
-export function issueSession(secret: string, epoch: number, days: number, currentTime?: number): string {
-  const iat = Math.floor((currentTime ?? Date.now()) / 1000);
+export function issueSession(secret: string, epoch: number, days: number, currentTime: number): string {
+  const iat = Math.floor(currentTime / 1000);
   const payload = JSON.stringify({ iat, epoch });
   const payloadB64 = Buffer.from(payload).toString('base64url');
 

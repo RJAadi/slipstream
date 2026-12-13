@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppDeps } from '../app.ts';
+import type { DatabaseSync } from '../../db/db.ts';
 import * as secretsRepo from '../../repo/secrets.ts';
 import * as settingsRepo from '../../repo/settings.ts';
 import { verifyPasscode } from '../../security/passcode.ts';
@@ -16,9 +17,11 @@ const LoginBody = z.object({
 
 // Per-IP back-off state
 interface BackoffState {
-  failures: number;
+  completedFailures: number; // Completed failures (only reset on success or decay)
+  inFlightAttempts: number; // In-flight attempts (to cap concurrent requests at 5)
   lockedUntil: number | null;
   lastFailure: number;
+  verifiedInWindow: boolean; // Track if we've verified in current lock window
 }
 
 function getBackoffDelay(failures: number): number {
@@ -32,7 +35,7 @@ function getBackoffDelay(failures: number): number {
  * Validate a session cookie
  */
 export function validateSession(
-  db: any,
+  db: DatabaseSync,
   cookie: string | undefined,
   now: number,
   sessionDays: number
@@ -97,28 +100,45 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     cleanupBackoff(now);
 
     // Get or create back-off state
-    const state = backoffMap.get(ip) || { failures: 0, lockedUntil: null, lastFailure: 0 };
+    const state = backoffMap.get(ip) || {
+      completedFailures: 0,
+      inFlightAttempts: 0,
+      lockedUntil: null,
+      lastFailure: 0,
+      verifiedInWindow: false,
+    };
 
-    // Check if currently locked from previous attempts
-    if (state.lockedUntil && now < state.lockedUntil) {
+    // Check if we're in a lock window
+    const isLocked = state.lockedUntil && now < state.lockedUntil;
+
+    // If locked and already verified in this window, return 429
+    if (isLocked && state.verifiedInWindow) {
       return reply.status(429).send({ error: 'rate_limited' });
     }
 
-    // If lockout expired, reset the counter
-    if (state.lockedUntil && now >= state.lockedUntil) {
-      state.failures = 0;
-      state.lockedUntil = null;
+    // If not locked and was locked before, reset verifiedInWindow for new window
+    if (!isLocked && state.lockedUntil) {
+      state.verifiedInWindow = false;
     }
 
-    // Count attempt synchronously BEFORE the await (so concurrent requests see it)
-    state.failures += 1;
-    state.lastFailure = now;
-    backoffMap.set(ip, state);
+    // Before 5 completed failures: use in-flight counter to cap at 5 concurrent verifications
+    // After 5 completed failures: use verifiedInWindow to allow one per lock window
+    if (state.completedFailures < 5) {
+      // Increment in-flight counter synchronously to block concurrent requests
+      state.inFlightAttempts += 1;
+      const currentInFlight = state.inFlightAttempts;
+      state.lastFailure = now;
+      backoffMap.set(ip, state);
 
-    // If this pushes us over the threshold, return 429 without verifying
-    // (at most 5 attempts reach verification)
-    if (state.failures > 5) {
-      return reply.status(429).send({ error: 'rate_limited' });
+      // If this pushes us over 5, return 429 without verifying
+      if (currentInFlight > 5) {
+        return reply.status(429).send({ error: 'rate_limited' });
+      }
+    } else {
+      // After 5 completed failures: allow one verification per window
+      state.verifiedInWindow = true;
+      state.lastFailure = now;
+      backoffMap.set(ip, state);
     }
 
     // Verify passcode
@@ -130,12 +150,17 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const valid = await verifyPasscode(passcode, passcodeHash);
 
     if (!valid) {
-      // Set lockout after failed verification
-      const delay = getBackoffDelay(state.failures);
+      // Increment completed failures
+      state.completedFailures += 1;
+
+      // Set lockout window based on completed failure count
+      const delay = getBackoffDelay(state.completedFailures);
       if (delay > 0) {
         state.lockedUntil = now + delay;
-        backoffMap.set(ip, state);
+        // Mark that we've verified in this window (blocks further attempts in this window)
+        state.verifiedInWindow = true;
       }
+      backoffMap.set(ip, state);
 
       return reply.status(401).send({ error: 'invalid_passcode' });
     }
