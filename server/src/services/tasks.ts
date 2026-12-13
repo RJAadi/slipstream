@@ -6,7 +6,7 @@ import { ulid } from 'ulid';
 import { generateKeyBetween } from 'fractional-indexing';
 import type { DatabaseSync } from '../db/db.ts';
 import type { Task, Alarm, Id, Board, Notification } from '../../../shared/src/types.ts';
-import type { Clock } from '../scheduler/clock.ts';
+import { effectiveTimeZone, serverTimeZone, type Clock } from '../scheduler/clock.ts';
 import type { EventBus } from '../events.ts';
 import { tx } from '../db/db.ts';
 import { NotFoundError } from '../repo/rows.ts';
@@ -28,6 +28,8 @@ interface TaskServiceDeps {
   bus: EventBus;
   clock: Clock;
   scheduler?: { poke(): void };
+  /** The server zone (TZ, else the host's) for when Settings has no time zone; serverTimeZone(null) if left out. */
+  tz?: string;
 }
 
 interface AlarmDraft {
@@ -145,6 +147,7 @@ function copyTitle(title: string): string {
 
 export function createTaskService(deps: TaskServiceDeps) {
   const { db, bus, clock, scheduler } = deps;
+  const serverZone = deps.tz ?? serverTimeZone(null);
 
   /**
    * Resolve and validate a board ID.
@@ -362,7 +365,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Spawn next task if repeat is set
       if (task.repeat) {
         const settings = settingsRepo.get(db);
-        const tz = settings.display.timeZone ?? process.env.TZ ?? 'UTC';
+        const tz = effectiveTimeZone(settings, serverZone);
 
         const nextEta = nextOccurrence(task.repeat, {
           prevEta: task.eta ? Date.parse(task.eta) : null,

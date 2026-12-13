@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { openDb, migrate } from '../src/db/db.ts';
 import { buildApp } from '../src/http/app.ts';
 import { EventBus } from '../src/events.ts';
-import { systemClock } from '../src/scheduler/clock.ts';
+import { fakeClock, systemClock } from '../src/scheduler/clock.ts';
 import { loadConfig } from '../src/config.ts';
 import { seed } from '../src/seed.ts';
 import type { DatabaseSync } from '../src/db/db.ts';
@@ -269,6 +269,48 @@ describe('tasks routes', () => {
       const all = (await app.inject({ method: 'GET', url: '/api/tasks?scope=board&q=%20' })).json();
       expect(all.map((t: any) => t.id)).toContain(one.id);
       expect(all.length).toBeGreaterThan(1);
+    });
+  });
+
+  describe('repeat time zone', () => {
+    it('with no Settings zone, a repeat time is in the server zone (TZ), not UTC', async () => {
+      // 07:00 in New York
+      const clock = fakeClock(Date.parse('2026-12-13T12:00:00Z'));
+      const zoned = openDb(':memory:');
+      migrate(zoned);
+      await seed(zoned, clock);
+      const config = loadConfig({ DATA_DIR: './data', TZ: 'America/New_York' });
+      const zonedApp = buildApp({ db: zoned, bus: new EventBus(), config, clock });
+      await zonedApp.ready();
+      try {
+        const settings = (await zonedApp.inject({ method: 'GET', url: '/api/settings' })).json();
+        expect(settings.display.timeZone).toBeNull();
+
+        const boards = (await zonedApp.inject({ method: 'GET', url: '/api/boards' })).json();
+        const created = await zonedApp.inject({
+          method: 'POST',
+          url: '/api/tasks',
+          payload: {
+            boardId: boards[0].id,
+            title: 'Morning check',
+            eta: '2026-12-13T14:00:00.000Z', // 09:00 in New York
+            repeat: { freq: 'day', interval: 1, anchor: 'eta', time: '09:00' },
+          },
+        });
+        expect(created.statusCode).toBe(200);
+
+        const landed = await zonedApp.inject({
+          method: 'POST',
+          url: `/api/tasks/${created.json().id}/land`,
+          headers: { 'content-type': 'application/json' },
+        });
+        expect(landed.statusCode).toBe(200);
+        // 09:00 the next day in New York (UTC-5), not 09:00 UTC
+        expect(landed.json().next.eta).toBe('2026-12-14T14:00:00.000Z');
+      } finally {
+        await zonedApp.close();
+        zoned.close();
+      }
     });
   });
 });

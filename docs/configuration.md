@@ -21,7 +21,7 @@ The server reads a few environment variables at start. Everything else is set in
 | `DATA_DIR` | `./data` | `/data` | Directory for the database and `backups/`, created if missing. A relative path is relative to the working directory. |
 | `SLIPSTREAM_PASSCODE` | unset | unset | Passcode to set at start when none is stored yet, 4 to 128 characters. A value outside that range stops the server at start. See [Passcode and sessions](#passcode-and-sessions). |
 | `PUBLIC_URL` | unset | unset | The address the instance is reached at, such as `https://slipstream.example.com`. Used for the click-through link and the Acknowledge button in ntfy notifications. Trailing slashes are removed. |
-| `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning and falls back to the system zone. See [Time zone](#time-zone). |
+| `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning, and the server uses UTC. See [Time zone](#time-zone). |
 | `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
 
 `deploy/compose.yaml` lists each of them as a commented entry. `deploy/k8s/deployment.yaml` sets `HOST`, `PORT` and `DATA_DIR`, reads `SLIPSTREAM_PASSCODE` from an optional Secret, and has a commented `TRUST_PROXY` entry.
@@ -45,9 +45,9 @@ A proxy adds the address it received the request from at the right of `X-Forward
 
 Times you see and type in the browser (ETAs, quick add, the clock) use Settings → Appearance → **Time zone**, or the browser's zone when it is left at **System**.
 
-The server works out wall-clock times for quiet hours, the daily cleanup, scheduled backups and the times in notification messages. It uses the Settings time zone when one is chosen, else `TZ`, else the zone of the host. The image has no zone configured, so a container uses UTC unless `TZ` is set. The next ETA of a repeating task is worked out with the Settings time zone, else `TZ`, else UTC.
+The server works out wall-clock times for quiet hours, the daily cleanup, scheduled backups, the next ETA of a repeating task and the times in notification messages. It uses the Settings time zone when one is chosen, else `TZ`, else the zone of the host. The image has no zone configured, so a container uses UTC unless `TZ` is set.
 
-When the browser and the server are in different zones, or `TZ` is unset on a host outside UTC, choose a time zone in Settings so that every part uses the same one.
+When the browser and the server are in different zones, choose a time zone in Settings so that every part uses the same one.
 
 ## Reaching Slipstream from other devices
 
