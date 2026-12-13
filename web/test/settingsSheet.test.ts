@@ -124,4 +124,23 @@ describe('the Settings sheet', () => {
       window.removeEventListener('keydown', onBoard);
     }
   });
+
+  it('moves the focus ring to the new section in the rail when the section changes from the rail', async () => {
+    const behaviour = screen.getByRole('link', { name: /Behaviour/ });
+    expect(document.activeElement).toBe(behaviour);
+    router.navigate({ name: 'settings', section: 'appearance' });
+    await settle();
+    await tick();
+    const appearance = screen.getByRole('link', { name: /Appearance/ });
+    expect(appearance.getAttribute('aria-current')).toBe('page');
+    expect(document.activeElement).toBe(appearance);
+  });
+
+  it('leaves the focus where it is when the section changes and the focus is not in the rail', async () => {
+    closeButton().focus();
+    router.navigate({ name: 'settings', section: 'appearance' });
+    await settle();
+    await tick();
+    expect(document.activeElement).toBe(closeButton());
+  });
 });

@@ -131,10 +131,18 @@
     });
   });
 
-  // A new section starts at its top
+  // A new section starts at its top. Chosen from the rail (a click, or Enter on a link), the focus ring
+  // follows to the section now current, rather than staying on the one that was
   $effect(() => {
     void section.id;
     if (body) body.scrollTop = 0;
+    untrack(() => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !active.matches('.st-nav') || !sheet?.contains(active)) return;
+      void tick().then(() => {
+        if (document.activeElement === active) sheet?.querySelector<HTMLElement>('.st-nav[aria-current="page"]')?.focus({ preventScroll: true });
+      });
+    });
   });
 </script>
 
