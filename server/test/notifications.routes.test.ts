@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
@@ -135,6 +135,31 @@ describe('notification and channel routes', () => {
 
       expect(notificationsRepo.list(db).every((n) => n.acknowledgedAt !== null)).toBe(true);
       expect(notificationUpserts()).toHaveLength(4);
+    });
+
+    it('POST /api/notifications/ack-all acknowledges all or nothing', async () => {
+      const a = addTask({ title: 'A' });
+      const b = addTask({ title: 'B' });
+      addNotification({ taskId: a.id });
+      addNotification({ taskId: b.id });
+      addNotification({ taskId: null, message: 'No task' });
+      const rows = () => ({ tasks: tasksRepo.list(db, { scope: 'all' }), notifications: notificationsRepo.list(db) });
+      const before = rows();
+
+      // The last write fails: the one for the notification without a task.
+      db.exec(`CREATE TRIGGER forced_failure BEFORE UPDATE ON notification WHEN OLD.task_id IS NULL
+               BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await app.inject({ method: 'POST', url: '/api/notifications/ack-all', headers: { 'content-type': 'application/json' } });
+        expect(res.statusCode).toBe(500);
+      } finally {
+        errors.mockRestore();
+        db.exec('DROP TRIGGER forced_failure');
+      }
+
+      expect(rows()).toEqual(before);
+      expect(events).toEqual([]);
     });
 
     it('POST /api/ack/:token acknowledges with a valid token and rejects bad ones', async () => {
