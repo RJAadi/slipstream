@@ -5,15 +5,17 @@ import { DEFAULT_SETTINGS, type Sector, type Template } from '@slipstream/shared
 
 vi.mock('../src/lib/api.ts', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
-  return { ...actual, api: { tasks: { create: vi.fn(), addAlarm: vi.fn() } } };
+  return { ...actual, api: { tasks: { create: vi.fn(), addAlarm: vi.fn(), trash: vi.fn() } } };
 });
 
 import { api, ApiError } from '../src/lib/api.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
 import { TimeStore } from '../src/lib/time.svelte.ts';
 import { cardRequests } from '../src/card/open.svelte.ts';
+import { confirms } from '../src/ui/confirm.svelte.ts';
 import { quickDraft, etaLabel, timerLabel } from '../src/quickadd/draft.ts';
 import QuickAdd from '../src/quickadd/QuickAdd.svelte';
+import quickAddSource from '../src/quickadd/QuickAdd.svelte?raw';
 import { NOW, at, boardsBootstrap, task } from './fixtures/boards.ts';
 
 const tasksApi = api.tasks as unknown as Record<string, ReturnType<typeof vi.fn>>;
@@ -51,11 +53,13 @@ beforeAll(() => {
 beforeEach(() => {
   tasksApi.create.mockImplementation(async (body) => ({ ...task('new1'), ...body, id: 'new1', version: 1 }));
   tasksApi.addAlarm.mockImplementation(async (taskId, draft) => ({ id: `al-${taskId}`, taskId, ...draft }));
+  tasksApi.trash.mockImplementation(async (id) => ({ ...task(id), id, trashedAt: new Date(NOW).toISOString(), version: 2 }));
 });
 
 afterEach(() => {
   vi.clearAllMocks();
   cardRequests.create = null;
+  confirms.current?.answer(false);
   document.body.innerHTML = '';
 });
 
@@ -101,13 +105,17 @@ async function settle() {
   }
 }
 
-function open(opts: { templates?: Template[]; boardId?: string | null; returnFocus?: HTMLElement | null } = {}) {
+function open(
+  opts: { templates?: Template[]; boardId?: string | null; returnFocus?: HTMLElement | null; fab?: HTMLElement | null } = {}
+) {
   const state = makeState(opts.templates);
   const time = new TimeStore(0);
   time.stop();
   time.now = NOW;
   const onclosed = vi.fn();
-  render(QuickAdd, { props: { state, time, boardId: opts.boardId ?? null, fab: null, returnFocus: opts.returnFocus ?? null, onclosed } });
+  render(QuickAdd, {
+    props: { state, time, boardId: opts.boardId ?? null, fab: opts.fab ?? null, returnFocus: opts.returnFocus ?? null, onclosed },
+  });
   const input = screen.getByRole('textbox', { name: 'New task' }) as HTMLInputElement;
   return { state, time, onclosed, input };
 }
@@ -186,6 +194,23 @@ describe('quick add', () => {
     expect(onclosed).toHaveBeenCalledTimes(1);
   });
 
+  it('Undo on the "Added" snackbar takes the new task back to the trash, without asking or offering its own Undo', async () => {
+    const { input, state } = open();
+    expect(state.settings.behaviour.confirmTrash).toBe(true);
+    await type(input, 'Call bank >hom');
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(state.snack?.action?.label).toBe('Undo');
+
+    state.snack!.action!.run();
+    await settle();
+    expect(confirms.current).toBeNull();
+    expect(tasksApi.trash).toHaveBeenCalledWith('new1');
+    expect(state.tasksById.get('new1')?.trashedAt).not.toBeNull();
+    // No "moved to trash" snackbar with an Undo of the Undo
+    expect(state.snack?.message).toBe('Added Call bank to Home');
+  });
+
   it('a failed create says so and keeps the text', async () => {
     tasksApi.create.mockRejectedValueOnce(new ApiError(500, 'unknown'));
     const { input, state, onclosed } = open();
@@ -206,8 +231,9 @@ describe('quick add', () => {
     expect(tasksApi.create.mock.calls[0][0].boardId).toBe('home');
   });
 
-  it('Shift+Enter opens the full form with what is parsed so far', async () => {
-    const { input, onclosed } = open();
+  it('Shift+Enter opens the full form with what is parsed so far, which collapses into the FAB if cancelled', async () => {
+    const fab = document.body.appendChild(document.createElement('button'));
+    const { input, onclosed } = open({ fab });
     await type(input, 'Call bank +45m !low #hou');
     await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     await settle();
@@ -220,6 +246,8 @@ describe('quick add', () => {
       sectorId: 'hom',
       boardId: 'ops',
     });
+    // This bar is gone by the time the card closes: not the rect it grew from but the FAB
+    expect(cardRequests.create?.closeTo).toBe(fab);
     expect(onclosed).toHaveBeenCalledTimes(1);
   });
 
@@ -328,6 +356,22 @@ describe('the task quick add makes', () => {
     expect(chips.map((c) => c.kind)).toEqual(['board']);
   });
 
+  it('keeps a template’s alarms before the ETA, but not those at a set time (that may be long past)', () => {
+    const tpl = template({
+      defaults: {
+        etaMode: 'timer',
+        timerDurationMs: 45 * 60_000,
+        alarms: [
+          { kind: 'at', at: at(-60 * 24 * 30), repeatEveryMs: null },
+          { kind: 'before_eta', offsetMs: 10 * 60_000, repeatEveryMs: null },
+        ],
+      },
+    });
+    const { draft, chips } = quickDraft('Pay', ctx({ template: tpl }));
+    expect(draft.alarms).toEqual([{ kind: 'before_eta', offsetMs: 10 * 60_000, repeatEveryMs: null }]);
+    expect(chips.find((c) => c.kind === 'alarms')?.label).toBe('1 alarm');
+  });
+
   it('words the ETA and the timer as the chips show them', () => {
     expect(etaLabel(Date.parse('2026-12-13T16:00:00Z'), NOW, UTC)).toBe('Today 16:00');
     expect(etaLabel(Date.parse('2026-12-18T15:30:00Z'), NOW, UTC)).toBe('Fri 15:30');
@@ -338,3 +382,33 @@ describe('the task quick add makes', () => {
   });
 });
 
+
+describe('where quick add sits, and its scrim', () => {
+  // Layout isn't computed in jsdom: these read the component's own styles (the browser check measures them)
+  const css = quickAddSource.split('<style>')[1].split('</style>')[0];
+  /** Every rule for `selector`, with whether it sits inside an at-rule. */
+  const rules = (selector: string) =>
+    Array.from(css.matchAll(/^( *)([^\n{}@][^\n{}]*?) \{([^}]*)\}/gm))
+      .filter((m) => m[2].split(',').some((s) => s.trim() === selector))
+      .map((m) => ({ nested: m[1].length > 2, body: m[3] }));
+
+  it('keeps the bar’s bottom edge 30 % of the way up in every state, standby split open or not', () => {
+    const box = rules('.qa-box');
+    expect(box).toHaveLength(1);
+    expect(box[0].nested).toBe(false);
+    expect(box[0].body).toMatch(/^\s*bottom: 30vh;$/m);
+    expect(box[0].body).not.toMatch(/--sb-row|--sb-tucked/);
+  });
+
+  it('gives the 1.5 times scrim only where relative colours are known, the plain scrim elsewhere', () => {
+    const scrim = rules('.qa-scrim');
+    const plain = scrim.filter((r) => !r.nested);
+    expect(plain).toHaveLength(1);
+    expect(plain[0].body).toMatch(/background: linear-gradient\(to top, var\(--md-sys-color-scrim\), transparent 50%\);/);
+    expect(plain[0].body).not.toMatch(/rgb\(from/);
+    // The relative colour is in one place, behind @supports
+    expect(css.match(/rgb\(from /g)).toHaveLength(2);
+    const supports = css.match(/@supports \(color: rgb\(from red r g b \/ alpha\)\) \{\s*\.qa-scrim \{([^}]*)\}\s*\}/);
+    expect(supports?.[1]).toMatch(/background: linear-gradient\(to top, rgb\(from var\(--md-sys-color-scrim\) r g b \/ calc\(alpha \* 1\.5\)\), transparent 50%\);/);
+  });
+});

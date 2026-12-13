@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { onMount, tick } from 'svelte';
+  import { trapTab } from './focus.ts';
 
   interface Props {
     anchor: HTMLElement;
@@ -48,17 +49,7 @@
       e.preventDefault();
       e.stopPropagation();
       close();
-    } else if (e.key === 'Tab') {
-      const list = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent);
-      if (!list.length) return;
-      const i = list.indexOf(document.activeElement as HTMLElement);
-      if (e.shiftKey && i <= 0) {
-        e.preventDefault();
-        list[list.length - 1].focus();
-      } else if (!e.shiftKey && i === list.length - 1) {
-        e.preventDefault();
-        list[0].focus();
-      }
+    } else if (trapTab(e, panel, FOCUSABLE, (el) => !!el.offsetParent)) {
       e.stopPropagation();
     }
   }

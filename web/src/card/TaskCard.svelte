@@ -78,6 +78,8 @@
     draft?: NewTaskDraft;
     /** Create mode: what the card grows out of; without one it fades in. */
     origin?: Origin | null;
+    /** Create mode: what it collapses into when cancelled, instead of `origin`. */
+    closeTo?: HTMLElement | null;
     /** Set to false to collapse the card; `onclosed` follows once it is gone. */
     open: boolean;
     /** The user asked to close (Escape, scrim, close button). */
@@ -93,6 +95,7 @@
     from = null,
     draft,
     origin = null,
+    closeTo = null,
     open,
     onrequestclose,
     onclosed,
@@ -364,7 +367,7 @@
     saving = true;
     try {
       // Once the task exists a failed alarm doesn't keep the form open (saving again would add it twice)
-      await createTask(app, createBody(t), draftAlarms.list.map(alarmBody));
+      await createTask(app, createBody(t), draftAlarms.list.map(alarmBody), actions);
     } catch (e) {
       saving = false;
       app.toast(errorWords(e, 'Couldn’t add the task'));
@@ -452,10 +455,11 @@
 
     const strip = findStrip();
     if (ex) {
-      await closeCard(ex, creating ? origin : strip, { fade: creating && saved });
+      await closeCard(ex, creating ? (closeTo ?? origin) : strip, { fade: creating && saved });
     }
     landStrip(from?.strip ?? null);
     if (strip && strip !== from?.strip) landStrip(strip);
+    if (closeTo) landStrip(closeTo);
     const focusTo = strip?.isConnected ? strip.querySelector<HTMLElement>('.t-hit') : returnFocus;
     if (focusTo?.isConnected) focusTo.focus({ preventScroll: true });
     // The footer action runs while the card is still here to read the task from

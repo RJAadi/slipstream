@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { trapTab } from './focus.ts';
 
   interface Props {
     /** The accessible name, when no heading names it (else `labelledby`). */
@@ -47,13 +48,8 @@
         e.preventDefault();
         e.stopPropagation();
         onclose();
-      } else if (e.key === 'Tab') {
-        e.preventDefault();
-        const list = controls();
-        if (!list.length) return box.focus();
-        const i = list.indexOf(document.activeElement as HTMLElement);
-        const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-        list[next].focus();
+      } else {
+        trapTab(e, box, CONTROLS);
       }
     };
     box.addEventListener('keydown', onkeydown);

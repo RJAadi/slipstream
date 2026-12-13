@@ -331,6 +331,16 @@ describe('confirm before trash (Settings → Behaviour)', () => {
     expect(tasksApi.trash).toHaveBeenCalledWith('x');
   });
 
+  it('quiet (the Undo of adding a task) neither asks nor puts up a snackbar of its own', async () => {
+    expect(state.settings.behaviour.confirmTrash).toBe(true);
+    tasksApi.trash.mockImplementation(async () => task('x', { trashedAt: new Date(NOW).toISOString(), version: 2 }));
+    await actions.trash('x', { quiet: true });
+    expect(confirms.current).toBeNull();
+    expect(tasksApi.trash).toHaveBeenCalledWith('x');
+    expect(state.tasksById.get('x')!.trashedAt).not.toBeNull();
+    expect(state.snack).toBeNull();
+  });
+
   it('a second question replaces the first, which counts as Cancel', async () => {
     const first = actions.trash('x');
     void actions.trash('before');

@@ -98,6 +98,7 @@
       mode="create"
       draft={cardRequests.create.draft}
       origin={cardRequests.create.origin}
+      closeTo={cardRequests.create.closeTo ?? null}
       open={!createClosing}
       onrequestclose={() => (createClosing = true)}
       onclosed={() => {

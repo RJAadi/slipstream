@@ -4,8 +4,10 @@
  * - Editing: a strip (click or Enter) lifts itself and sets `#/task/<id>`; the card
  *   host follows the route and explodes the card out of that strip. A deep link to
  *   the same route opens the card with a plain fade.
- * - Creating: `openCreateCard(draft, origin)` opens the card in create mode, grown
- *   from `origin` (the button it came from) or faded in when there is none.
+ * - Creating: `openCreateCard(draft, origin, closeTo)` opens the card in create
+ *   mode, grown from `origin` (the button it came from) or faded in when there is
+ *   none. Cancelled, it collapses back into `origin`, or into `closeTo` when the
+ *   thing it grew from is gone by then (quick add hands over to it and closes).
  */
 
 import type { Id, TaskDraft } from '@slipstream/shared';
@@ -19,6 +21,8 @@ export type NewTaskDraft = Partial<TaskDraft> & { boardId?: Id; alarms?: AlarmIn
 export interface CreateRequest {
   draft: NewTaskDraft;
   origin: Origin | null;
+  /** What a cancelled card collapses into instead of `origin` (measured then: it may have moved). */
+  closeTo?: HTMLElement | null;
 }
 
 class CardRequests {
@@ -45,14 +49,14 @@ class CardRequests {
     return p && p.id === id ? { strip: p.strip, liftedAt: p.liftedAt } : null;
   }
 
-  openCreate(draft: NewTaskDraft, origin: CreateRequest['origin'] = null): void {
-    this.create = { draft, origin };
+  openCreate(draft: NewTaskDraft, origin: CreateRequest['origin'] = null, closeTo: HTMLElement | null = null): void {
+    this.create = { draft, origin, closeTo };
   }
 }
 
 export const cardRequests = new CardRequests();
 
 /** Open the full task form (the task card in create mode). */
-export function openCreateCard(draft: NewTaskDraft, origin: CreateRequest['origin'] = null): void {
-  cardRequests.openCreate(draft, origin);
+export function openCreateCard(draft: NewTaskDraft, origin: CreateRequest['origin'] = null, closeTo: HTMLElement | null = null): void {
+  cardRequests.openCreate(draft, origin, closeTo);
 }

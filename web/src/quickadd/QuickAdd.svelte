@@ -6,16 +6,19 @@
   It grows out of the FAB with the task card's container transform
   (explode.ts, the FAB standing in for the strip) over a graduated scrim:
   strongest at the bottom edge and clear from mid-screen, so the upper half of
-  the board stays readable. Enter adds the task and the bar collapses into its
-  new strip; Shift+Enter (or Full form) hands what is parsed so far to the full
-  form, the task card in create mode, grown from the bar. Esc, the close button
-  or a press on the scrim collapse it back into the FAB, and focus goes back to
-  whatever opened it. Reduced motion fades it in and out instead.
+  the board stays readable. The bar sits 30 % of the way up in every state, over
+  the standby split when that is open. Enter adds the task and the bar
+  collapses into its new strip; Shift+Enter (or Full form) hands what is parsed
+  so far to the full form, the task card in create mode, grown from the bar
+  (cancelled, it collapses into the FAB). Esc, the close button or a press on
+  the scrim collapse it back into the FAB, and focus goes back to whatever
+  opened it. Reduced motion fades it in and out instead.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { Id, Task } from '@slipstream/shared';
+  import { taskActions } from '../lib/actions.ts';
   import type { AppState } from '../lib/state.svelte.ts';
   import type { TimeStore } from '../lib/time.svelte.ts';
   import { reducedMotion } from '../motion/tokens.ts';
@@ -26,6 +29,7 @@
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import { trapTab } from '../ui/focus.ts';
   import { CHIP_KIND_WORDS, quickDraft } from './draft.ts';
 
   interface Props {
@@ -46,6 +50,8 @@
   const osReduced = new MediaQuery('prefers-reduced-motion: reduce');
   const reduced = $derived(reducedMotion(app.settings.display.motion, osReduced.current));
   const clock = $derived(clockOpts(app.settings));
+  // Undo on the "Added" snackbar takes the new task back
+  const actions = untrack(() => taskActions(app, { now: () => time.now }));
 
   // ---- The line, and the task it makes ----
 
@@ -157,7 +163,7 @@
     saving = true;
     let created: Task;
     try {
-      created = await createTask(app, createBody(draftTask({ ...draft, boardId: q.draft.boardId }, time.now)), alarms);
+      created = await createTask(app, createBody(draftTask({ ...draft, boardId: q.draft.boardId }, time.now)), alarms, actions);
     } catch (e) {
       // The text stays, to try again
       saving = false;
@@ -175,10 +181,11 @@
     if (closing || saving) return;
     const { alarms, ...draft } = quick.draft;
     const origin = { rect: toBox(box.getBoundingClientRect()), radius: '28px' };
-    // The FAB is back under the card, and focus goes back first so the card returns it there when it closes
+    // The FAB is back under the card, which collapses into it if cancelled (this bar is gone by then), and
+    // focus goes back first so the card returns it there when it closes
     if (fab) landStrip(fab);
     focusBack()?.focus({ preventScroll: true });
-    openCreateCard({ ...draft, boardId: draft.boardId ?? undefined, alarms }, origin);
+    openCreateCard({ ...draft, boardId: draft.boardId ?? undefined, alarms }, origin, fab);
     void runClose(null, { fade: true, refocus: false });
   }
 
@@ -209,13 +216,8 @@
       e.preventDefault();
       if (e.shiftKey) fullForm();
       else void submit();
-    } else if (e.key === 'Tab') {
-      // Tab and Shift+Tab stay inside
-      e.preventDefault();
-      const list = Array.from(box.querySelectorAll<HTMLElement>(CONTROLS));
-      const i = list.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-      list[next]?.focus();
+    } else {
+      trapTab(e, box, CONTROLS);
     }
   }
 </script>
@@ -297,13 +299,20 @@
 
   /*
    * The graduated scrim: the theme's scrim at 1.5 times its strength (60 % in light) at the bottom edge,
-   * clear from mid-screen up. Browsers without relative colours get the plain scrim colour.
+   * clear from mid-screen up. Browsers without relative colours get the plain scrim colour. That has to be
+   * an @supports and not a second declaration: one with var() in it always parses, so where relative
+   * colours aren't known it would only fail once computed, leaving no background at all.
    */
   .qa-scrim {
     position: absolute;
     inset: 0;
     background: linear-gradient(to top, var(--md-sys-color-scrim), transparent 50%);
-    background: linear-gradient(to top, rgb(from var(--md-sys-color-scrim) r g b / calc(alpha * 1.5)), transparent 50%);
+  }
+
+  @supports (color: rgb(from red r g b / alpha)) {
+    .qa-scrim {
+      background: linear-gradient(to top, rgb(from var(--md-sys-color-scrim) r g b / calc(alpha * 1.5)), transparent 50%);
+    }
   }
 
   .qa-morph {
@@ -325,11 +334,14 @@
     pointer-events: none;
   }
 
-  /* About a third of the way up, and never on the standby row */
+  /*
+   * Its bottom edge 30 % of the way up whatever the standby row is doing: with the split open it floats
+   * over the split, so the upper half of the screen stays clear above it.
+   */
   .qa-box {
     position: absolute;
     inset-inline: 0;
-    bottom: max(30vh, calc(var(--sb-row, var(--sb-tucked)) + 20px));
+    bottom: 30vh;
     width: min(720px, calc(100vw - 32px));
     margin-inline: auto;
     padding: 12px 12px 14px 14px;

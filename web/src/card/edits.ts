@@ -8,6 +8,7 @@ import type { Alarm, Board, Id, Level, Settings, Task, TaskDraft } from '@slipst
 import { api, ApiError, type AlarmInput } from '../lib/api.ts';
 import { taskChange } from '../lib/rebase.ts';
 import type { AppState } from '../lib/state.svelte.ts';
+import type { TaskActions } from '../lib/actions.ts';
 import type { CardEdits, TaskFields, TaskOp } from './context.ts';
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -257,11 +258,17 @@ export function createBody(t: Task): TaskDraft {
 
 /**
  * Create a new task, then add its alarms, putting each on screen as the server
- * answers and saying so in the snackbar. Once the task exists a failed alarm is
- * counted rather than thrown (saving again would add the task twice); a failed
- * create throws.
+ * answers and saying so in the snackbar, with Undo: that takes the new task
+ * back to the trash, without asking first or offering an Undo of its own. Once
+ * the task exists a failed alarm is counted rather than thrown (saving again
+ * would add the task twice); a failed create throws.
  */
-export async function createTask(app: AppState, body: TaskDraft, alarms: AlarmInput[]): Promise<Task> {
+export async function createTask(
+  app: AppState,
+  body: TaskDraft,
+  alarms: AlarmInput[],
+  actions: Pick<TaskActions, 'trash'>
+): Promise<Task> {
   const created = await api.tasks.create(body);
   app.apply({ type: 'upsert', entity: 'task', data: created });
   let missed = 0;
@@ -274,11 +281,14 @@ export async function createTask(app: AppState, body: TaskDraft, alarms: AlarmIn
     }
   }
   const board = app.boards.find((b) => b.id === created.boardId)?.name ?? 'the board';
-  app.toast([
-    'Added ',
-    { strong: created.title },
-    missed ? ` to ${board}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save` : ` to ${board}`,
-  ]);
+  app.toast(
+    [
+      'Added ',
+      { strong: created.title },
+      missed ? ` to ${board}, but ${missed === 1 ? 'an alarm' : `${missed} alarms`} didn’t save` : ` to ${board}`,
+    ],
+    { action: { label: 'Undo', run: () => void actions.trash(created.id, { quiet: true }) } }
+  );
   return created;
 }
 

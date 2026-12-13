@@ -5,7 +5,8 @@
  * of it, and its answer or SSE echo is folded into the queue instead of racing
  * a pending PATCH. Land, Trash and Move put up a snackbar with Undo; when the
  * change fails, the error message takes that snackbar's place. Trash asks
- * first when Settings → Behaviour → confirm before trash is on.
+ * first when Settings → Behaviour → confirm before trash is on (but not as the
+ * Undo of adding a task).
  */
 
 import type { Alarm, AlarmDraft, Id, Priority, Task, Template } from '@slipstream/shared';
@@ -34,7 +35,11 @@ export interface TaskActions {
   ack(id: Id): Promise<void>;
   duplicate(id: Id): Promise<void>;
   saveAsTemplate(id: Id): Promise<void>;
-  trash(id: Id): Promise<void>;
+  /**
+   * To the trash, with Undo; asks first when confirm before trash is on. `quiet`
+   * (the Undo of an add) does neither: it only takes back what was just made.
+   */
+  trash(id: Id, opts?: { quiet?: boolean }): Promise<void>;
 }
 
 /** Where a moved task goes on its board: after one task, before another (by manual rank). */
@@ -231,9 +236,11 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
       }
     },
 
-    async trash(id) {
+    async trash(id, { quiet = false } = {}) {
       const t = get(id);
       if (!t || t.trashedAt) return;
+      const trash = () => queue(id, (x) => (x.trashedAt = iso(live.now())), () => api.tasks.trash(id));
+      if (quiet) return trash();
       if (app.settings.behaviour.confirmTrash) {
         const ok = await confirms.ask({
           title: 'Move to trash?',
@@ -250,7 +257,7 @@ export function taskActions(app: AppState, live: { now: () => number }): TaskAct
         [{ strong: t.title }, ' moved to trash'],
         undo(() => queue(id, (x) => (x.trashedAt = null), () => api.tasks.restore(id)))
       );
-      return queue(id, (x) => (x.trashedAt = iso(live.now())), () => api.tasks.trash(id));
+      return trash();
     },
   };
 }

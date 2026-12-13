@@ -85,6 +85,8 @@ export function timerLabel(ms: number): string {
 /**
  * What a new task starts with from a template. An absolute ETA, a hold, and the
  * landed, archived, acknowledged and ranking state are never copied; a timer is.
+ * Alarms set before the ETA are kept, but not alarms at a set time: like an
+ * absolute ETA, that time may long be past.
  */
 export function templateDraft(t: Template): Partial<NewTaskDraft> & { alarms: AlarmInput[] } {
   const d = t.defaults;
@@ -103,13 +105,11 @@ export function templateDraft(t: Template): Partial<NewTaskDraft> & { alarms: Al
     out.etaMode = 'timer';
     out.timerDurationMs = d.timerDurationMs;
   }
-  const alarms = (d.alarms ?? []).flatMap((a): AlarmInput[] => {
-    if (a.kind === 'before_eta' && typeof a.offsetMs === 'number') {
-      return [{ kind: 'before_eta', offsetMs: a.offsetMs, repeatEveryMs: a.repeatEveryMs ?? null }];
-    }
-    if (a.kind === 'at' && a.at) return [{ kind: 'at', at: a.at, repeatEveryMs: a.repeatEveryMs ?? null }];
-    return [];
-  });
+  const alarms = (d.alarms ?? []).flatMap((a): AlarmInput[] =>
+    a.kind === 'before_eta' && typeof a.offsetMs === 'number'
+      ? [{ kind: 'before_eta', offsetMs: a.offsetMs, repeatEveryMs: a.repeatEveryMs ?? null }]
+      : []
+  );
   return { ...out, alarms };
 }
 
