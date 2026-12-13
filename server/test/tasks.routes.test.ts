@@ -146,6 +146,70 @@ describe('tasks routes', () => {
     });
   });
 
+  describe('hold, move, pin and add-alarm bodies are validated', () => {
+    const inFuture = () => new Date(Date.now() + 3_600_000).toISOString();
+    const invalid = (res: { statusCode: number; json(): any }) => {
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'invalid', issues: expect.any(Array) });
+    };
+    const bodiless = (url: string) => app.inject({ method: 'POST', url, headers: JSON_HEADERS });
+
+    it('a hold needs an ISO until; the task is left as it was', async () => {
+      const task = await newTask(await mainBoardId(), 'Hold me');
+      for (const body of [{}, { until: 'garbage' }, { until: 42 }, { until: '2026-02-31T09:00:00Z' }]) {
+        invalid(await post(`/api/tasks/${task.id}/hold`, body));
+      }
+      invalid(await bodiless(`/api/tasks/${task.id}/hold`));
+      expect((await app.inject({ method: 'GET', url: `/api/tasks/${task.id}` })).json()).toMatchObject({ holdUntil: null, version: task.version });
+
+      const until = inFuture();
+      expect((await post(`/api/tasks/${task.id}/hold`, { until })).json()).toMatchObject({ holdUntil: until });
+    });
+
+    it('a move needs a board id; neighbours are optional ids', async () => {
+      const boardId = await mainBoardId();
+      const task = await newTask(boardId, 'Move me');
+      for (const body of [{}, { boardId: 7 }, { boardId: '' }, { boardId, afterId: 5 }]) {
+        invalid(await post(`/api/tasks/${task.id}/move`, body));
+      }
+      invalid(await bodiless(`/api/tasks/${task.id}/move`));
+      expect((await post(`/api/tasks/${task.id}/move`, { boardId })).statusCode).toBe(200);
+    });
+
+    it('a pin needs a boolean', async () => {
+      const task = await newTask(await mainBoardId(), 'Pin me');
+      for (const body of [{}, { pinned: 'yes' }, { pinned: 1 }]) invalid(await post(`/api/tasks/${task.id}/pin`, body));
+      invalid(await bodiless(`/api/tasks/${task.id}/pin`));
+      expect((await post(`/api/tasks/${task.id}/pin`, { pinned: true })).json()).toMatchObject({ pinned: true });
+    });
+
+    it('an alarm needs a known kind with its value; the path names the task', async () => {
+      const boardId = await mainBoardId();
+      const task = await newTask(boardId, 'Alarm me');
+      const other = await newTask(boardId, 'Someone else');
+      for (const body of [
+        {},
+        { kind: 'sometime' },
+        { kind: 'at' },
+        { kind: 'at', at: 'x' },
+        { kind: 'before_eta' },
+        { kind: 'before_eta', offsetMs: 'soon' },
+      ]) {
+        invalid(await post(`/api/tasks/${task.id}/alarms`, body));
+      }
+      invalid(await bodiless(`/api/tasks/${task.id}/alarms`));
+      expect((await app.inject({ method: 'GET', url: '/api/alarms' })).json()).toEqual([]);
+
+      const at = inFuture();
+      const res = await post(`/api/tasks/${task.id}/alarms`, { kind: 'at', at, taskId: other.id, firedAt: at });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ taskId: task.id, kind: 'at', at, offsetMs: null, firedAt: null });
+
+      const before = await post(`/api/tasks/${task.id}/alarms`, { kind: 'before_eta', offsetMs: 900_000 });
+      expect(before.json()).toMatchObject({ taskId: task.id, kind: 'before_eta', offsetMs: 900_000, at: null });
+    });
+  });
+
   describe('url field values are links, as task.link is', () => {
     const BAD_LINKS = ['javascript:alert(document.cookie)', 'data:text/html,<script>alert(1)</script>', '', 42];
     const urlField = async (key = 'ticket') =>

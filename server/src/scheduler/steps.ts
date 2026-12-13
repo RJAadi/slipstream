@@ -123,7 +123,8 @@ export const fireAlarms: Step = ({ db, bus }, ctx) => {
       const task = tasks.get(alarm.taskId);
       if (!task || isLanded(task) || isHolding(task, ctx.now)) return false;
       const fireAt = alarmFireAt(alarm, task);
-      if (fireAt === null || fireAt > ctx.now) return false;
+      // Not yet, or never: a time that doesn't parse (NaN) fails the comparison
+      if (fireAt === null || !(fireAt <= ctx.now)) return false;
 
       const late = isLate(ctx.now, fireAt, task, alarm);
       const { notification, updated } = tx(db, () => ({

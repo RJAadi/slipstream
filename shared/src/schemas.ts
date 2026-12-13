@@ -34,6 +34,23 @@ export function urlValueIssues(
   return issues;
 }
 
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/**
+ * Whether `value` is an ISO-8601 date and time with its zone, as the API
+ * stores times ("2026-12-14T09:00:00.000Z"), on a day the calendar has.
+ */
+export function isIsoTime(value: string): boolean {
+  const m = ISO_TIME.exec(value);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day === new Date(Date.UTC(year, month - 1, day)).getUTCDate() && !Number.isNaN(Date.parse(value));
+}
+
+/** A time as the API takes it: ISO-8601 with its zone. */
+const isoTime = z.string().refine(isIsoTime, 'an ISO-8601 time with its zone, such as 2026-12-14T09:00:00.000Z');
+
 /** The longest task title, in UTF-16 code units (string length). */
 export const TASK_TITLE_MAX = 500;
 
@@ -186,8 +203,8 @@ export const FieldPatch = FieldCreate.partial().extend({
   version: z.number().int(),
 });
 
-// AlarmDraft schema (without taskId)
-const AlarmDraftSchema = z.discriminatedUnion('kind', [
+/** A new alarm without its task: what POST /api/tasks/:id/alarms and template defaults take. */
+export const AlarmDraftSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('before_eta'),
     offsetMs: z.number(),
@@ -195,7 +212,7 @@ const AlarmDraftSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('at'),
-    at: z.string(),
+    at: isoTime,
     repeatEveryMs: z.number().nullable().optional(),
   }),
 ]);
@@ -266,10 +283,23 @@ export const AlarmCreate = z
     z.object({
       taskId: z.string(),
       kind: z.literal('at'),
-      at: z.string(),
+      at: isoTime,
       repeatEveryMs: z.number().nullable().optional(),
     }),
   ]);
+
+/** POST /api/tasks/:id/hold: until when, in the future (the service checks that). */
+export const TaskHold = z.object({ until: isoTime });
+
+/** POST /api/tasks/:id/move: the board, and optionally the neighbours to go between. */
+export const TaskMove = z.object({
+  boardId: z.string().min(1),
+  beforeId: z.string().min(1).optional(),
+  afterId: z.string().min(1).optional(),
+});
+
+/** POST /api/tasks/:id/pin. */
+export const TaskPin = z.object({ pinned: z.boolean() });
 
 export const AlarmPatch = z
   .object({

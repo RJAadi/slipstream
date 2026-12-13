@@ -141,6 +141,16 @@ describe('scheduler', () => {
     expect(rowsFor(next!.id)).toMatchObject([{ level: 2, late: false, message: 'Weekly report — ETA 10:00' }]);
   });
 
+  it('an alarm whose time does not parse never goes off', async () => {
+    const task = addTask({ title: 'Restored row', eta: iso(T0 + HOUR) });
+    const alarm = addAlarm(task, { kind: 'at', at: 'x' });
+    const scheduler = makeScheduler();
+
+    expect((await runAt(scheduler, T0 + 5 * MIN)).fired).toBe(0);
+    expect(alarmsRepo.get(db, alarm.id).firedAt).toBeNull();
+    expect(rowsFor(task.id)).toEqual([]);
+  });
+
   it('notifyAtEta false on board suppresses', async () => {
     boardsRepo.update(db, board.id, { notifyAtEta: false }, board.version, iso(T0));
     const muted = addTask({ title: 'Muted', eta: iso(T0 + 5 * MIN) });

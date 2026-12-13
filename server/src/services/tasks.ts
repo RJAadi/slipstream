@@ -545,8 +545,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
 
-    // Validate until is in the future
-    if (Date.parse(until) <= clock.now()) {
+    // Validate until is in the future (a time that doesn't parse isn't)
+    if (!(Date.parse(until) > clock.now())) {
       const error = new Error('Hold until must be in the future') as any;
       error.statusCode = 400;
       error.code = 'hold_in_past';
