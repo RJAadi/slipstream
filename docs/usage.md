@@ -138,7 +138,7 @@ Right-click a strip, long-press it, or press the Menu key or **Shift+F10** on a 
 | Priority ▸ | Low, Normal, High, Urgent. |
 | Pin / Unpin | A pinned task stays at the top of its board. |
 | Acknowledge | Shown while the task pulses. See [Attention states](#attention-states). |
-| Duplicate | A copy on the same board, titled "… (copy)". |
+| Duplicate | A copy on the same board, titled "… (copy)". The copy starts over as a new task: a copy of a landed task is To do, a hold that has ended is dropped, and alarms whose time has passed come over as gone off and acknowledged. |
 | Save as template | A template from the task's values. |
 | Move to trash | Asks first when Settings → Behaviour → **Confirm before moving to trash** is on (the default). |
 
@@ -150,7 +150,9 @@ A held task keeps its state, leaves the active list for the board's Holding sect
 
 ### Repeat
 
-Landing a task that has a repeat rule creates the next one at once: the same fields, the checklist unticked, and a new ETA from the rule. Repeats are made only on landing; a repeating task that isn't landed becomes Overdue.
+Landing a task that has a repeat rule creates the next one at once: the same fields, the checklist unticked, and a new ETA from the rule. Repeats are made only on landing; a repeating task that isn't landed becomes Overdue. Landing a task that has already landed, from a second tab for example, makes no second occurrence.
+
+The next occurrence gets the task's alarms, none of them gone off yet. An alarm before the ETA keeps its offset. A fixed-time alarm moves with the ETA and keeps its distance from it: at 09:30 on a task due at 10:00 every week, it is at 09:30 on the next week's day. A fixed-time alarm is left out when the task had no ETA, or when its moved time has already passed.
 
 ### Sectors and templates
 

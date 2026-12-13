@@ -117,6 +117,30 @@ describe('scheduler', () => {
     });
   });
 
+  it('a repeat’s fixed-time alarm sends nothing at the landing and goes off on the next occurrence', async () => {
+    const DAY = 24 * HOUR;
+    const service = createTaskService({ db, bus, clock, tz: 'UTC' });
+    const task = service.create({
+      boardId: board.id,
+      title: 'Weekly report',
+      eta: iso(T0 + HOUR),
+      repeat: { freq: 'week', interval: 1, anchor: 'eta' },
+      alarms: [{ kind: 'at', at: iso(T0 + 30 * MIN) }],
+    });
+    const scheduler = makeScheduler();
+    expect((await runAt(scheduler, T0 + 30 * MIN)).fired).toBe(1);
+
+    clock.set(T0 + 45 * MIN);
+    const { next } = service.land(task.id);
+
+    expect((await runAt(scheduler, T0 + 46 * MIN)).fired).toBe(0);
+    expect(rowsFor(next!.id)).toEqual([]);
+    expect((await runAt(scheduler, T0 + 7 * DAY + 29 * MIN)).fired).toBe(0);
+
+    expect((await runAt(scheduler, T0 + 7 * DAY + 30 * MIN)).fired).toBe(1);
+    expect(rowsFor(next!.id)).toMatchObject([{ level: 2, late: false, message: 'Weekly report — ETA 10:00' }]);
+  });
+
   it('notifyAtEta false on board suppresses', async () => {
     boardsRepo.update(db, board.id, { notifyAtEta: false }, board.version, iso(T0));
     const muted = addTask({ title: 'Muted', eta: iso(T0 + 5 * MIN) });

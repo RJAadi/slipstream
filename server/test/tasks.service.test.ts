@@ -13,6 +13,7 @@ import * as settingsRepo from '../src/repo/settings.ts';
 import type { Task } from '../../shared/src/types.ts';
 import { TaskCreate } from '../../shared/src/schemas.ts';
 import { failingSync } from './helpers.ts';
+import { rawAttention } from '../../shared/src/attention.ts';
 
 describe('tasks service', () => {
   let db: DatabaseSync;
@@ -455,6 +456,170 @@ describe('tasks service', () => {
     expect(events.length).toBe(initialEventCount);
 
     unsub();
+  });
+
+  const MIN = 60_000;
+  const DAY = 24 * 60 * MIN;
+  const at = (ms: number) => new Date(ms).toISOString();
+  const alarmsOf = (taskId: string) => alarmsRepo.list(db).filter((a) => a.taskId === taskId);
+
+  it('land moves a fixed-time alarm with the ETA, keeping its distance from it', () => {
+    const eta = clock.now() + DAY;
+    const task = service.create({
+      boardId: mainBoardId,
+      title: 'Weekly report',
+      eta: at(eta),
+      repeat: { freq: 'week', interval: 1, anchor: 'eta' },
+      alarms: [
+        { kind: 'at', at: at(eta - 30 * MIN) },
+        { kind: 'before_eta', offsetMs: 15 * MIN },
+      ],
+    });
+    // The fixed-time alarm went off and was acknowledged before the landing
+    for (const alarm of alarmsOf(task.id).filter((a) => a.kind === 'at')) {
+      alarmsRepo.update(db, alarm.id, { firedAt: at(clock.now()), acknowledgedAt: at(clock.now()) }, alarm.version, at(clock.now()));
+    }
+
+    const { next } = service.land(task.id);
+
+    expect(next!.eta).toBe(at(eta + 7 * DAY));
+    const copied = alarmsOf(next!.id);
+    expect(copied).toHaveLength(2);
+    expect(copied.find((a) => a.kind === 'at')).toMatchObject({ at: at(eta + 7 * DAY - 30 * MIN), firedAt: null, acknowledgedAt: null });
+    expect(copied.find((a) => a.kind === 'before_eta')).toMatchObject({ offsetMs: 15 * MIN, at: null, firedAt: null });
+  });
+
+  it('land leaves out a fixed-time alarm it cannot place on the next occurrence', () => {
+    // No ETA to keep a distance from
+    const undated = service.create({
+      boardId: mainBoardId,
+      title: 'Water the plants',
+      repeat: { freq: 'day', interval: 1, anchor: 'landed' },
+      alarms: [{ kind: 'at', at: at(clock.now() + 2 * DAY) }],
+    });
+    const { next: undatedNext } = service.land(undated.id);
+    expect(undatedNext!.eta).not.toBeNull();
+    expect(alarmsOf(undatedNext!.id)).toEqual([]);
+
+    // Two days before a daily ETA: on the next occurrence that time has passed
+    const eta = clock.now() + 60 * MIN;
+    const early = service.create({
+      boardId: mainBoardId,
+      title: 'Daily check',
+      eta: at(eta),
+      repeat: { freq: 'day', interval: 1, anchor: 'eta' },
+      alarms: [{ kind: 'at', at: at(eta - 2 * DAY) }, { kind: 'before_eta', offsetMs: 5 * MIN }],
+    });
+    const { next: earlyNext } = service.land(early.id);
+    expect(earlyNext!.eta).toBe(at(eta + DAY));
+    expect(alarmsOf(earlyNext!.id).map((a) => a.kind)).toEqual(['before_eta']);
+  });
+
+  it('landing a task that has already landed changes nothing and makes no second occurrence', () => {
+    const task = service.create({
+      boardId: mainBoardId,
+      title: 'Daily standup',
+      repeat: { freq: 'day', interval: 1, anchor: 'landed' },
+    });
+    const first = service.land(task.id);
+    const events: unknown[] = [];
+    const unsub = bus.subscribe((e) => events.push(e));
+
+    const second = service.land(task.id);
+
+    unsub();
+    expect(second.next).toBeNull();
+    expect(second.task).toEqual(first.task);
+    expect(tasksRepo.list(db, { scope: 'all' }).filter((t) => t.repeatParentId === task.id)).toHaveLength(1);
+    expect(events).toEqual([]);
+  });
+
+  it('unland deletes the spawned next with its alarms and notifications', () => {
+    const task = service.create({
+      boardId: mainBoardId,
+      title: 'Daily standup',
+      repeat: { freq: 'day', interval: 1, anchor: 'landed' },
+      alarms: [{ kind: 'before_eta', offsetMs: 5 * MIN }],
+    });
+    const { next } = service.land(task.id);
+    const [nextAlarm] = alarmsOf(next!.id);
+    const notification = notificationsRepo.insertDeduped(
+      db,
+      { taskId: next!.id, level: 2, message: 'Daily standup', late: false, dedupeKey: `test:${next!.id}` },
+      at(clock.now())
+    )!;
+    const events: any[] = [];
+    const unsub = bus.subscribe((e) => events.push(e));
+
+    service.unland(task.id);
+
+    unsub();
+    expect(notificationsRepo.list(db).filter((n) => n.taskId === next!.id)).toEqual([]);
+    expect(events).toContainEqual({ type: 'delete', entity: 'notification', id: notification.id });
+    expect(alarmsOf(next!.id)).toEqual([]);
+    expect(events).toContainEqual({ type: 'delete', entity: 'alarm', id: nextAlarm.id });
+  });
+
+  it('duplicate of a landed task starts as an active task with fresh attention', () => {
+    const eta = clock.now() + 60 * MIN;
+    const task = service.create({
+      boardId: mainBoardId,
+      title: 'Pay rent',
+      eta: at(eta),
+      alarms: [
+        { kind: 'at', at: at(clock.now() - 10 * MIN) },
+        { kind: 'before_eta', offsetMs: 15 * MIN },
+      ],
+    });
+    const now = at(clock.now());
+    for (const alarm of alarmsOf(task.id).filter((a) => a.kind === 'at')) {
+      alarmsRepo.update(db, alarm.id, { firedAt: now, acknowledgedAt: null }, alarm.version, now);
+    }
+    // Held once, a while ago; acknowledged; then landed
+    const held = tasksRepo.get(db, task.id);
+    tasksRepo.update(db, task.id, { holdUntil: at(clock.now() - 5 * MIN) }, held.version, now);
+    service.ack(task.id);
+    const { task: landed } = service.land(task.id);
+    expect(landed).toMatchObject({ status: 'landed', ackLevel: 2 });
+
+    const copy = service.duplicate(task.id);
+
+    expect(copy).toMatchObject({ status: 'todo', landedAt: null, holdUntil: null, ackLevel: 0, ackAt: null, eta: at(eta) });
+    const copied = alarmsOf(copy.id);
+    expect(copied).toHaveLength(2);
+    // The alarm whose time has passed came over as gone off and acknowledged, so the copy doesn't alert;
+    // the one still ahead is armed
+    const past = copied.find((a) => a.kind === 'at')!;
+    expect(past.firedAt).not.toBeNull();
+    expect(past.acknowledgedAt).not.toBeNull();
+    expect(copied.find((a) => a.kind === 'before_eta')).toMatchObject({ firedAt: null, acknowledgedAt: null });
+    expect(
+      rawAttention(copy, copied, { now: clock.now(), dueSoonWindowMs: 15 * MIN, alarmLeadMs: 5 * MIN })
+    ).toBe(0);
+  });
+
+  it('duplicate keeps a hold that is still ahead and the in-progress state', () => {
+    const task = service.create({ boardId: mainBoardId, title: 'Draft the plan', status: 'in_progress' });
+    const until = at(clock.now() + 2 * 60 * MIN);
+    service.hold(task.id, until);
+
+    expect(service.duplicate(task.id)).toMatchObject({ status: 'in_progress', holdUntil: until, landedAt: null });
+  });
+
+  it('land and duplicate rank after the board’s highest rank when the task’s own is empty', () => {
+    const iso = at(clock.now());
+    const ranked = tasksRepo.insert(db, { boardId: mainBoardId, title: 'Ranked', manualRank: 'a5' }, iso);
+    const unranked = tasksRepo.insert(
+      db,
+      { boardId: mainBoardId, title: 'Restored', manualRank: '', repeat: { freq: 'day', interval: 1, anchor: 'landed' } },
+      iso
+    );
+
+    const copy = service.duplicate(unranked.id);
+    expect(copy.manualRank > ranked.manualRank).toBe(true);
+
+    const { next } = service.land(unranked.id);
+    expect(next!.manualRank > ranked.manualRank).toBe(true);
   });
 
   it('duplicate keeps the title within the 500-character limit', () => {

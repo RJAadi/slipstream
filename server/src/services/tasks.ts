@@ -202,6 +202,17 @@ export function createTaskService(deps: TaskServiceDeps) {
     scheduler?.poke();
   }
 
+  /**
+   * A rank just after `task`'s own, or after its board's highest rank when its
+   * own is empty or malformed (a row from a backup may carry one).
+   */
+  function rankAfter(task: Task): string {
+    const after = isValidRank(task.manualRank)
+      ? task.manualRank
+      : highestRank(tasksRepo.list(db, { scope: 'board', boardId: task.boardId }));
+    return generateKeyBetween(after, null);
+  }
+
   function create(input: TaskCreateInput): Task {
     const now = new Date(clock.now()).toISOString();
     assertUrlValues(db, input.values, ['values']);
@@ -330,9 +341,15 @@ export function createTaskService(deps: TaskServiceDeps) {
     return task!;
   }
 
+  /**
+   * Lands the task and, when it repeats, makes the next occurrence. A task
+   * that has already landed (a second tab, a retried request) is returned as
+   * it is, with no second occurrence.
+   */
   function land(id: Id): { task: Task; next: Task | null } {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
+    if (task.landedAt !== null) return { task, next: null };
 
     // Stop time tracker if running
     let timeTracked = task.timeTracked;
@@ -396,7 +413,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             priority: task.priority,
             status: 'todo',
             pinned: task.pinned,
-            manualRank: generateKeyBetween(task.manualRank, null),
+            manualRank: rankAfter(task),
             values: task.values,
             checklist: nextChecklist,
             repeat: task.repeat,
@@ -406,16 +423,25 @@ export function createTaskService(deps: TaskServiceDeps) {
           now
         );
 
-        // Copy alarms
+        // Copy alarms. A fixed-time alarm moves with the ETA, keeping its
+        // distance from it; with no old ETA to measure from, or when that
+        // time has already passed, it is left out rather than going off at once.
+        const shiftMs = task.eta ? Date.parse(nextEta) - Date.parse(task.eta) : null;
         const alarms = alarmsRepo.list(db).filter((a) => a.taskId === task.id);
         for (const alarm of alarms) {
+          let at = alarm.at;
+          if (alarm.kind === 'at') {
+            const moved = shiftMs !== null && alarm.at ? Date.parse(alarm.at) + shiftMs : NaN;
+            if (!(moved > clock.now())) continue;
+            at = new Date(moved).toISOString();
+          }
           const copiedAlarm = alarmsRepo.insert(
             db,
             {
               taskId: next.id,
               kind: alarm.kind,
               offsetMs: alarm.offsetMs,
-              at: alarm.at,
+              at,
               firedAt: null,
               acknowledgedAt: null,
               repeatEveryMs: alarm.repeatEveryMs,
@@ -450,18 +476,23 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     let unlanded: Task;
     const deletedAlarmIds: Id[] = [];
+    const deletedNotificationIds: Id[] = [];
 
     tx(db, () => {
       // Delete spawned next if it's still version 1
       if (spawnedNext && spawnedNext.version === 1) {
-        tasksRepo.remove(db, spawnedNext.id);
-
-        // Delete its alarms
-        const alarms = alarmsRepo.list(db).filter((a) => a.taskId === spawnedNext.id);
-        for (const alarm of alarms) {
+        // Its alarms and notifications first: removing the task would delete
+        // the alarms and unlink the notifications before they were listed
+        for (const alarm of alarmsRepo.list(db).filter((a) => a.taskId === spawnedNext.id)) {
           alarmsRepo.remove(db, alarm.id);
           deletedAlarmIds.push(alarm.id);
         }
+        for (const notification of notificationsRepo.list(db).filter((n) => n.taskId === spawnedNext.id)) {
+          notificationsRepo.remove(db, notification.id);
+          deletedNotificationIds.push(notification.id);
+        }
+
+        tasksRepo.remove(db, spawnedNext.id);
       }
 
       // Revert task to todo
@@ -483,6 +514,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       emitDelete(spawnedNext.id);
       for (const alarmId of deletedAlarmIds) {
         emitAlarmDelete(alarmId);
+      }
+      for (const notificationId of deletedNotificationIds) {
+        bus.emit({ type: 'delete', entity: 'notification', id: notificationId });
       }
     }
 
@@ -677,12 +711,19 @@ export function createTaskService(deps: TaskServiceDeps) {
     return result.task;
   }
 
+  /**
+   * A copy of the task as a new task: a landed one starts as To do, a hold
+   * that has ended is dropped, and the acknowledgement starts over. Alarms
+   * whose time has passed come over as gone off and acknowledged, so the copy
+   * doesn't alert for a time before it existed; the others are armed.
+   */
   function duplicate(id: Id): Task {
     const now = new Date(clock.now()).toISOString();
     const task = tasksRepo.get(db, id);
 
     // Rank after the original
-    const newRank = generateKeyBetween(task.manualRank, null);
+    const newRank = rankAfter(task);
+    const holdUntil = task.holdUntil && Date.parse(task.holdUntil) > clock.now() ? task.holdUntil : null;
 
     let duplicated: Task;
     const copiedAlarms: Alarm[] = [];
@@ -702,12 +743,12 @@ export function createTaskService(deps: TaskServiceDeps) {
           dueSoonWindowMs: task.dueSoonWindowMs,
           notifyAtEta: task.notifyAtEta,
           priority: task.priority,
-          status: task.status,
+          status: task.status === 'landed' ? 'todo' : task.status,
           pinned: task.pinned,
-          holdUntil: task.holdUntil,
+          holdUntil,
           manualRank: newRank,
-          ackLevel: task.ackLevel,
-          ackAt: task.ackAt,
+          ackLevel: 0,
+          ackAt: null,
           values: task.values,
           checklist: task.checklist.map((item) => ({
             ...item,
@@ -722,6 +763,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Copy alarms
       const alarms = alarmsRepo.list(db).filter((a) => a.taskId === id);
       for (const alarm of alarms) {
+        const fireAt = alarmFireAt(alarm, duplicated);
+        const gone = fireAt !== null && fireAt <= clock.now() ? now : null;
         const copiedAlarm = alarmsRepo.insert(
           db,
           {
@@ -729,8 +772,8 @@ export function createTaskService(deps: TaskServiceDeps) {
             kind: alarm.kind,
             offsetMs: alarm.offsetMs,
             at: alarm.at,
-            firedAt: alarm.firedAt,
-            acknowledgedAt: alarm.acknowledgedAt,
+            firedAt: gone,
+            acknowledgedAt: gone,
             repeatEveryMs: alarm.repeatEveryMs,
           },
           now
