@@ -494,10 +494,13 @@ import { confirms } from '../ui/confirm.svelte.ts';
     if (!open || gone) untrack(() => void runClose());
   });
 
-  // A long card scrolls under its footer; a rule on the footer says there is more
+  // A long card scrolls under its head and its footer; a rule on either says there is more that way
   let moreBelow = $state(false);
+  let moreAbove = $state(false);
   function checkMore() {
-    if (cardEl) moreBelow = cardEl.scrollTop + cardEl.clientHeight < cardEl.scrollHeight - 1;
+    if (!cardEl) return;
+    moreBelow = cardEl.scrollTop + cardEl.clientHeight < cardEl.scrollHeight - 1;
+    moreAbove = cardEl.scrollTop > 0;
   }
   $effect(() => {
     void task;
@@ -613,7 +616,7 @@ import { confirms } from '../ui/confirm.svelte.ts';
       >
         <Icon name={look.icon} size={26} />
       </button>
-      <div class="x-head" data-chrome>
+      <div class="x-head" class:has-above={moreAbove} data-chrome>
         <span class="x-meta">
           <b>{look.name} · {board.name}</b>
           <span>{meta}</span>
