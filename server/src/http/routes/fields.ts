@@ -39,7 +39,15 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const { id } = request.params;
     const patch = FieldPatch.parse(request.body);
     const { version, ...rest } = patch;
-    if (rest.type === 'url' && fieldsRepo.get(db, id).type !== 'url') assertValuesAreLinks(db, id);
+    const current = fieldsRepo.get(db, id);
+    // A built-in field's type and key are what the app knows it by; only its label, switch and place change
+    if (current.builtin && ((rest.type !== undefined && rest.type !== current.type) || (rest.key !== undefined && rest.key !== current.key))) {
+      const error = new Error('A built-in field keeps its type and key') as any;
+      error.statusCode = 400;
+      error.code = 'builtin_field';
+      throw error;
+    }
+    if (rest.type === 'url' && current.type !== 'url') assertValuesAreLinks(db, id);
 
     const now = new Date(clock.now()).toISOString();
     const field = fieldsRepo.update(db, id, rest, version, now);

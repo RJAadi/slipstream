@@ -124,6 +124,29 @@ describe('catalog routes', () => {
     expect(disableResponse.statusCode).toBe(200);
   });
 
+  it('a built-in field keeps its type and key; its label and switch still change', async () => {
+    const fields = JSON.parse((await app.inject({ method: 'GET', url: '/api/fields' })).payload);
+    const notes = fields.find((f: any) => f.builtin && f.key === 'notes');
+    const patch = (payload: object) =>
+      app.inject({ method: 'PATCH', url: `/api/fields/${notes.id}`, headers: { 'content-type': 'application/json' }, payload });
+
+    for (const change of [{ type: 'number' }, { key: 'memo' }]) {
+      const res = await patch({ version: notes.version, ...change });
+      expect(res.statusCode, JSON.stringify(change)).toBe(400);
+      expect(res.json()).toEqual({ error: 'builtin_field' });
+    }
+    expect(JSON.parse((await app.inject({ method: 'GET', url: `/api/fields/${notes.id}` })).payload)).toMatchObject({
+      type: 'notes',
+      key: 'notes',
+      version: notes.version,
+    });
+
+    // The same type and key, sent back with a new label, are no change to them
+    const renamed = await patch({ version: notes.version, type: 'notes', key: 'notes', label: 'Details' });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ label: 'Details', type: 'notes', key: 'notes' });
+  });
+
   it('a board created without overdueFirst puts overdue tasks first', async () => {
     const response = await app.inject({
       method: 'POST',
