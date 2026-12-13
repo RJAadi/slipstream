@@ -81,6 +81,8 @@ export class AppState {
   sectorsById = $derived(new Map(this.sectors.map((s) => [s.id, s])));
   fieldsById = $derived(new Map(this.fields.map((f) => [f.id, f])));
   alarmsById = $derived(new Map(this.alarms.map((a) => [a.id, a])));
+  /** What the badge counts: notifications not yet acknowledged. */
+  unacknowledged = $derived(this.notifications.filter((n) => !n.acknowledgedAt));
   alarmsByTask = $derived(
     this.alarms.reduce((acc, a) => {
       if (!acc.has(a.taskId)) acc.set(a.taskId, []);
@@ -257,8 +259,12 @@ export class AppState {
     }
 
     if (event.type === 'notification') {
-      this.notifications = [...this.notifications, event.data];
-      // Later tasks: show snackbar for non-quiet notifications
+      this.takeNotification(event.data);
+      return;
+    }
+
+    if (event.type === 'upsert' && event.entity === 'notification') {
+      this.takeNotification(event.data as Notification);
       return;
     }
 
@@ -303,7 +309,35 @@ export class AppState {
     }
   }
 
-  private getCollection(entity: string): Array<Board | Sector | FieldDef | Task | Alarm | Template | Channel> {
+  /** A notification, new or a newer copy (an older copy changes nothing). */
+  private takeNotification(incoming: Notification): void {
+    const idx = this.notifications.findIndex((n) => n.id === incoming.id);
+    if (idx < 0) this.notifications = [incoming, ...this.notifications];
+    else if (incoming.version >= this.notifications[idx].version) this.notifications[idx] = incoming;
+  }
+
+  /** Notifications loaded from the history (the panel): the ones not here are added, newer copies here are kept. */
+  mergeNotifications(list: Notification[]): void {
+    for (const n of list) this.takeNotification(n);
+  }
+
+  /**
+   * Show the matching open notifications acknowledged at `at`, before the server
+   * says so. Returns how to put them back (those still as this left them).
+   */
+  markNotificationsAcked(match: (n: Notification) => boolean, at: string): () => void {
+    const marked: Id[] = [];
+    for (const n of this.notifications) {
+      if (n.acknowledgedAt || !match(n)) continue;
+      n.acknowledgedAt = at;
+      marked.push(n.id);
+    }
+    return () => {
+      for (const n of this.notifications) if (marked.includes(n.id) && n.acknowledgedAt === at) n.acknowledgedAt = null;
+    };
+  }
+
+  private getCollection(entity: string): Array<Board | Sector | FieldDef | Task | Alarm | Template | Channel | Notification> {
     switch (entity) {
       case 'board':
         return this.boards;
@@ -319,6 +353,8 @@ export class AppState {
         return this.templates;
       case 'channel':
         return this.channels;
+      case 'notification':
+        return this.notifications;
       default:
         return [];
     }

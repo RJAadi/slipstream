@@ -1,0 +1,147 @@
+/**
+ * What a notification does when it arrives, and acknowledging notifications.
+ *
+ * In-app, every tab shows the snackbar (with Acknowledge) and counts it on the
+ * badge. The chime sounds in one tab: one that can be seen, else the leader
+ * when no other tab can. The leader puts up the system notification; a click
+ * on it opens the task. Inside quiet hours (the event's `quiet`) there is no
+ * system notification and no chime.
+ *
+ * Acknowledging a notification of a task goes through the task's edit queue
+ * and shows what the task's own ack shows (the server acks the task for it).
+ */
+
+import type { Id, Notification, Task } from '@slipstream/shared';
+import { api } from '../lib/api.ts';
+import type { Rich } from '../lib/rich.ts';
+import type { AppState } from '../lib/state.svelte.ts';
+import { acknowledge, errorWords } from '../card/edits.ts';
+import type { LeaderElection } from './browser.ts';
+
+/** Alert: an alarm went off. The bell rings while one is waiting. */
+export const ALERT_LEVEL = 2;
+/** A notification's snackbar stays up longer than a plain message. */
+export const NOTIFY_SNACK_MS = 8000;
+/** The panel shows the newest this many: the server's own page size. */
+export const PANEL_LIMIT = 50;
+
+/** Newest first: by when it was made, then by id (ids sort by time too). */
+export function newestFirst(list: readonly Notification[]): Notification[] {
+  return [...list].sort((a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
+}
+
+/** Whether the bell rings: an Alert-level notification is waiting. */
+export function bellRings(list: readonly Notification[]): boolean {
+  return list.some((n) => !n.acknowledgedAt && n.level === ALERT_LEVEL);
+}
+
+/**
+ * A notification's words, for the snackbar and the panel: its message, with
+ * its task's title in bold. A task renamed since leads with its title now.
+ */
+export function notificationText(n: Notification, task: Task | undefined): Rich {
+  const title = task?.title;
+  if (!title) return [n.message];
+  const at = n.message.indexOf(title);
+  if (at < 0) return [{ strong: title }, ` — ${n.message}`];
+  const parts: Rich = [];
+  if (at > 0) parts.push(n.message.slice(0, at));
+  parts.push({ strong: title });
+  if (at + title.length < n.message.length) parts.push(n.message.slice(at + title.length));
+  return parts;
+}
+
+export interface NotifierDeps {
+  app: AppState;
+  now: () => number;
+  /** This tab's place among the browser's tabs. */
+  election: Pick<LeaderElection, 'isLeader' | 'otherVisible'>;
+  /** Whether this tab can be seen now. */
+  visible: () => boolean;
+  chime: (volume: number) => void;
+  /** Put up a system notification, if the browser allows it; `onclick` runs when it is clicked. */
+  systemNotify: (title: string, options: { body: string; tag: string }, onclick: () => void) => void;
+  openTask: (id: Id) => void;
+}
+
+export interface Notifier {
+  announce(event: { data: Notification; quiet: boolean }): void;
+  ack(id: Id): Promise<void>;
+  ackAll(): Promise<void>;
+  openTask(id: Id): void;
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+export function createNotifier(deps: NotifierDeps): Notifier {
+  const { app } = deps;
+  const taskOf = (n: Notification) => (n.taskId ? app.tasksById.get(n.taskId) : undefined);
+  const levelOf = (task: Task, now: number) => app.attentionOf(task, now).level;
+
+  /** One tab sounds the chime: a visible one, else the leader when no tab is on screen. */
+  const chimeHere = () => deps.visible() || (deps.election.isLeader() && !deps.election.otherVisible());
+
+  function announce({ data: n, quiet }: { data: Notification; quiet: boolean }) {
+    // Acknowledged elsewhere before it reached this tab: nothing to say
+    if (app.notifications.find((x) => x.id === n.id)?.acknowledgedAt) return;
+    const task = taskOf(n);
+    app.toast(notificationText(n, task), { action: { label: 'Acknowledge', run: () => void ack(n.id) }, ms: NOTIFY_SNACK_MS });
+    if (quiet) return;
+
+    const { chime, volume } = app.settings.attention;
+    if (chime && chimeHere()) deps.chime(volume);
+    if (deps.election.isLeader()) {
+      deps.systemNotify(task?.title ?? 'Slipstream', { body: n.message, tag: n.id }, () => {
+        if (n.taskId) deps.openTask(n.taskId);
+      });
+    }
+  }
+
+  async function ack(id: Id) {
+    const n = app.notifications.find((x) => x.id === id);
+    if (!n || n.acknowledgedAt) return;
+    const now = deps.now();
+    const task = taskOf(n);
+    // The acknowledged copy comes back (and over SSE); either way it is taken in
+    const send = () =>
+      api.notifications.ack(id).then((acked) => {
+        app.apply({ type: 'upsert', entity: 'notification', data: acked });
+        return acked;
+      });
+    try {
+      if (task) {
+        await acknowledge(app, task.id, { now, level: levelOf(task, now) }, send);
+      } else {
+        const unmark = app.markNotificationsAcked((x) => x.id === id, iso(now));
+        await send().catch((error) => {
+          unmark();
+          throw error;
+        });
+      }
+    } catch (error) {
+      app.toast(errorWords(error));
+    }
+  }
+
+  async function ackAll() {
+    const open = app.unacknowledged.map((n) => n.id);
+    if (!open.length) return;
+    const now = deps.now();
+    // One request for them all, made when the first task's queue gets to it
+    let request: Promise<{ acknowledged: number }> | null = null;
+    const send = () => (request ??= api.notifications.ackAll());
+    const tasks = [...new Set(app.unacknowledged.flatMap((n) => (taskOf(n) ? [n.taskId!] : [])))];
+    const unmark = app.markNotificationsAcked((n) => open.includes(n.id), iso(now));
+    const edits = tasks.map((id) => acknowledge(app, id, { now, level: levelOf(app.tasksById.get(id)!, now) }, send));
+    try {
+      await Promise.all(edits);
+      const { acknowledged } = await send();
+      app.toast(`Acknowledged ${acknowledged} ${acknowledged === 1 ? 'notification' : 'notifications'}`);
+    } catch (error) {
+      unmark();
+      app.toast(errorWords(error, 'Couldn’t acknowledge them'));
+    }
+  }
+
+  return { announce, ack, ackAll, openTask: deps.openTask };
+}

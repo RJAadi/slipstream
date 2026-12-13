@@ -109,6 +109,25 @@ function call(op: TaskOp, id: Id): Promise<Task> {
   }
 }
 
+/**
+ * Acknowledge task `id` through its edit queue, showing at once all that the
+ * server's ack changes: the task's ack level, its fired alarms and its open
+ * notifications. `send` makes the request: the task's own ack, or the ack of
+ * one of its notifications (the server acks the task for it). If it fails,
+ * the alarms and notifications go back to waiting and the error is rethrown.
+ */
+export function acknowledge(app: AppState, id: Id, live: { now: number; level: Level }, send: () => Promise<unknown>): Promise<void> {
+  const at = iso(live.now);
+  const alarms = app.alarms.filter((a) => a.taskId === id && a.firedAt && !a.acknowledgedAt);
+  for (const a of alarms) a.acknowledgedAt = at;
+  const unmark = app.markNotificationsAcked((n) => n.taskId === id, at);
+  return app.optimistic(id, localChange('ack', live.now, live.level), send).catch((error) => {
+    for (const a of alarms) if (a.acknowledgedAt === at) a.acknowledgedAt = null;
+    unmark();
+    throw error;
+  });
+}
+
 /** Edits for an existing task. `now` and `level` are read when an edit is made. */
 export function taskEdits(app: AppState, id: Id, live: { now: () => number; level: () => Level }): CardEdits {
   const fail = (error: unknown) => app.toast(errorWords(error));
@@ -133,12 +152,9 @@ export function taskEdits(app: AppState, id: Id, live: { now: () => number; leve
 
     async op(op: TaskOp) {
       const now = live.now();
-      if (op === 'ack') {
-        // The server acknowledges the fired alarms too; show that at once
-        for (const a of app.alarms) if (a.taskId === id && a.firedAt && !a.acknowledgedAt) a.acknowledgedAt = iso(now);
-      }
       try {
-        await app.optimistic(id, localChange(op, now, live.level()), () => call(op, id));
+        if (op === 'ack') await acknowledge(app, id, { now, level: live.level() }, () => call(op, id));
+        else await app.optimistic(id, localChange(op, now, live.level()), () => call(op, id));
       } catch (error) {
         fail(error);
       }

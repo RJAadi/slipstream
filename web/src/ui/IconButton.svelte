@@ -1,8 +1,10 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    icon: string;
+    /** The icon; `children` replace it when given (an icon with a badge, say). */
+    icon?: string;
     ariaLabel: string;
     onclick?: (e: MouseEvent) => void;
     /** 'sm' is the 40 px button used inside cards and rows. */
@@ -12,6 +14,7 @@
     ariaExpanded?: boolean;
     title?: string;
     el?: HTMLButtonElement;
+    children?: Snippet;
   }
 
   let {
@@ -24,6 +27,7 @@
     ariaExpanded,
     title,
     el = $bindable(),
+    children,
   }: Props = $props();
 </script>
 
@@ -38,7 +42,7 @@
   {title}
   {onclick}
 >
-  <Icon name={icon} size={iconSize} />
+  {#if children}{@render children()}{:else if icon}<Icon name={icon} size={iconSize} />{/if}
 </button>
 
 <style>

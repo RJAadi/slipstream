@@ -15,6 +15,7 @@ import type {
   TaskDraft,
   Template,
   Settings,
+  Notification,
 } from '@slipstream/shared';
 
 /**
@@ -128,6 +129,15 @@ export const api = {
     patch: (id: string, patch: unknown): Promise<Template> => send('PATCH', `/api/templates/${enc(id)}`, patch),
     delete: (id: string): Promise<{ ok: boolean }> => send('DELETE', `/api/templates/${enc(id)}`),
     reorder: (ids: string[]): Promise<{ ok: boolean }> => send('POST', '/api/templates/reorder', { ids }),
+  },
+
+  notifications: {
+    /** Newest first, at most `limit` (the server's default is 50). */
+    list: (limit = 50): Promise<Notification[]> => fetchJson(`/api/notifications?limit=${limit}`),
+    /** Acknowledges it, and its task as the task's own ack would; one already acknowledged comes back as it is. */
+    ack: (id: string): Promise<Notification> => send('POST', `/api/notifications/${enc(id)}/ack`),
+    /** Every open notification and its task, in one go. */
+    ackAll: (): Promise<{ acknowledged: number }> => send('POST', '/api/notifications/ack-all'),
   },
 
   settings: {

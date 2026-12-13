@@ -4,13 +4,25 @@
   import Clock from './Clock.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import NotificationsPanel from '../notify/NotificationsPanel.svelte';
+  import { bellRings, type Notifier } from '../notify/notifier.ts';
 
   interface Props {
     state: AppState;
     time: TimeStore;
+    notifier: Notifier;
+    /** Settings → Motion or the OS asks for less motion: the bell stays still. */
+    reduced: boolean;
   }
 
-  let { state, time }: Props = $props();
+  let { state: app, time, notifier, reduced }: Props = $props();
+
+  let bell = $state<HTMLButtonElement>();
+  let panelOpen = $state(false);
+
+  const waiting = $derived(app.unacknowledged.length);
+  // Rings while an alarm that went off is waiting; under reduced motion it only takes the alert colour
+  const rings = $derived(bellRings(app.notifications));
 </script>
 
 <div class="topbar">
@@ -22,7 +34,7 @@
     <span class="brand-name">Slipstream</span>
   </div>
 
-  <Clock {state} {time} />
+  <Clock state={app} {time} />
 
   <div class="spacer"></div>
 
@@ -32,10 +44,25 @@
     <kbd>/</kbd>
   </div>
 
-  <IconButton icon="notifications" ariaLabel="Notifications" />
+  <IconButton
+    bind:el={bell}
+    ariaLabel="Notifications, {waiting} waiting"
+    ariaHaspopup="dialog"
+    ariaExpanded={panelOpen}
+    onclick={() => (panelOpen = !panelOpen)}
+  >
+    <span class="bell" class:is-ringing={rings} class:swing={rings && !reduced}>
+      <Icon name={rings ? 'notifications_active-fill' : 'notifications'} size={24} />
+    </span>
+    {#if waiting}<span class="badge" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>{/if}
+  </IconButton>
   <IconButton icon="palette" ariaLabel="Themes" />
   <IconButton icon="settings" ariaLabel="Settings" />
 </div>
+
+{#if panelOpen && bell}
+  <NotificationsPanel state={app} now={time.now} {notifier} anchor={bell} onclose={() => (panelOpen = false)} />
+{/if}
 
 <style>
   .topbar {
@@ -107,6 +134,66 @@
     background: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface-3);
     font: 500 11px/16px var(--font-ui);
+  }
+
+  .bell {
+    position: relative;
+    display: grid;
+    transform-origin: 50% 12%;
+  }
+
+  .bell.is-ringing {
+    color: var(--rem-icon);
+  }
+
+  .bell.swing {
+    animation: bell 2.2s var(--ease-standard) infinite;
+  }
+
+  /* The count, in Overdue Red, at the bell's top right */
+  .badge {
+    position: absolute;
+    top: 6px;
+    left: 26px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--shape-full);
+    background: var(--over-bg);
+    color: var(--over-fg);
+    box-shadow: 0 0 0 2px var(--page);
+    font: 600 11px/18px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  @keyframes bell {
+    0%,
+    55%,
+    100% {
+      transform: rotate(0);
+    }
+    60% {
+      transform: rotate(16deg);
+    }
+    66% {
+      transform: rotate(-14deg);
+    }
+    72% {
+      transform: rotate(9deg);
+    }
+    78% {
+      transform: rotate(-5deg);
+    }
+    84% {
+      transform: rotate(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bell.swing {
+      animation: none;
+    }
   }
 
   :global([data-mode='dark']) .search {

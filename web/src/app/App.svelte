@@ -23,16 +23,29 @@
   import { taskKey } from '../menu/taskMenu.ts';
   import Snackbar from '../ui/Snackbar.svelte';
   import ConfirmHost from '../ui/ConfirmHost.svelte';
+  import { openTask } from '../card/open.svelte.ts';
+  import { createNotifier, type Notifier } from '../notify/notifier.ts';
+  import { electLeader, systemNotify, type LeaderElection } from '../notify/browser.ts';
+  import { armChime, playChime } from '../notify/chime.ts';
+  import { setBadge } from '../notify/badge.ts';
 
   interface AppContext {
     appState: AppState;
     timeStore: TimeStore;
     disconnectSSE: (() => void) | null;
+    notifier: Notifier;
   }
 
   let ctx = $state<AppContext | null>(null);
 
+  // Which tab puts up system notifications, and the chime's audio (made on the first press or key)
+  let election: LeaderElection | null = null;
+  let disarmChime: (() => void) | null = null;
+
   onMount(async () => {
+    election = electLeader('slipstream-notify');
+    disarmChime = armChime();
+
     // Bootstrap
     const bootstrap = await api.bootstrap.get();
     const appState = new AppState(bootstrap);
@@ -41,10 +54,21 @@
     // Apply theme
     applyTheme(appState.settings.theme, appState.settings.display);
 
+    const notifier = createNotifier({
+      app: appState,
+      now: () => timeStore.now,
+      election,
+      visible: () => document.visibilityState === 'visible',
+      chime: playChime,
+      systemNotify,
+      openTask: (id) => void openTask(appState, id),
+    });
+
     // Connect to SSE
     const disconnectSSE = connectEvents(
       (event) => {
         appState.apply(event);
+        if (event.type === 'notification') notifier.announce(event);
       },
       () => {
         // Re-bootstrap on reconnect
@@ -52,7 +76,12 @@
       }
     );
 
-    ctx = { appState, timeStore, disconnectSSE };
+    ctx = { appState, timeStore, disconnectSSE, notifier };
+  });
+
+  // The tab's title and favicon carry the count of notifications waiting
+  $effect(() => {
+    if (ctx) setBadge(ctx.appState.unacknowledged.length);
   });
 
   async function rebootstrap(appState: AppState) {
@@ -125,11 +154,13 @@
   onDestroy(() => {
     if (ctx?.disconnectSSE) ctx.disconnectSSE();
     if (ctx?.timeStore) ctx.timeStore.stop();
+    election?.close();
+    disarmChime?.();
   });
 </script>
 
 {#if ctx}
-  <TopBar state={ctx.appState} time={ctx.timeStore} />
+  <TopBar state={ctx.appState} time={ctx.timeStore} notifier={ctx.notifier} {reduced} />
 
   <BoardsArea state={ctx.appState} time={ctx.timeStore} />
 

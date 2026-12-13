@@ -39,6 +39,23 @@ describe('api mutations', () => {
     ]);
   });
 
+  it('reach the notification routes: the history, one ack and ack all', async () => {
+    const fetch = stubFetch();
+    await api.notifications.list(50);
+    await api.notifications.ack('n 1');
+    await api.notifications.ackAll();
+    const calls = fetch.mock.calls as unknown as [string, RequestInit | undefined][];
+    expect(calls.map(([url, init]) => [url, init?.method ?? 'GET'])).toEqual([
+      ['/api/notifications?limit=50', 'GET'],
+      ['/api/notifications/n%201/ack', 'POST'],
+      ['/api/notifications/ack-all', 'POST'],
+    ]);
+    for (const [, init] of calls.slice(1)) {
+      expect(init?.body).toBe('{}');
+      expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
+    }
+  });
+
   it('turn an error body into an ApiError with its code', async () => {
     stubFetch(400, { error: 'hold_in_past', message: 'Hold until must be in the future' });
     const err = await api.tasks.hold('t1', '2000-01-01T00:00:00.000Z').catch((e) => e);

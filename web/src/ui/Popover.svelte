@@ -1,8 +1,10 @@
 <!--
   A small floating panel anchored to a control, for editors that need more room
-  than their spot (dates, durations, repeat rules). It renders into the nearest
-  overlay (the open task card) or the body, keeps Tab inside itself, and closes
-  on Escape or a press outside, returning focus to its anchor.
+  than their spot (dates, durations, repeat rules), or a menu-like panel whose
+  rows hold their own buttons (`menu`: the menu's 6 px padding, no gap). It
+  hangs from the anchor's left edge, or its right (`align="end"`). It renders
+  into the nearest overlay (the open task card) or the body, keeps Tab inside
+  itself, and closes on Escape or a press outside, returning focus to its anchor.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -13,11 +15,15 @@
     anchor: HTMLElement;
     label: string;
     width?: number;
+    /** Line up with the anchor's left edge (start) or its right (end). */
+    align?: 'start' | 'end';
+    /** The menu look: 6 px padding and no gap between rows. */
+    menu?: boolean;
     onclose: () => void;
     children: Snippet;
   }
 
-  let { anchor, label, width = 320, onclose, children }: Props = $props();
+  let { anchor, label, width = 320, align = 'start', menu = false, onclose, children }: Props = $props();
 
   let panel: HTMLDivElement;
   let pos = $state({ left: 0, top: 0 });
@@ -33,7 +39,7 @@
     const r = anchor.getBoundingClientRect();
     const w = panel.offsetWidth;
     const h = panel.offsetHeight;
-    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    const left = Math.max(8, Math.min(align === 'end' ? r.right - w : r.left, innerWidth - w - 8));
     const below = r.bottom + 6;
     const top = below + h > innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : Math.min(below, innerHeight - h - 8);
     pos = { left, top: Math.max(8, top) };
@@ -79,6 +85,8 @@
     bind:this={panel}
     use:portal
     class="pop"
+    class:menu
+    class:end={align === 'end'}
     role="dialog"
     aria-label={label}
     tabindex="-1"
@@ -107,6 +115,15 @@
     outline: 0;
     transform-origin: top left;
     animation: pop-in var(--dur-short4) var(--ease-emphasized-decel);
+  }
+
+  .pop.menu {
+    gap: 0;
+    padding: 6px;
+  }
+
+  .pop.end {
+    transform-origin: top right;
   }
 
   @keyframes pop-in {
