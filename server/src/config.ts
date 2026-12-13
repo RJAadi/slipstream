@@ -75,6 +75,25 @@ function parseTrustProxy(raw: string | undefined): TrustProxy {
   );
 }
 
+/** PUBLIC_URL: an http:// or https:// URL with a host, or null when unset or empty. */
+function parsePublicUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let hostname = '';
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      hostname = new URL(raw).hostname;
+    } catch {
+      // not a URL
+    }
+  }
+  if (!hostname) {
+    throw new ConfigError(
+      `Invalid PUBLIC_URL ${JSON.stringify(raw)}: use the http:// or https:// address the instance is reached at, such as https://slipstream.example.com.`
+    );
+  }
+  return raw;
+}
+
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const portStr = env.PORT || '4780';
   const port = parseInt(portStr, 10);
@@ -87,7 +106,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     port,
     host: env.HOST || '127.0.0.1',
     dataDir: env.DATA_DIR || './data',
-    publicUrl: env.PUBLIC_URL || null,
+    publicUrl: parsePublicUrl(env.PUBLIC_URL),
     passcode: env.SLIPSTREAM_PASSCODE || null,
     tz: env.TZ || null,
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
