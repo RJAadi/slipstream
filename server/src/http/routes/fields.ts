@@ -11,7 +11,7 @@ import { tx } from '../../db/db.ts';
 import * as fieldsRepo from '../../repo/fields.ts';
 import * as catalogService from '../../services/catalog.ts';
 import { assertValuesAreLinks } from '../../services/fieldValues.ts';
-import { isValidReorder } from '../reorder.ts';
+import { isValidReorder, reorderRows } from '../reorder.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock, scheduler } = deps;
@@ -69,13 +69,12 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     }
 
     const now = new Date(clock.now()).toISOString();
-    const reordered: FieldDef[] = tx(db, () =>
-      ids.map((id, position) => fieldsRepo.update(db, id, { position }, fieldsRepo.get(db, id).version, now))
+    // Only the rows whose place changes are written, so the others keep their version
+    const moved: FieldDef[] = tx(db, () =>
+      reorderRows(ids, existing, (f, position) => fieldsRepo.update(db, f.id, { position }, f.version, now))
     );
+    for (const field of moved) bus.emit({ type: 'upsert', entity: 'field', data: field });
 
-    const changed = reordered.filter((f, i) => f.position !== existing.find((e) => e.id === f.id)!.position);
-    for (const field of changed) bus.emit({ type: 'upsert', entity: 'field', data: field });
-
-    return { ok: true };
+    return { ok: true, moved };
   });
 }

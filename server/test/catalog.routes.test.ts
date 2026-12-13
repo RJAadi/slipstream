@@ -261,6 +261,34 @@ describe('catalog routes', () => {
     expect(events).toEqual([]);
   });
 
+  it('PATCH /api/boards/:id refuses to put the only main board on standby (last_main_board)', async () => {
+    const patch = (id: string, payload: object) =>
+      app.inject({ method: 'PATCH', url: `/api/boards/${id}`, headers: { 'content-type': 'application/json' }, payload });
+    const list = async () => (await app.inject({ method: 'GET', url: '/api/boards' })).json() as any[];
+    const work = (
+      await app.inject({ method: 'POST', url: '/api/boards', headers: { 'content-type': 'application/json' }, payload: { name: 'Work', placement: 'main', position: 2 } })
+    ).json();
+    const [first] = (await list()).filter((b) => b.placement === 'main' && b.id !== work.id);
+
+    // With two on main, one can go to standby
+    const moved = await patch(first.id, { placement: 'standby', version: first.version });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json().placement).toBe('standby');
+
+    // Not the last one
+    events.length = 0;
+    const refused = await patch(work.id, { placement: 'standby', version: work.version });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toEqual({ error: 'last_main_board' });
+    expect((await list()).find((b) => b.id === work.id)).toMatchObject({ placement: 'main', version: work.version });
+    expect(events).toEqual([]);
+
+    // Its other settings still change, and saying "main" again is fine
+    const renamed = await patch(work.id, { name: 'Work things', placement: 'main', version: work.version });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ name: 'Work things', placement: 'main' });
+  });
+
   it('last main board → 400', async () => {
     // Create an additional main board (seed only creates 1 main board)
     const createResponse = await app.inject({
@@ -404,6 +432,46 @@ describe('catalog routes', () => {
       expect(events).toEqual([]);
     }
   });
+
+  for (const plural of ['boards', 'sectors', 'fields', 'templates'] as const) {
+    it(`POST /api/${plural}/reorder writes only the rows that move and answers with them`, async () => {
+      const post = (url: string, payload: object) =>
+        app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+      const list = async () => (await app.inject({ method: 'GET', url: `/api/${plural}` })).json() as any[];
+      if (plural === 'templates') for (const name of ['Alpha', 'Bravo', 'Charlie', 'Delta']) await post('/api/templates', { name });
+      if (plural === 'boards') for (const name of ['Third', 'Fourth']) await post('/api/boards', { name, position: 9 });
+      // Positions 0, 1, 2… first, so "moved" means the place changed
+      await post(`/api/${plural}/reorder`, { ids: (await list()).map((r) => r.id) });
+      const before = await list();
+      expect(before.length).toBeGreaterThanOrEqual(3);
+      const ids = before.map((r) => r.id);
+      events.length = 0;
+
+      // Swap the first two: the rest keep their place, so they keep their version
+      const res = await post(`/api/${plural}/reorder`, { ids: [ids[1], ids[0], ...ids.slice(2)] });
+      expect(res.statusCode).toBe(200);
+      const after = new Map((await list()).map((r) => [r.id, r]));
+      for (const row of before.slice(2)) expect(after.get(row.id)!.version, `${row.id} didn't move`).toBe(row.version);
+      expect(after.get(ids[0])).toMatchObject({ position: 1, version: before[0].version + 1 });
+      expect(after.get(ids[1])).toMatchObject({ position: 0, version: before[1].version + 1 });
+
+      // The answer carries the moved rows as they are now, as the events do
+      const body = res.json();
+      expect(body.ok).toBe(true);
+      expect(body.moved.map((r: any) => [r.id, r.position, r.version]).sort()).toEqual(
+        [[ids[1], 0, before[1].version + 1], [ids[0], 1, before[0].version + 1]].sort()
+      );
+      expect(events.map((e: any) => [e.type, e.data.id, e.data.version]).sort()).toEqual(
+        body.moved.map((r: any) => ['upsert', r.id, r.version]).sort()
+      );
+
+      // The same order again moves nothing and writes nothing
+      events.length = 0;
+      const same = await post(`/api/${plural}/reorder`, { ids: [ids[1], ids[0], ...ids.slice(2)] });
+      expect(same.json()).toEqual({ ok: true, moved: [] });
+      expect(events).toEqual([]);
+    });
+  }
 
   it('stale PATCH → 409', async () => {
     // Create a sector

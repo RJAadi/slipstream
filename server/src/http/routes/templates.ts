@@ -10,7 +10,7 @@ import { TemplateCreate, TemplatePatch } from '../../../../shared/src/schemas.ts
 import { tx } from '../../db/db.ts';
 import * as templatesRepo from '../../repo/templates.ts';
 import { assertUrlValues } from '../../services/fieldValues.ts';
-import { isValidReorder } from '../reorder.ts';
+import { isValidReorder, reorderRows } from '../reorder.ts';
 
 const Reorder = z.object({ ids: z.array(z.string()) });
 
@@ -74,14 +74,12 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     }
 
     const now = new Date(clock.now()).toISOString();
-    const reordered: Template[] = tx(db, () =>
-      ids.map((id, position) => templatesRepo.update(db, id, { position }, templatesRepo.get(db, id).version, now))
+    // Only the rows whose place changes are written, so the others keep their version
+    const moved: Template[] = tx(db, () =>
+      reorderRows(ids, existing, (t, position) => templatesRepo.update(db, t.id, { position }, t.version, now))
     );
+    for (const template of moved) bus.emit({ type: 'upsert', entity: 'template', data: template });
 
-    // Emit only templates whose position actually changed
-    const changed = reordered.filter((t, i) => t.position !== existing.find((e) => e.id === t.id)!.position);
-    for (const template of changed) bus.emit({ type: 'upsert', entity: 'template', data: template });
-
-    return { ok: true };
+    return { ok: true, moved };
   });
 }

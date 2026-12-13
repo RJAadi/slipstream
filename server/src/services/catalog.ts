@@ -115,6 +115,26 @@ export function deleteField(deps: CatalogDeps, id: Id): void {
  * Trashed tasks go to the first remaining board (task.board_id must name a
  * board); those already in the trash keep their trash time.
  */
+/** Whether board `id` is the one board on main, which there must always be. */
+function isOnlyMain(boards: Board[], id: Id): boolean {
+  const mains = boards.filter((b) => b.placement === 'main');
+  return mains.length === 1 && mains[0].id === id;
+}
+
+function lastMainBoard(message: string): Error {
+  const error = new Error(message) as any;
+  error.statusCode = 400;
+  error.code = 'last_main_board';
+  return error;
+}
+
+/** Throws 400 last_main_board when moving board `id` to `placement` would leave no board on main. */
+export function assertKeepsMainBoard(db: DatabaseSync, id: Id, placement: Board['placement'] | undefined): void {
+  if (placement === 'standby' && isOnlyMain(boardsRepo.list(db), id)) {
+    throw lastMainBoard('Cannot put the last main board on standby');
+  }
+}
+
 export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): void {
   const { db, clock } = deps;
   const boards = boardsRepo.list(db);
@@ -138,15 +158,7 @@ export function deleteBoard(deps: CatalogDeps, id: Id, moveTasksTo: Id | null): 
   }
 
   // Check if this is the last main board
-  if (boardToDelete.placement === 'main') {
-    const mainBoards = boards.filter((b) => b.placement === 'main');
-    if (mainBoards.length === 1) {
-      const error = new Error('Cannot delete last main board') as any;
-      error.statusCode = 400;
-      error.code = 'last_main_board';
-      throw error;
-    }
-  }
+  if (isOnlyMain(boards, id)) throw lastMainBoard('Cannot delete last main board');
 
   const now = iso(clock);
 

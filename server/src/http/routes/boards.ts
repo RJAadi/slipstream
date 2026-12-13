@@ -11,7 +11,7 @@ import { tx } from '../../db/db.ts';
 import * as boardsRepo from '../../repo/boards.ts';
 import * as boardsService from '../../services/boards.ts';
 import * as catalogService from '../../services/catalog.ts';
-import { isValidReorder } from '../reorder.ts';
+import { isValidReorder, reorderRows } from '../reorder.ts';
 
 export function register(app: FastifyInstance, deps: AppDeps): void {
   const { db, bus, clock, scheduler } = deps;
@@ -39,6 +39,7 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     const { id } = request.params;
     const patch = BoardPatch.parse(request.body);
     const { version, ...rest } = patch;
+    catalogService.assertKeepsMainBoard(db, id, rest.placement);
 
     const now = new Date(clock.now()).toISOString();
     const board = boardsRepo.update(db, id, rest, version, now);
@@ -78,13 +79,12 @@ export function register(app: FastifyInstance, deps: AppDeps): void {
     }
 
     const now = new Date(clock.now()).toISOString();
-    const reordered: Board[] = tx(db, () =>
-      ids.map((id, position) => boardsRepo.update(db, id, { position }, boardsRepo.get(db, id).version, now))
+    // Only the rows whose place changes are written, so the others keep their version
+    const moved: Board[] = tx(db, () =>
+      reorderRows(ids, existing, (b, position) => boardsRepo.update(db, b.id, { position }, b.version, now))
     );
+    for (const board of moved) bus.emit({ type: 'upsert', entity: 'board', data: board });
 
-    const changed = reordered.filter((b, i) => b.position !== existing.find((e) => e.id === b.id)!.position);
-    for (const board of changed) bus.emit({ type: 'upsert', entity: 'board', data: board });
-
-    return { ok: true };
+    return { ok: true, moved };
   });
 }
