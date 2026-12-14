@@ -25,7 +25,7 @@ The server reads a few environment variables at start. Everything else is set in
 | `TZ` | the system time zone | unset (UTC) | IANA time zone name, such as `Europe/Amsterdam`, for the server's wall-clock times. An unknown name logs a warning, and the server uses UTC. See [Time zone](#time-zone). |
 | `TRUST_PROXY` | unset (off) | unset (off) | Which reverse proxies' `X-Forwarded-For` and `X-Forwarded-Proto` headers to trust. A value it doesn't accept stops the server at start. See [`TRUST_PROXY`](#trust_proxy). |
 
-`deploy/compose.yaml` lists each of them as a commented entry. `deploy/k8s/deployment.yaml` sets `HOST`, `PORT` and `DATA_DIR`, reads `SLIPSTREAM_PASSCODE` from an optional Secret, and has a commented `TRUST_PROXY` entry.
+`deploy/compose.yaml` sets `PUBLIC_URL` to `http://localhost:4780` and lists the others as commented entries. `deploy/k8s/deployment.yaml` sets `HOST`, `PORT` and `DATA_DIR`, reads `SLIPSTREAM_PASSCODE` from an optional Secret, and has a commented `TRUST_PROXY` entry.
 
 ### `TRUST_PROXY`
 
@@ -65,7 +65,7 @@ The server checks the `Host` header of every request before any route runs, the 
 - With `HOST` set to `127.0.0.1`, `::1` or `localhost` (the `npm start` default), the server answers `localhost`, `127.0.0.1` and `[::1]` on any port, and the host of `PUBLIC_URL` when it is set.
 - With any other `HOST`, the server answers every host name, since names on a LAN or behind a proxy vary, unless `PUBLIC_URL` is set. With `PUBLIC_URL` set, it answers the host of `PUBLIC_URL`, `localhost`, `127.0.0.1`, `[::1]` and IP addresses, so health checks and Kubernetes probes that use an address still get through.
 
-In a container `HOST` is `0.0.0.0`, so there is no check until `PUBLIC_URL` is set. When the published port is bound to `127.0.0.1`, set `PUBLIC_URL=http://localhost:4780` to turn the check on.
+In a container `HOST` is `0.0.0.0`, so there is no check until `PUBLIC_URL` is set. When the published port is bound to `127.0.0.1`, set `PUBLIC_URL=http://localhost:4780` to turn the check on; `deploy/compose.yaml` does.
 
 A reverse proxy in front of Slipstream must pass the original `Host` header. Caddy, Traefik and the Kubernetes ingress-nginx controller do. With plain nginx, add `proxy_set_header Host $host;`.
 

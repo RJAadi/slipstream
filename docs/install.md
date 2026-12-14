@@ -95,7 +95,8 @@ Logs: `docker logs slipstream`. Health: `docker inspect --format '{{.State.Healt
 - port `127.0.0.1:4780:4780`;
 - the named volume `slipstream-data` on `/data`. Compose prefixes volume names with the project name, which defaults to the compose file's directory, so `docker volume ls` lists it as `deploy_slipstream-data`;
 - `restart: unless-stopped`;
-- commented entries for `PORT`, `HOST`, `DATA_DIR`, `PUBLIC_URL`, `SLIPSTREAM_PASSCODE`, `TZ` and `TRUST_PROXY`.
+- `PUBLIC_URL=http://localhost:4780`, which turns on the [Host check](configuration.md#host-names); change it when the app is reached at another address;
+- commented entries for `PORT`, `HOST`, `DATA_DIR`, `SLIPSTREAM_PASSCODE`, `TZ` and `TRUST_PROXY`.
 
 ```bash
 docker compose -f deploy/compose.yaml up -d      # build if needed, then start

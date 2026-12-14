@@ -20,7 +20,7 @@ With Docker Compose:
 docker compose -f deploy/compose.yaml up -d
 ```
 
-This builds the image `slipstream:local`, starts it with port 4780 published on `127.0.0.1`, and stores the data in a named volume.
+This builds the image `slipstream:local`, starts it with port 4780 published on `127.0.0.1` and `PUBLIC_URL=http://localhost:4780`, and stores the data in a named volume.
 
 For Kubernetes, see [Install: Kubernetes](docs/install.md#kubernetes).
 

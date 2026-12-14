@@ -9,13 +9,14 @@ services:
     volumes:
       - slipstream-data:/data
     environment:
+      # The address the app is reached at; the Host check accepts it, and without
+      # it the check is off in a container (DNS rebinding). Change it when the app
+      # is reached at another address.
+      PUBLIC_URL: "http://localhost:4780"
       # Optional: uncomment to override defaults
       # PORT: "4780"
       # HOST: "0.0.0.0"
       # DATA_DIR: "/data"
-      # The address the app is reached at; the Host check accepts it, and without
-      # it the check is off in a container (DNS rebinding).
-      # PUBLIC_URL: "http://localhost:4780"
       # SLIPSTREAM_PASSCODE: "your-passcode-here"
       # TZ: "America/New_York"
       # TRUST_PROXY: "1"   # one reverse proxy in front; see docs/configuration.md#trust_proxy
