@@ -1,7 +1,9 @@
 /**
  * When there are more main boards than columns, the extra ones sit to the
  * side and the row scrolls. Each side with boards out of view gets a cue: an
- * edge fade and a button that names the nearest hidden board.
+ * edge fade and a button that names the nearest hidden board. The switcher
+ * above the row marks the boards in view by the same midpoint rule, so the
+ * two never disagree.
  */
 
 export interface Span {
@@ -33,4 +35,28 @@ export function offBoards(boards: readonly (Span & { name: string })[], view: Sp
 /** The cue's name: the board it brings into view, and how many more lie beyond it, on the cue's side. */
 export function edgeLabel(edge: Edge, side: 'before' | 'after'): string {
   return edge.count > 1 ? `Show ${edge.name} (${edge.count - 1} more ${side} it)` : `Show ${edge.name}`;
+}
+
+/**
+ * Per board, whether it is in view: its middle is inside `view`, edges
+ * included. Exactly the boards `offBoards` counts on neither side.
+ */
+export function inView(boards: readonly Span[], view: Span): boolean[] {
+  return boards.map((b) => {
+    const mid = (b.left + b.right) / 2;
+    return mid >= view.left && mid <= view.right;
+  });
+}
+
+/**
+ * How far to scroll (signed, in px) to bring `board` fully inside `view`
+ * less `pad` on each side, by the shortest way: 0 when it already is. A board
+ * wider than that space lines up its left edge.
+ */
+export function revealDelta(board: Span, view: Span, pad: number): number {
+  const left = view.left + pad;
+  const right = view.right - pad;
+  if (board.left < left || board.right - board.left > right - left) return board.left - left;
+  if (board.right > right) return board.right - right;
+  return 0;
 }

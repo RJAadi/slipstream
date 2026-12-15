@@ -4,7 +4,7 @@
  * counts the rest, so a fourth board is never silently off-screen.
  */
 import { describe, expect, it } from 'vitest';
-import { edgeLabel, offBoards } from '../src/board/overflow.ts';
+import { edgeLabel, inView, offBoards, revealDelta } from '../src/board/overflow.ts';
 
 const view = { left: 0, right: 1440 };
 // Three 458 px columns with 16 px gaps and 16 px side padding, then a fourth
@@ -41,5 +41,56 @@ describe('main boards overflow', () => {
     // The left cue's other boards lie before the one it names
     expect(edgeLabel({ name: 'Home', count: 1 }, 'before')).toBe('Show Home');
     expect(edgeLabel({ name: 'Home', count: 2 }, 'before')).toBe('Show Home (1 more before it)');
+  });
+});
+
+describe('boards in view', () => {
+  it('lists every board as in view while they fit', () => {
+    expect(inView(cols().slice(0, 3), view)).toEqual([true, true, true]);
+  });
+
+  it('leaves out a fourth board past the edge', () => {
+    expect(inView(cols(), view)).toEqual([true, true, true, false]);
+  });
+
+  it('follows the scroll', () => {
+    expect(inView(cols(474), view)).toEqual([false, true, true, true]);
+  });
+
+  it('counts a midpoint exactly on either edge as in view', () => {
+    expect(inView([{ left: -229, right: 229 }, { left: 1211, right: 1669 }, { left: 1212, right: 1670 }], view)).toEqual([true, true, false]);
+  });
+
+  it('puts every board in exactly one of before, in view and after', () => {
+    for (let s = 0; s <= 474; s++) {
+      const b = cols(s);
+      const off = offBoards(b, view);
+      const seen = inView(b, view).filter(Boolean).length;
+      expect((off.before?.count ?? 0) + seen + (off.after?.count ?? 0)).toBe(4);
+    }
+  });
+});
+
+describe('revealing a board', () => {
+  const v = { left: 0, right: 1080 };
+
+  it('does not move a board already in view', () => {
+    expect(revealDelta({ left: 16, right: 532 }, v, 16)).toBe(0);
+  });
+
+  it('brings a board on the right in to the right edge', () => {
+    expect(revealDelta({ left: 1080, right: 1596 }, v, 16)).toBe(532);
+  });
+
+  it('brings a board on the left in to the left edge', () => {
+    expect(revealDelta({ left: -516, right: 0 }, v, 16)).toBe(-532);
+  });
+
+  it('moves a half-shown board the rest of the way', () => {
+    expect(revealDelta({ left: 800, right: 1316 }, v, 16)).toBe(252);
+  });
+
+  it('aligns the left edge of a board wider than the space', () => {
+    expect(revealDelta({ left: 100, right: 1200 }, v, 16)).toBe(84);
   });
 });
