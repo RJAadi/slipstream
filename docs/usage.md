@@ -38,6 +38,8 @@ From top to bottom, a board holds:
 
 When a task that needs attention is scrolled out of view, the board shows a marker on that edge, such as "1 alert".
 
+When the main boards don't all fit side by side, a row of chips above them names each one with its task count. Chips for boards in view are filled, and a ring marks a board with overdue or due-soon tasks. Click a chip to bring its board into view; `[` and `]` step one board, and `Shift`+`1`–`9` go to board 1–9. When the names don't fit in the row, the chips show the boards' codes.
+
 ### Sorting
 
 The sort chip opens the sort menu: **ETA**, **Priority**, **ETA + priority** or **Manual**. Tasks are ordered by:
