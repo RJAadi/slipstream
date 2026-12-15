@@ -7,10 +7,11 @@
   bar loads for the spring-open time; a drop there moves the task to it.
 -->
 <script lang="ts">
-  import type { Board, Level } from '@slipstream/shared';
+  import type { Board } from '@slipstream/shared';
   import { effective } from '@slipstream/shared';
   import type { AppState } from '../lib/state.svelte.ts';
   import { drag } from '../dnd/session.svelte.ts';
+  import { ATTENTION_WORDS, boardAttention } from '../board/attention.ts';
   import BoardSub from '../board/BoardSub.svelte';
   import { boardSummary, type ClockOpts } from '../board/when.ts';
   import Icon from '../ui/Icon.svelte';
@@ -27,28 +28,13 @@
 
   let { board, state: app, now, clock, reduced, onopen }: Props = $props();
 
-  const ATTENTION_WORDS = ['', 'something is due soon', 'something needs attention', 'something is overdue'] as const;
-
   const view = $derived(app.boardView(board.id, now));
   const summary = $derived(
     boardSummary(view.active, now, (t) => effective(t, board, app.settings).dueSoonWindowMs)
   );
 
   /** The highest level among the active tasks; it pulses while any task at that level is above what was acknowledged. */
-  const attention = $derived.by(() => {
-    let level: Level = 0;
-    let pulsing = false;
-    for (const task of view.active) {
-      const att = app.attentionOf(task, now);
-      if (att.level > level) {
-        level = att.level;
-        pulsing = att.pulsing;
-      } else if (att.level === level && level > 0) {
-        pulsing ||= att.pulsing;
-      }
-    }
-    return { level, pulsing };
-  });
+  const attention = $derived(boardAttention(view.active, (task) => app.attentionOf(task, now)));
 
   const label = $derived(
     [`${board.name}, standby board, ${summary.count} ${summary.count === 1 ? 'task' : 'tasks'}`, ATTENTION_WORDS[attention.level]]
