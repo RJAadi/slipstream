@@ -9,12 +9,13 @@
  *   primary … tint30 that reaches 3:1 on the dark board).
  * - `--sc-on` the icon on the disc: white, or the ramp's shade50 where white is
  *   under 3:1 (light teal, gold, yellow …).
- * - `--sc-c` the task container: tint50, dark shade40 (for a derived colour
- *   whose shade40 is near black, the first of shade30 and shade20 that isn't,
- *   so the container keeps its hue; navy's lift, an electric blue, is then
- *   held at the approved blue's lightness and chroma).
+ * - `--sc-c` the task container: tint50, dark shade40, as the approved design
+ *   has them. Fluent's darker colours (dark teal, dark blue, navy, plum …) keep
+ *   their own deep shade40 rather than stepping up their ramp, where they would
+ *   land on a lighter neighbour's container. Dark green, whose shade40 sits on
+ *   the approved green's, is the one that takes the step above.
  * - `--sc-cc` the chip on the container: tint60, dark the step above the
- *   container.
+ *   container (navy's held no more colourful than the approved blue's chip).
  * - `--sc-ink` secondary text: shade30, dark tint40 — one step further out
  *   where that is under AA on the container or the chip.
  *
@@ -75,24 +76,22 @@ function readable(candidates: string[], backgrounds: string[]): string {
 
 /** A light disc this close to its own container loses its edge (yellow): it steps down a shade. */
 const DISC_EDGE = 1.5;
-/** A dark container under this luminance reads as black: the hue is left to the disc alone. */
-const DARK_FLOOR = 0.012;
-/** Dark container and chip steps, darkest first. */
-const DARK_CONTAINERS: [SharedStep, SharedStep][] = [
-  ['shade40', 'shade30'],
-  ['shade30', 'shade20'],
-  ['shade20', 'shade10'],
-];
-/** Relative luminance, from the contrast with black ((L + 0.05) / 0.05). */
-const luminance = (hex: string) => contrast(hex, '#000000') * 0.05 - 0.05;
 
 /**
- * A lifted dark container that reads brighter than its approved neighbour:
- * navy's shade30 has twice the approved blue's chroma at the same lightness.
- * Its container and chip are held at that neighbour's OKLCH lightness and
- * chroma, in their own hue, so navy sits with the blues rather than glowing.
+ * A dark chip that would glow on its container: navy's shade30 is the most
+ * colourful dark step (OKLCH chroma 0.139, the largest Helmholtz–Kohlrausch
+ * boost of any), on navy's near-black shade40. It is held no lighter and no
+ * more colourful than the approved blue's chip, in its own hue; in effect its
+ * chroma is trimmed to blue's 0.107, so navy stays the deep one of the blues.
  */
-const DARK_CAP: Partial<Record<FluentColorKey, FluentColorKey>> = { navy: 'blue' };
+const DARK_CHIP_CAP: Partial<Record<FluentColorKey, FluentColorKey>> = { navy: 'blue' };
+
+/**
+ * Derived colours whose shade40 sits within a just-noticeable difference of an
+ * approved set's container take the step above instead: dark green's shade40 is
+ * OKLab 0.019 from the approved green's, its shade30 0.08.
+ */
+const DARK_STEP_UP = new Set<FluentColorKey>(['darkGreen']);
 
 /** `hex` no lighter and no more colourful (OKLCH) than `ceiling`, in its own hue. */
 function capTo(hex: string, ceiling: string): string {
@@ -112,17 +111,9 @@ export function sectorTones(key: FluentColorKey, mode: 'light' | 'dark'): Sector
   }
   const sc = darkDisc(key);
   const scOn = contrast(WHITE, sc) >= GRAPHIC ? WHITE : r.shade50;
-  // The approved sets keep the design's shade40 container; a derived one that near-black goes up until it isn't
-  const pair = approved
-    ? DARK_CONTAINERS[0]
-    : (DARK_CONTAINERS.find(([c]) => luminance(r[c]) >= DARK_FLOOR) ?? DARK_CONTAINERS[DARK_CONTAINERS.length - 1]);
-  let [scC, scCc] = pair.map((step) => r[step]);
-  const cap = DARK_CAP[key];
-  if (cap) {
-    const ceiling = sectorTones(cap, 'dark');
-    scC = capTo(scC, ceiling.scC);
-    scCc = capTo(scCc, ceiling.scCc);
-  }
+  const [scC, chip] = DARK_STEP_UP.has(key) ? [r.shade30, r.shade20] : [r.shade40, r.shade30];
+  const cap = DARK_CHIP_CAP[key];
+  const scCc = cap ? capTo(chip, sectorTones(cap, 'dark').scCc) : chip;
   return { sc, scOn, scC, scCc, scInk: readable([r.tint40, r.tint50, r.tint60], [scC, scCc]) };
 }
 

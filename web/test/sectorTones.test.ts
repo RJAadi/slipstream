@@ -43,36 +43,83 @@ describe('sector tonal sets', () => {
     expect(sectorTones('navy', 'dark').sc).toBe(SHARED_RAMPS.navy.tint30);
   });
 
-  it('a derived light disc stands out from its own container; a derived dark container keeps a trace of its hue', () => {
+  it('a derived light disc stands out from its own container', () => {
     const approved = new Set(['teal', 'lavender', 'magenta', 'lightGreen', 'berry', 'lightTeal', 'brown', 'forest', 'cyan', 'grape', 'green', 'cornflower', 'gold', 'blue', 'purple']);
-    // Relative luminance from the contrast with black: (L + 0.05) / 0.05
-    const luminance = (hex: string) => contrast(hex, '#000000') * 0.05 - 0.05;
     for (const key of FLUENT_COLOR_KEYS.filter((k) => !approved.has(k))) {
       const light = sectorTones(key, 'light');
       expect(contrast(light.sc, light.scC), `${key} light disc on container`).toBeGreaterThanOrEqual(1.5);
-      expect(luminance(sectorTones(key, 'dark').scC), `${key} dark container`).toBeGreaterThanOrEqual(0.012);
     }
-    // Yellow's disc steps down a shade; dark red's container and chip step up one
+    // Yellow's disc steps down a shade
     expect(sectorTones('yellow', 'light').sc).toBe(SHARED_RAMPS.yellow.shade10);
-    expect(sectorTones('darkRed', 'dark')).toMatchObject({ scC: SHARED_RAMPS.darkRed.shade30, scCc: SHARED_RAMPS.darkRed.shade20 });
   });
 
-  it('the lifted navy container reads no brighter than the approved blue: its own hue at blue\'s lightness and chroma', () => {
+  it('every dark container is its own shade40, as the approved design has them, with shade30 as its chip', () => {
+    for (const key of FLUENT_COLOR_KEYS) {
+      const dark = sectorTones(key, 'dark');
+      const r = SHARED_RAMPS[key];
+      // Dark green takes the step above: its shade40 sits on the approved green's
+      const [c, cc] = key === 'darkGreen' ? [r.shade30, r.shade20] : [r.shade40, r.shade30];
+      expect(dark.scC, `${key} container`).toBe(c);
+      if (key !== 'navy') expect(dark.scCc, `${key} chip`).toBe(cc);
+    }
+  });
+
+  describe('sector colours stay apart', () => {
+    // A just-noticeable difference in OKLab, as CSS Color 4 uses
+    const JND = 0.02;
+    const lab = (hex: string) => {
+      const [L, C, H] = hexToOklch(hex);
+      const h = (H * Math.PI) / 180;
+      return [L, C * Math.cos(h), C * Math.sin(h)];
+    };
+    const dE = (a: string, b: string) => Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]));
+    const pairs = FLUENT_COLOR_KEYS.flatMap((a, i) => FLUENT_COLOR_KEYS.slice(i + 1).map((b) => [a, b] as const));
+
+    it('in light, every container and chip is Fluent\'s own tint50 and tint60, so no two sit closer than Fluent has them', () => {
+      for (const key of FLUENT_COLOR_KEYS) {
+        expect(sectorTones(key, 'light')).toMatchObject({ scC: SHARED_RAMPS[key].tint50, scCc: SHARED_RAMPS[key].tint60 });
+      }
+    });
+
+    it('in dark, every pair of containers and of chips is at least a JND apart, but for Fluent\'s own neighbours', () => {
+      // Pairs Fluent itself has within a JND at these steps; their discs tell them apart. A new pair needs a reason here
+      const neighbours: Record<'scC' | 'scCc', string[]> = {
+        scC: ['darkOrange/pumpkin', 'darkTeal/steel', 'cornflower/lavender', 'berry/lilac', 'beige/platinum', 'anchor/charcoal'],
+        scCc: ['beige/platinum', 'anchor/charcoal'],
+      };
+      for (const token of ['scC', 'scCc'] as const) {
+        const close = pairs
+          .filter(([a, b]) => dE(sectorTones(a, 'dark')[token], sectorTones(b, 'dark')[token]) < JND)
+          .map(([a, b]) => `${a}/${b}`);
+        expect(close, token).toEqual(neighbours[token]);
+      }
+    });
+
+    it('keeps Fluent\'s darker colours a JND off their lighter neighbours', () => {
+      for (const [a, b] of [['darkTeal', 'lightTeal'], ['plum', 'hotPink'], ['anchor', 'platinum'], ['navy', 'cornflower'], ['darkBlue', 'blue'], ['darkRed', 'red'], ['darkGreen', 'green']] as const) {
+        expect(dE(sectorTones(a, 'dark').scC, sectorTones(b, 'dark').scC), `${a} / ${b}`).toBeGreaterThanOrEqual(JND);
+      }
+    });
+  });
+
+  it('dark navy is the deep one of the blues: its own shade40, darker than blue and cornflower, with a chip no brighter than blue\'s', () => {
     const navy = sectorTones('navy', 'dark');
     const blue = sectorTones('blue', 'dark');
-    const hue = hexToOklch(SHARED_RAMPS.navy.shade30)[2];
-    // Container, then the chip on it, each held at the approved blue's (OKLCH, to the 8-bit rounding)
-    for (const [mine, theirs] of [[navy.scC, blue.scC], [navy.scCc, blue.scCc]]) {
-      const [L, C, H] = hexToOklch(mine);
-      const [bL, bC] = hexToOklch(theirs);
-      expect(L, mine).toBeLessThanOrEqual(bL + 0.002);
-      expect(C, mine).toBeLessThanOrEqual(bC + 0.002);
-      expect(Math.abs(H - hue), `${mine} keeps navy's hue`).toBeLessThan(3);
-    }
-    // No chroma jump from the container to its chip beyond the approved blue's own step
-    const step = (t: typeof navy) => hexToOklch(t.scCc)[1] - hexToOklch(t.scC)[1];
-    expect(step(navy)).toBeLessThanOrEqual(step(blue) + 0.004);
-    // The disc is navy's own lift, unchanged
+    const cornflower = sectorTones('cornflower', 'dark');
+    const L = (hex: string) => hexToOklch(hex)[0];
+    expect(navy.scC).toBe(SHARED_RAMPS.navy.shade40);
+    expect(L(navy.scC)).toBeLessThan(L(blue.scC) - 0.05);
+    expect(L(navy.scC)).toBeLessThan(L(cornflower.scC) - 0.05);
+    // Its chip is shade30 held at the approved blue chip's lightness and chroma (OKLCH, to the 8-bit rounding), in navy's hue
+    const [cL, cC, cH] = hexToOklch(navy.scCc);
+    const [bL, bC] = hexToOklch(blue.scCc);
+    expect(cL).toBeLessThanOrEqual(bL + 0.002);
+    expect(cC).toBeLessThanOrEqual(bC + 0.002);
+    expect(Math.abs(cH - hexToOklch(SHARED_RAMPS.navy.shade30)[2])).toBeLessThan(3);
+    // Ink reads at AA on both; cornflower and the disc are as they were
+    expect(contrast(navy.scInk, navy.scC)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(navy.scInk, navy.scCc)).toBeGreaterThanOrEqual(4.5);
+    expect(cornflower).toEqual({ sc: '#4f6bed', scOn: '#ffffff', scC: '#182047', scCc: '#2c3c85', scInk: '#c8d1fa' });
     expect(navy.sc).toBe(SHARED_RAMPS.navy.tint30);
   });
 
