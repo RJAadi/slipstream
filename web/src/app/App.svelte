@@ -14,6 +14,7 @@
   import ExposedBanner from './ExposedBanner.svelte';
   import ShortcutSheet from './ShortcutSheet.svelte';
   import BoardsArea from '../board/BoardsArea.svelte';
+  import { boardNav } from '../board/boardNav.ts';
   import Standby from '../standby/Standby.svelte';
   import { standby } from '../standby/standby.svelte.ts';
   import { createDragController, handleDrop } from '../dnd/drag.ts';
@@ -201,6 +202,7 @@
         const task = app.tasksById.get(id);
         if (task && taskKey(shortcut, task, app, { now: time.now, actions })) keepFocus(id);
       },
+      board: (to, focusedBoard) => boardNav(to, focusedBoard),
     });
   });
 

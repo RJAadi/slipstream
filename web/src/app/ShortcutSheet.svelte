@@ -18,6 +18,8 @@
     { keys: ['n'], what: 'New task' },
     { keys: ['/'], what: 'Search' },
     { keys: ['j', 'k'], what: 'Next and previous task' },
+    { keys: ['[', ']'], what: 'Previous and next board' },
+    { keys: ['Shift', '1–9'], what: 'Go to board 1–9' },
     { keys: ['Enter'], what: 'Open the task' },
     { keys: ['Esc'], what: 'Close' },
     { keys: ['l'], what: 'Land' },
@@ -29,7 +31,7 @@
     { keys: ['Shift', 'F10'], what: 'Task actions (or the Menu key)' },
     { keys: ['?'], what: 'This list' },
   ];
-  const JOIN: Record<string, string> = { 'j k': '/', '1 4': '–', 'Shift F10': '+' };
+  const JOIN: Record<string, string> = { 'j k': '/', '[ ]': '/', 'Shift 1–9': '+', '1 4': '–', 'Shift F10': '+' };
 </script>
 
 <Dialog labelledby="shortcut-sheet-title" width={440} {reduced} {onclose}>

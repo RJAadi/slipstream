@@ -230,6 +230,8 @@ These work when no text field, menu or dialog has focus. Task keys act on the fo
 | `j` / `k` | Next / previous task, across boards |
 | `↓` / `↑` | Next / previous task on the same board |
 | `Home` / `End` | First / last task on the board |
+| `[` / `]` | Previous / next main board |
+| `Shift`+`1`–`9` | Main board 1–9 (where Shift and a digit type `1`–`4`, `/` or `?`, those keep their meaning) |
 | `Enter` or `Space` | Open the task's card |
 | `l` | Land (not on a landed task) |
 | `h` | Hold for 1 h (not on a landed task) |

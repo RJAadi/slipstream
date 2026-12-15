@@ -7,7 +7,7 @@ vi.mock('../src/lib/api.ts', async (importOriginal) => {
 });
 
 import { api } from '../src/lib/api.ts';
-import { installShortcuts, keepFocus, shortcutFor, type ShortcutHost } from '../src/lib/keyboard.ts';
+import { installShortcuts, keepFocus, shortcutFor, type KeyLike, type ShortcutHost } from '../src/lib/keyboard.ts';
 import { AppState } from '../src/lib/state.svelte.ts';
 import { taskActions } from '../src/lib/actions.ts';
 import { taskKey } from '../src/menu/taskMenu.ts';
@@ -25,6 +25,7 @@ function host(over: Partial<ShortcutHost> = {}): ShortcutHost & Record<string, R
     search: vi.fn(),
     help: vi.fn(),
     task: vi.fn(),
+    board: vi.fn(() => null),
     ...over,
   } as never;
 }
@@ -32,13 +33,13 @@ function host(over: Partial<ShortcutHost> = {}): ShortcutHost & Record<string, R
 /** Two boards of strips, built the way the board renders them. */
 function boards(): void {
   document.body.innerHTML = `
-    <section class="board" id="ops">
+    <section class="board" id="ops" data-board-id="ops">
       <div class="task" data-id="a"><button class="t-hit">a</button></div>
       <div class="task" data-id="b"><button class="t-hit">b</button></div>
       <ol hidden><li><div class="task" data-id="held"><button class="t-hit">held</button></div></li></ol>
       <div class="task" data-id="c"><button class="t-hit">c</button></div>
     </section>
-    <section class="board" id="home">
+    <section class="board" id="home" data-board-id="home">
       <div class="task" data-id="d"><button class="t-hit">d</button></div>
     </section>
     <input id="field" /><textarea id="area"></textarea><select id="pick"><option>x</option></select>
@@ -249,6 +250,104 @@ describe('keyboard shortcuts', () => {
     expect(app.tasksById.get('b')!.trashedAt).not.toBeNull();
     expect(app.snack?.action?.label).toBe('Undo');
     await vi.waitFor(() => expect(trash).toHaveBeenCalledWith('b'));
+    stop();
+  });
+});
+
+describe('board keys', () => {
+  const k = (key: string, code: string, mods: Partial<KeyLike> = {}) => shortcutFor({ key, code, ...mods });
+
+  it('Shift and a digit jump to main board N, read from the physical key', () => {
+    expect(k('#', 'Digit3', { shiftKey: true })).toEqual({ kind: 'board', index: 2 });
+    expect(k('!', 'Digit1', { shiftKey: true })).toEqual({ kind: 'board', index: 0 });
+    expect(k('(', 'Digit9', { shiftKey: true })).toEqual({ kind: 'board', index: 8 });
+    expect(k(')', 'Digit0', { shiftKey: true })).toBeNull();
+  });
+
+  it('keys that already mean something keep it', () => {
+    // AZERTY types the digits with Shift: 1–4 stay priority, 5–9 jump
+    expect(k('1', 'Digit1', { shiftKey: true })).toEqual({ kind: 'priority', priority: 0 });
+    expect(k('5', 'Digit5', { shiftKey: true })).toEqual({ kind: 'board', index: 4 });
+    // German: Shift+7 is /; Russian: Shift+7 is ?
+    expect(k('/', 'Digit7', { shiftKey: true })).toEqual({ kind: 'search' });
+    expect(k('?', 'Digit7', { shiftKey: true })).toEqual({ kind: 'help' });
+    expect(k('3', 'Digit3')).toEqual({ kind: 'priority', priority: 2 });
+  });
+
+  it('[ and ] step, with Alt (Mac Option) or AltGr (Ctrl+Alt) too, but not with Ctrl alone or Meta', () => {
+    expect(k('[', 'BracketLeft')).toEqual({ kind: 'boardStep', dir: -1 });
+    expect(k(']', 'BracketRight')).toEqual({ kind: 'boardStep', dir: 1 });
+    expect(k('[', 'Digit5', { altKey: true })).toEqual({ kind: 'boardStep', dir: -1 });
+    expect(k(']', 'Digit9', { ctrlKey: true, altKey: true })).toEqual({ kind: 'boardStep', dir: 1 });
+    expect(k('[', 'BracketLeft', { ctrlKey: true })).toBeNull();
+    expect(k('[', 'BracketLeft', { metaKey: true })).toBeNull();
+    expect(k('#', 'Digit3', { shiftKey: true, ctrlKey: true })).toBeNull();
+    expect(k('#', 'Digit3', { shiftKey: true, altKey: true })).toBeNull();
+  });
+
+  it('asks the host to jump, and moves focus to the board jumped to when the old one leaves the view', () => {
+    boards();
+    const home = document.getElementById('home')!;
+    const h = host({ board: vi.fn(() => ({ board: home, keepsFocus: false })) });
+    const stop = installShortcuts(h);
+    hit('a').focus();
+    const e = press('#', { code: 'Digit3', shiftKey: true });
+    expect(h.board).toHaveBeenCalledWith({ kind: 'board', index: 2 }, document.getElementById('ops'));
+    expect(e.defaultPrevented).toBe(true);
+    expect(focusedId()).toBe('d');
+    stop();
+  });
+
+  it('leaves focus where it is when the focused board stays in view, or when no strip had focus', () => {
+    boards();
+    const home = document.getElementById('home')!;
+    let keepsFocus = true;
+    const h = host({ board: vi.fn(() => ({ board: home, keepsFocus })) });
+    const stop = installShortcuts(h);
+    hit('a').focus();
+    press(']', { code: 'BracketRight' });
+    expect(h.board).toHaveBeenCalledWith({ kind: 'boardStep', dir: 1 }, document.getElementById('ops'));
+    expect(focusedId()).toBe('a');
+
+    keepsFocus = false;
+    hit('a').blur();
+    press(']', { code: 'BracketRight' });
+    expect(h.board).toHaveBeenLastCalledWith({ kind: 'boardStep', dir: 1 }, null);
+    expect(document.activeElement).toBe(document.body);
+    stop();
+  });
+
+  it('does nothing while a card is open or a field is typed in, and lets the key through when there is nothing to do', () => {
+    boards();
+    let open = true;
+    const h = host({ cardOpen: () => open });
+    const stop = installShortcuts(h);
+    press('#', { code: 'Digit3', shiftKey: true });
+    expect(h.board).not.toHaveBeenCalled();
+
+    open = false;
+    const field = document.getElementById('field')!;
+    field.focus();
+    press('#', { code: 'Digit3', shiftKey: true }, field);
+    expect(h.board).not.toHaveBeenCalled();
+
+    field.blur();
+    const e = press('[', { code: 'BracketLeft' });
+    expect(h.board).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(false);
+    stop();
+  });
+
+  it("j and k from a focused switcher chip start on that chip's board", () => {
+    boards();
+    document.body.insertAdjacentHTML('beforeend', '<nav><button class="bsw-chip" data-board-id="home">Home</button></nav>');
+    const stop = installShortcuts(host());
+    document.querySelector<HTMLElement>('.bsw-chip')!.focus();
+    press('j');
+    expect(focusedId()).toBe('d');
+    document.querySelector<HTMLElement>('.bsw-chip')!.focus();
+    press('k');
+    expect(focusedId()).toBe('d');
     stop();
   });
 });

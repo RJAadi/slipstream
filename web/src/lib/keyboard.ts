@@ -3,6 +3,10 @@
  * `j`/`k` next and previous task, `Enter` open, `Esc` close, `l` land, `h` hold
  * 1 h, `p` pin, `1`–`4` priority, `a` acknowledge, `Delete` move to trash,
  * `?` the shortcut sheet; the Menu key or Shift+F10 opens a strip's menu.
+ * `[` / `]` step one main board and Shift+1–9 bring main board N into view
+ * (boardNav.ts). Shift+digit is read from the physical key, after the keys
+ * that already mean something on layouts that type them with Shift (`1`–`4`
+ * on AZERTY, `/` and `?` on German or Russian), which keep their meaning.
  *
  * They are off while a field is being typed in, and inside a menu or dialog
  * (the task card is one), which handle their own keys; `Enter` and `Esc` are
@@ -16,6 +20,7 @@
 
 import { tick } from 'svelte';
 import type { Id, Priority } from '@slipstream/shared';
+import type { BoardJump, BoardShortcut } from '../board/boardNav.ts';
 
 export type Shortcut =
   | { kind: 'new' }
@@ -29,6 +34,7 @@ export type Shortcut =
   | { kind: 'up' }
   | { kind: 'first' }
   | { kind: 'last' }
+  | BoardShortcut
   | TaskShortcut;
 
 /** A shortcut for the task on the focused strip. */
@@ -43,6 +49,8 @@ export type TaskShortcut =
 
 export interface KeyLike {
   key: string;
+  /** The physical key (`Digit3`), for Shift+digit whatever the layout types. */
+  code?: string;
   shiftKey?: boolean;
   ctrlKey?: boolean;
   metaKey?: boolean;
@@ -70,13 +78,18 @@ const KEYS: Record<string, Shortcut> = {
 
 /** The shortcut a key press means, or null when it is the browser's (or nobody's). */
 export function shortcutFor(e: KeyLike): Shortcut | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.metaKey) return null;
   const key = e.key;
+  // [ and ] come with AltGr (Ctrl+Alt on Windows) or Option (Alt on a Mac) on some layouts
+  if ((key === '[' || key === ']') && !(e.ctrlKey && !e.altKey)) return { kind: 'boardStep', dir: key === '[' ? -1 : 1 };
+  if (e.ctrlKey || e.altKey) return null;
   if (key === 'F10' && e.shiftKey) return { kind: 'menu' };
   // Punctuation and digits come with Shift on some layouts
   if (key === '?') return { kind: 'help' };
   if (key === '/') return { kind: 'search' };
   if (/^[1-4]$/.test(key)) return { kind: 'priority', priority: (Number(key) - 1) as Priority };
+  const digit = e.shiftKey ? /^Digit([1-9])$/.exec(e.code ?? '') : null;
+  if (digit) return { kind: 'board', index: Number(digit[1]) - 1 };
   if (e.shiftKey) return null;
   if (key in KEYS) return KEYS[key];
   // A capital without Shift is caps lock
@@ -109,11 +122,18 @@ function find(id: Id | null, doc: Document): HTMLElement | null {
   return id === null ? null : (strips(doc).find((s) => s.dataset.id === id) ?? null);
 }
 
-function focusStrip(strip: HTMLElement | undefined): boolean {
+function focusStrip(strip: HTMLElement | undefined, preventScroll = false): boolean {
   const hit = strip?.querySelector<HTMLElement>('.t-hit');
   if (!hit) return false;
-  hit.focus();
+  hit.focus({ preventScroll });
   return true;
+}
+
+/** The board of the switcher chip that has focus (BoardSwitcher), if one has. */
+function chipBoard(doc: Document): HTMLElement | null {
+  const id = doc.activeElement?.closest<HTMLElement>('.bsw-chip[data-board-id]')?.dataset.boardId;
+  if (!id) return null;
+  return Array.from(doc.querySelectorAll<HTMLElement>('section.board[data-board-id]')).find((b) => b.dataset.boardId === id) ?? null;
 }
 
 function nothingFocused(doc: Document): boolean {
@@ -124,6 +144,9 @@ function nothingFocused(doc: Document): boolean {
 /** The strip a focus move lands on, from `from` (null: nothing focused yet). */
 function moveFrom(from: HTMLElement | null, kind: Shortcut['kind'], doc: Document): HTMLElement | undefined {
   if (kind === 'next' || kind === 'prev') {
+    // From a switcher chip: that chip's board, where the click just brought the row
+    const board = from ? null : chipBoard(doc);
+    if (board) return strips(board)[0];
     const list = strips(doc);
     const i = from ? list.indexOf(from) : -1;
     if (i < 0) return list[0];
@@ -146,6 +169,8 @@ export interface ShortcutHost {
   help(): void;
   /** A shortcut for the task on the focused strip. */
   task(shortcut: TaskShortcut, id: Id, strip: HTMLElement): void;
+  /** `[` / `]` and Shift+1–9: bring a main board into view (boardNav.ts). */
+  board(to: BoardShortcut, focusedBoard: HTMLElement | null): BoardJump | null;
 }
 
 /** Listen for the shortcuts; returns the function that stops listening. */
@@ -182,6 +207,14 @@ export function installShortcuts(host: ShortcutHost, doc: Document = document): 
     if (kind === 'new' || kind === 'search' || kind === 'help') {
       e.preventDefault();
       host[kind === 'new' ? 'newTask' : kind]();
+      return;
+    }
+    if (kind === 'board' || kind === 'boardStep') {
+      const jump = host.board(shortcut, focused?.closest<HTMLElement>('section.board') ?? null);
+      if (!jump) return;
+      e.preventDefault();
+      // The focused strip's board scrolls away: carry on from the board brought in, without cutting the scroll short
+      if (focused && !jump.keepsFocus) focusStrip(strips(jump.board)[0], true);
       return;
     }
     // Task keys need a strip that visibly has focus
