@@ -28,20 +28,29 @@
 
   let { boards, seen, state: app, now, reduced, onpick }: Props = $props();
 
+  // ---- Names or codes (read from the hidden copy below), and the row's own overflow ----
+  let nav = $state<HTMLElement>();
+  let copy = $state<HTMLElement>();
+  let codes = $state(false);
+  let off = $state<'before' | 'after' | 'both' | undefined>();
+
   const chips = $derived(
     boards.map((board, i) => {
       const view = app.boardView(board.id, now);
       const count = boardTaskCount(view);
       const att = boardAttention(view.active, (task) => app.attentionOf(task, now));
       const inView = seen.has(board.id);
+      const code = board.code?.trim() || null;
+      // The code a chip shows in codes mode is in its name too, so voice control can say what it sees
+      const named = codes && code ? `${board.name} (${code})` : board.name;
       return {
         board,
-        code: board.code?.trim() || null,
+        code,
         count,
         inView,
         level: att.level,
         pulsing: !inView && att.pulsing && !reduced,
-        label: [`${board.name}, ${count} ${count === 1 ? 'task' : 'tasks'}, ${inView ? 'in view' : 'out of view'}`, ATTENTION_WORDS[att.level]]
+        label: [`${named}, ${count} ${count === 1 ? 'task' : 'tasks'}, ${inView ? 'in view' : 'out of view'}`, ATTENTION_WORDS[att.level]]
           .filter(Boolean)
           .join(', '),
         title: i < 9 ? `${board.name} (Shift+${i + 1})` : board.name,
@@ -49,11 +58,6 @@
     })
   );
 
-  // ---- Names or codes, and the row's own overflow ----
-  let nav = $state<HTMLElement>();
-  let copy = $state<HTMLElement>();
-  let codes = $state(false);
-  let off = $state<'before' | 'after' | 'both' | undefined>();
 
   /** A side of the row with chips scrolled out of it (even the codes don't fit) fades. */
   function edges() {
@@ -106,7 +110,11 @@
         data-pulsing={c.pulsing ? '' : null}
         aria-label={c.label}
         title={c.title}
-        onclick={() => onpick(i)}
+        onclick={(e) => {
+          // Safari and Firefox on a Mac don't focus a clicked button: j and k go on from the chip's board
+          e.currentTarget.focus({ preventScroll: true });
+          onpick(i);
+        }}
       >
         <span class="bsw-label" class:is-code={codes && c.code} class:is-cut={codes && !c.code}>{codes ? (c.code ?? c.board.name) : c.board.name}</span>
         <span class="bsw-n">{c.count}</span>
@@ -200,6 +208,11 @@
 
   .bsw-chip:focus-visible {
     outline-offset: 4px;
+  }
+
+  /* Under a dragged task the row doesn't react: the chips aren't drop targets */
+  :global(body.is-dragging) .bsw-chip {
+    --sl: 0%;
   }
 
   .bsw[data-mode='codes'] .bsw-chip {

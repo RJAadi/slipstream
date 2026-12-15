@@ -195,6 +195,26 @@ test.describe('at 1080×1920, more cases', () => {
     const last = nav(page).locator('.bsw-chip').last();
     expect(await last.locator('.bsw-label').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expect(last).toHaveAttribute('aria-label', new RegExp(`^${escapeRe(long)}, `));
+    // The code a chip shows is in its name, so voice control can say it
+    await expect(nav(page).locator('.bsw-chip').first()).toHaveAttribute('aria-label', /^Operations: incidents, changes and on-call \(OPS\), \d+ tasks?, /);
+  });
+
+  test('j after a click that leaves focus where it was (Safari and Firefox on a Mac) still goes on to the chip\'s board', async ({ page, api }) => {
+    await api.loadDemo();
+    await openBoard(page);
+    // A click event with no focus change, as those browsers give a button
+    await chip(page, 'Learning').dispatchEvent('click');
+    await fullyInRow(page, 'Learning');
+    await page.keyboard.press('j');
+    expect(await focusedBoard(page)).toBe('Learning');
+  });
+
+  test('chips don\'t react under a dragged task', async ({ page, api }) => {
+    await api.loadDemo();
+    await openBoard(page);
+    await page.evaluate(() => document.body.classList.add('is-dragging'));
+    await chip(page, 'Learning').hover();
+    expect(await chip(page, 'Learning').evaluate((el) => getComputedStyle(el).getPropertyValue('--sl').trim())).toBe('0%');
   });
 
   test('with a standby board open, the switcher still lists the main boards and jumps', async ({ page, api }) => {
