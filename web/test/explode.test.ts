@@ -3,12 +3,17 @@ import type { FieldDef, Task } from '@slipstream/shared';
 import { chipSegment, faceChips } from '../src/board/face.ts';
 import { cardTiles } from '../src/card/tiles.ts';
 import {
+  CLOSE_FADE_MS,
   EXPLODE_MS,
   cardFrame,
   cardTop,
   coverTime,
+  emphasizedAt,
   insetClip,
   planExplode,
+  shownClip,
+  shownPart,
+  travelFrames,
   type Box,
 } from '../src/card/explode.ts';
 
@@ -109,6 +114,100 @@ describe('explode', () => {
     const near = coverTime(strip, card, box(270, 200, 100, 100), 0);
     const far = coverTime(strip, card, box(270, 600, 100, 100), 0);
     expect(far).toBeGreaterThan(near);
+  });
+
+  it('walks the emphasized curve by time', () => {
+    expect(emphasizedAt(0)).toBe(0);
+    expect(emphasizedAt(1)).toBe(1);
+    // cubic-bezier(0.2, 0, 0, 1) has done most of its move by half time, and about 97 % of it by 72.5 %
+    expect(emphasizedAt(0.5)).toBeGreaterThan(0.85);
+    expect(emphasizedAt(1 - CLOSE_FADE_MS / EXPLODE_MS)).toBeCloseTo(0.97, 2);
+    expect(emphasizedAt(0.3)).toBeLessThan(emphasizedAt(0.31));
+  });
+
+  describe('what of a tile shows at rest', () => {
+    // A card scrolled down at 1440×700: its scrollport, the scrolled head's band and the footer's
+    const view = { top: 20, bottom: 680 };
+    const head = box(250, 20, 930, 70);
+    const foot = box(250, 615, 930, 65);
+    const bands = [head, foot];
+
+    it('is all of a tile clear of the bands', () => {
+      expect(shownPart(box(270, 100, 400, 200), view, bands)).toEqual({ top: 0, bottom: 0 });
+      expect(shownPart(box(270, 100, 400, 200), view, [])).toEqual({ top: 0, bottom: 0 });
+    });
+
+    it('is nothing for a tile wholly under the head band, or scrolled out of view', () => {
+      // Scrolled up past the card's top: the 60 px left in the scrollport sit under the head
+      expect(shownPart(box(270, -35, 436, 115), view, bands)).toBeNull();
+      expect(shownPart(box(270, -300, 436, 115), view, bands)).toBeNull();
+      expect(shownPart(box(270, 640, 436, 100), view, bands)).toBeNull();
+      expect(shownPart(box(270, 800, 436, 100), view, bands)).toBeNull();
+    });
+
+    it('trims a tile partly under a band from that side', () => {
+      expect(shownPart(box(270, 60, 436, 200), view, bands)).toEqual({ top: 30, bottom: 0 });
+      expect(shownPart(box(270, 523, 666, 120), view, bands)).toEqual({ top: 0, bottom: 28 });
+    });
+
+    it('lets a transparent head (not scrolled) count as no band', () => {
+      expect(shownPart(box(270, 60, 436, 200), view, [foot])).toEqual({ top: 0, bottom: 0 });
+    });
+
+    it('trims a tall tile from both sides, and clamps to the scrollport where there is no band', () => {
+      expect(shownPart(box(270, 40, 436, 700), view, bands)).toEqual({ top: 50, bottom: 125 });
+      expect(shownPart(box(270, 0, 436, 700), view, [])).toEqual({ top: 20, bottom: 20 });
+    });
+
+    it('counts a sliver of half a pixel or less as nothing, and a band a sub-pixel off the edge as on it', () => {
+      expect(shownPart(box(270, -35, 436, 125.4), view, bands)).toBeNull();
+      expect(shownPart(box(270, -35, 436, 126), view, bands)).toEqual({ top: 125, bottom: 0 });
+      expect(shownPart(box(270, 60, 436, 200), view, [box(250, 20.4, 930, 69.6)])).toEqual({ top: 30, bottom: 0 });
+    });
+
+    it('ignores a band beside the tile', () => {
+      expect(shownPart(box(270, 60, 436, 200), view, [box(800, 20, 100, 70)])).toEqual({ top: 0, bottom: 0 });
+    });
+
+    it('clips to the shown part with square corners where it was cut', () => {
+      expect(shownClip({ top: 30, bottom: 0 }, '20px')).toBe('inset(30px 0px 0px 0px round 0px 0px 20px 20px)');
+      expect(shownClip({ top: 0, bottom: 28 }, '20px')).toBe('inset(0px 0px 28px 0px round 20px 20px 0px 0px)');
+    });
+
+    it('moves the cuts against the tile, so they stay at the bands', () => {
+      // 10 px down: the head's cut is 10 px less into the tile, the footer's 10 px more; never below 0
+      expect(shownClip({ top: 30, bottom: 28 }, '20px', 10)).toBe('inset(20px 0px 38px 0px round 0px 0px 0px 0px)');
+      expect(shownClip({ top: 30, bottom: 0 }, '20px', -5)).toBe('inset(35px 0px 0px 0px round 0px 0px 20px 20px)');
+      expect(shownClip({ top: 4, bottom: 0 }, '20px', 10)).toBe('inset(0px 0px 0px 0px round 0px 0px 20px 20px)');
+    });
+  });
+
+  describe('a tile\'s travel keyframes', () => {
+    const t = { dx: -400, dy: 300, clipFrom: 'inset(0px 200px 60px 0px round 8px)', clipTo: 'inset(0px 0px 0px 0px round 20px)' };
+
+    it('are the plain move when all of the tile shows', () => {
+      const plain = [
+        { transform: 'translate(-400px, 300px)', clipPath: t.clipFrom },
+        { transform: 'translate(0px, 0px)', clipPath: t.clipTo },
+      ];
+      expect(travelFrames(t)).toEqual(plain);
+      expect(travelFrames(t, { top: 0, bottom: 0 }, '20px')).toEqual(plain);
+    });
+
+    it('hold the cut at the band for the close\'s first 110 ms, on the same path', () => {
+      const shown = { top: 30, bottom: 0 };
+      const frames = travelFrames(t, shown, '20px');
+      const p = emphasizedAt(1 - CLOSE_FADE_MS / EXPLODE_MS);
+      expect(frames).toHaveLength(3);
+      expect(frames[1].offset).toBeCloseTo(p, 9);
+      // On the straight line from the strip spot to the tile, as far along as the plain move is at p
+      const [x, y] = /translate\((.+)px, (.+)px\)/.exec(String(frames[1].transform))!.slice(1).map(Number);
+      expect(x).toBeCloseTo(-400 * (1 - p), 6);
+      expect(y).toBeCloseTo(300 * (1 - p), 6);
+      // At rest the cut is the shown part's; at p it has moved up by the tile's way down, so it stays at the band
+      expect(frames[2]).toEqual({ transform: 'translate(0px, 0px)', clipPath: shownClip(shown, '20px') });
+      expect(frames[1].clipPath).toBe(shownClip(shown, '20px', y));
+    });
   });
 
   it('centres the card and caps its width', () => {

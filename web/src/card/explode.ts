@@ -14,6 +14,10 @@
  *   earliest, then +14 ms each) and rise 10 px over 240 ms decelerate; the head
  *   and footer fade in over 200 ms (160 ms at the earliest);
  * - closing cancels the fade-ins to a 110 ms fade-out and reverses the rest;
+ * - closing a card that scrolls, only what shows at rest flies: a tile wholly
+ *   under the scrolled head's band or the footer's (or scrolled out of view)
+ *   is hidden at once while the band still covers it, and a tile partly under
+ *   one flies with that part clipped off until the band has faded;
  * - reduced motion replaces all of it with a 150 ms fade.
  *
  * The pure planning helpers are exported for tests; `openCard` and `closeCard`
@@ -23,8 +27,13 @@
 export const EXPLODE_MS = 400;
 export const LIFT_MS = 110;
 export const REDUCED_MS = 150;
+/** Closing, the head, the footer and the tiles without a strip counterpart fade out over this. */
+export const CLOSE_FADE_MS = 110;
 
 const EMPH = 'cubic-bezier(0.2, 0, 0, 1)';
+/** EMPH's time (x) and progress (y) at its curve parameter u, for the planning helpers. */
+const emphX = (u: number) => 3 * (1 - u) * (1 - u) * u * 0.2 + u * u * u;
+const emphY = (u: number) => 3 * (1 - u) * u * u + u * u * u;
 const DECEL = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 const FADE_OUT = 'cubic-bezier(0.3, 0, 1, 1)';
 const CARD_RADIUS = '28px';
@@ -107,13 +116,94 @@ export function coverTime(S: Box, C: Box, B: Box, pad = 0, duration = EXPLODE_MS
     need(S.bottom, C.bottom, B.bottom + pad, false),
     need(S.right, C.right, B.right, false)
   );
-  // Walk cubic-bezier(0.2, 0, 0, 1) until its progress reaches p
+  // Walk EMPH until its progress reaches p
   for (let u = 0; u <= 1; u += 0.002) {
-    const x = 3 * (1 - u) * (1 - u) * u * 0.2 + u * u * u;
-    const y = 3 * (1 - u) * u * u + u * u * u;
+    const x = emphX(u);
+    const y = emphY(u);
     if (y >= p) return x * duration;
   }
   return duration;
+}
+
+/** EMPH's progress a fraction `x` of the way through its time. */
+export function emphasizedAt(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const u = (lo + hi) / 2;
+    if (emphX(u) < x) lo = u;
+    else hi = u;
+  }
+  return emphY((lo + hi) / 2);
+}
+
+/**
+ * Where a tile's move stands once the close's first CLOSE_FADE_MS are over:
+ * played backwards, the forward move's progress at that point (about 0.97).
+ */
+const CLOSE_FADE_PROGRESS = emphasizedAt(1 - CLOSE_FADE_MS / EXPLODE_MS);
+
+/** How far in from a tile's top and bottom edges the part that shows begins and ends. */
+export interface Shown {
+  top: number;
+  bottom: number;
+}
+
+/** Sub-pixel slack for edges that meet (a stuck band and the scrollport, a sliver of a tile). */
+const EDGE_SLACK = 0.5;
+
+/**
+ * The part of a tile that shows in a card at rest: inside the card's scrollport
+ * `view` and not under an opaque band (the scrolled head, the footer). The bands
+ * sit at the scrollport's edges, so each trims the shown part from its own side.
+ * Null when none of the tile shows.
+ */
+export function shownPart(tile: Box, view: Pick<Box, 'top' | 'bottom'>, bands: readonly Box[]): Shown | null {
+  let top = Math.max(tile.top, view.top);
+  let bottom = Math.min(tile.bottom, view.bottom);
+  for (const b of bands) {
+    if (b.right <= tile.left || b.left >= tile.right) continue;
+    if (b.top <= top + EDGE_SLACK && b.bottom > top) top = b.bottom;
+    if (b.bottom >= bottom - EDGE_SLACK && b.top < bottom) bottom = b.top;
+  }
+  if (bottom - top <= EDGE_SLACK) return null;
+  return { top: top - tile.top, bottom: tile.bottom - bottom };
+}
+
+/**
+ * A clip-path showing only the shown part, its corners square where it was cut.
+ * With the tile moved `shift` px down from its place, the cuts move the other
+ * way, so they stay where the bands' edges are.
+ */
+export function shownClip(s: Shown, radius: string, shift = 0): string {
+  const top = s.top > 0 ? Math.max(0, s.top - shift) : 0;
+  const bottom = s.bottom > 0 ? Math.max(0, s.bottom + shift) : 0;
+  const topR = s.top > 0 ? '0px' : radius;
+  const bottomR = s.bottom > 0 ? '0px' : radius;
+  return `inset(${top}px 0px ${bottom}px 0px round ${topR} ${topR} ${bottomR} ${bottomR})`;
+}
+
+/**
+ * A tile's keyframes from its strip spot to its place. Given a tile that shows
+ * only in part at rest (closing), the rest of it stays clipped off at the card's
+ * bands for the close's first CLOSE_FADE_MS, while they fade. Played backwards,
+ * those are the forward move's last stretch, from CLOSE_FADE_PROGRESS to the
+ * end: the move and the cuts are both linear in progress there, so the cuts
+ * hold still while the tile starts to move. The path is the same; only the
+ * clip changes.
+ */
+export function travelFrames(t: Pick<TravelPlan, 'dx' | 'dy' | 'clipFrom' | 'clipTo'>, shown?: Shown, radius = '0px'): Keyframe[] {
+  const start = { transform: `translate(${t.dx}px, ${t.dy}px)`, clipPath: t.clipFrom };
+  if (!shown || (shown.top <= 0 && shown.bottom <= 0)) return [start, { transform: 'translate(0px, 0px)', clipPath: t.clipTo }];
+  const p = CLOSE_FADE_PROGRESS;
+  const [x, y] = [t.dx * (1 - p), t.dy * (1 - p)];
+  return [
+    start,
+    { transform: `translate(${x}px, ${y}px)`, clipPath: shownClip(shown, radius, y), offset: p },
+    { transform: 'translate(0px, 0px)', clipPath: shownClip(shown, radius) },
+  ];
 }
 
 /** The card's width, left edge and height cap in a viewport. */
@@ -272,28 +362,54 @@ function waitAll(anims: Animation[], fallbackMs: number): Promise<void> {
 interface Moves {
   travel: Animation[];
   anims: Animation[];
-  /** Targets without a counterpart, and the chrome, with the delay at which each is covered. */
-  rest: { el: HTMLElement; delay: number; rise: boolean }[];
+  /**
+   * Targets without a counterpart, and the chrome: what fades in on the open
+   * (from `delay`, rising with `rise`) and out on the close. Built for closing,
+   * a tile's entry also says what of it shows at rest (`shown`, null for
+   * nothing), and the travelling tiles that don't show at all join them, with
+   * no delay or rise: only the close reads those.
+   */
+  rest: { el: HTMLElement; delay: number; rise: boolean; shown?: Shown | null }[];
   ghostEls: HTMLElement[];
   longest: number;
+}
+
+/** Measure what of each tile shows at rest, from its rect: the card's scrollport and its opaque bands. */
+function restView(card: HTMLElement, cRect: Box): (el: HTMLElement, rect: Box) => Shown | null | undefined {
+  const top = cRect.top + card.clientTop;
+  const view = { top, bottom: top + card.clientHeight };
+  const bands = Array.from(card.querySelectorAll<HTMLElement>('[data-chrome]'))
+    .filter((el) => {
+      const bg = getComputedStyle(el).backgroundColor;
+      return bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)';
+    })
+    .map((el) => toBox(el.getBoundingClientRect()));
+  // Only tiles pass under the bands; the sector button rides above the head
+  return (el, rect) => (el.classList.contains('tile') ? shownPart(rect, view, bands) : undefined);
 }
 
 /**
  * Build the open animations from the strip's current rect to the card's current
  * rect. The fade-ins of the uncovered tiles are left to the caller: opening plays
- * them, closing replaces them with a fade-out.
+ * them, closing replaces them with a fade-out. Built for `closing`, they also
+ * keep what doesn't show at rest from showing while the head and footer fade
+ * (see `rest`).
  */
 function buildMoves(
   source: { rect: Box; radius: string; background: string; segments: Map<string, SegmentSource & { el: HTMLElement }> },
   card: HTMLElement,
   parts: CardParts,
-  opts: OpenOptions
+  opts: OpenOptions,
+  closing = false
 ): Moves {
   const vw = innerWidth;
   const vh = innerHeight;
   const cRect = toBox(card.getBoundingClientRect());
   const targetEls = Array.from(card.querySelectorAll<HTMLElement>('[data-k]'));
   const targets = targetEls.map((el) => ({ k: el.dataset.k!, rect: toBox(el.getBoundingClientRect()), radius: radiusOf(el) }));
+  // Everything is measured at rest, before the first animation moves anything
+  const shownOf = closing ? restView(card, cRect) : null;
+  const atRest = new Map(targetEls.map((el, i) => [el, { radius: targets[i].radius, shown: shownOf?.(el, targets[i].rect) }]));
   const plan = planExplode({
     strip: source.rect,
     stripRadius: source.radius,
@@ -329,23 +445,21 @@ function buildMoves(
     const el = byK.get(t.k)!;
     const timing = { duration: EXPLODE_MS, delay: t.delay, easing: EMPH, fill: 'both' as const };
     longest = Math.max(longest, EXPLODE_MS + t.delay);
-    travel.push(
-      el.animate(
-        [
-          { transform: `translate(${t.dx}px, ${t.dy}px)`, clipPath: t.clipFrom },
-          { transform: 'translate(0px, 0px)', clipPath: t.clipTo },
-        ],
-        timing
-      )
-    );
-    const inner = el.querySelector<HTMLElement>(':scope > .tile-in');
-    if (inner) {
-      anims.push(
-        inner.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1, offset: 0.6 }, { opacity: 1 }], {
-          ...timing,
-          easing: 'linear',
-        })
-      );
+    const { shown, radius } = atRest.get(el)!;
+    if (shown === null) {
+      // Nothing of it shows at rest: it stays out of the flight (its ghost still rides to the strip)
+      rest.push({ el, delay: 0, rise: false, shown });
+    } else {
+      travel.push(el.animate(travelFrames(t, shown, radius), timing));
+      const inner = el.querySelector<HTMLElement>(':scope > .tile-in');
+      if (inner) {
+        anims.push(
+          inner.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1, offset: 0.6 }, { opacity: 1 }], {
+            ...timing,
+            easing: 'linear',
+          })
+        );
+      }
     }
 
     const src = source.segments.get(t.k)!;
@@ -379,7 +493,10 @@ function buildMoves(
     );
   }
 
-  for (const f of plan.fades) rest.push({ el: byK.get(f.k)!, delay: f.delay, rise: true });
+  for (const f of plan.fades) {
+    const el = byK.get(f.k)!;
+    rest.push({ el, delay: f.delay, rise: true, shown: atRest.get(el)!.shown });
+  }
   for (const el of Array.from(card.querySelectorAll<HTMLElement>('[data-chrome]'))) {
     rest.push({ el, delay: Math.max(160, coverTime(source.rect, cRect, toBox(el.getBoundingClientRect()), 0)), rise: false });
   }
@@ -496,11 +613,17 @@ export function closeCard(
   to: HTMLElement | Origin | null,
   opts: { fade?: boolean } = {}
 ): Promise<void> {
-  const fadeOut = (els: HTMLElement[]) => {
-    for (const el of els) {
-      const from = +getComputedStyle(el).opacity;
-      el.animate([{ opacity: from }, { opacity: 0 }], { duration: 110, easing: FADE_OUT, fill: 'forwards' });
+  const fadeOut = (el: HTMLElement, shown?: Shown | null) => {
+    // None of it shows at rest: hidden at once, while the band over it is still opaque
+    if (shown === null) {
+      el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: CLOSE_FADE_MS, fill: 'forwards' });
+      return;
     }
+    const from = +getComputedStyle(el).opacity;
+    // Part of it shows: the rest stays cut off while the band over it fades with it
+    const clip = shown && (shown.top > 0 || shown.bottom > 0) ? shownClip(shown, radiusOf(el)) : null;
+    const frames = clip ? [{ opacity: from, clipPath: clip }, { opacity: 0, clipPath: clip }] : [{ opacity: from }, { opacity: 0 }];
+    el.animate(frames, { duration: CLOSE_FADE_MS, easing: FADE_OUT, fill: 'forwards' });
   };
 
   // Mid-open the card keeps what the open chose; settled, it is measured as it is now
@@ -514,7 +637,7 @@ export function closeCard(
     for (const f of ex.fades) {
       const from = +getComputedStyle(f.el).opacity;
       f.a.cancel();
-      f.el.animate([{ opacity: from }, { opacity: 0 }], { duration: 110, easing: FADE_OUT, fill: 'forwards' });
+      f.el.animate([{ opacity: from }, { opacity: 0 }], { duration: CLOSE_FADE_MS, easing: FADE_OUT, fill: 'forwards' });
     }
     const all = [...ex.anims, ...ex.travel];
     for (const a of all) a.reverse();
@@ -541,11 +664,11 @@ export function closeCard(
         background: toOrigin!.background ?? getComputedStyle(ex.parts.surface).backgroundColor,
         segments: new Map<string, SegmentSource & { el: HTMLElement }>(),
       };
-  const moves = buildMoves(source, ex.card, ex.parts, ex.opts);
+  const moves = buildMoves(source, ex.card, ex.parts, ex.opts, true);
   ex.travel = moves.travel;
   ex.anims = moves.anims;
   ex.ghostEls = moves.ghostEls;
-  fadeOut(moves.rest.map((r) => r.el));
+  for (const r of moves.rest) fadeOut(r.el, r.shown);
   for (const a of [...moves.anims, ...moves.travel]) {
     a.finish();
     a.reverse();
