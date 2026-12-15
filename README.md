@@ -91,4 +91,4 @@ npm run dev         # server on :4780 (data in ./data-dev) and the Vite dev serv
 
 ## Licence
 
-Apache License 2.0; see [LICENSE](LICENSE). The bundled Google Sans Flex font is under the SIL Open Font License 1.1 ([licence](web/src/assets/fonts/LICENSE-google-sans-flex.txt)), and the Material Symbols icons are under the Apache License 2.0 ([licence](web/src/assets/icons/LICENSE-material-symbols.txt)).
+MIT; see [LICENSE](LICENSE). Commits before the switch to MIT, the `alpha` tag among them, were published under the Apache License 2.0. The bundled Google Sans Flex font is under the SIL Open Font License 1.1 ([licence](web/src/assets/fonts/LICENSE-google-sans-flex.txt)), and the Material Symbols icons are under the Apache License 2.0 ([licence](web/src/assets/icons/LICENSE-material-symbols.txt)).
