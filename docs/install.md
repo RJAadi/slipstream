@@ -16,10 +16,10 @@ Environment variables are listed in [Configuration](configuration.md#environment
 ## Requirements
 
 - **npm install:** Node.js 22.13 or later (the version that provides `node:sqlite` without a flag) and npm. There are no native modules, so `npm ci` needs no compiler.
-- **Docker and Compose:** Docker with the `docker compose` plugin. The image builds on `node:24-alpine`.
-- **Kubernetes:** `kubectl` 1.14 or later (for `kubectl apply -k`) and a way to get a locally built image onto the cluster's nodes, or a registry.
+- **Docker and Compose:** Docker with the `docker compose` plugin. The image is based on `node:24-alpine`.
+- **Kubernetes:** `kubectl` 1.14 or later (for `kubectl apply -k`), and nodes that can pull from Docker Hub. For your own build, a way to get it onto the nodes, or a registry.
 
-No release images are published yet; every container install builds the image from this repository.
+Release images are published on Docker Hub as [`rjaadi001/slipstream`](https://hub.docker.com/r/rjaadi001/slipstream), built for linux/amd64; `alpha-1.0` is the first. Every container install can also build the image from this repository, for another architecture or from changes of your own.
 
 ## Run with npm
 
@@ -58,21 +58,23 @@ While Slipstream listens beyond the loopback address with no passcode, the app s
 
 ## Docker
 
-Build the image from the repository root:
-
-```bash
-docker build -f deploy/Dockerfile -t slipstream:local .
-```
-
-Run it:
+Run the published image:
 
 ```bash
 docker run -d --name slipstream \
   -p 127.0.0.1:4780:4780 \
   -v slipstream-data:/data \
   -e PUBLIC_URL=http://localhost:4780 \
-  slipstream:local
+  rjaadi001/slipstream:alpha-1.0
 ```
+
+It is built for linux/amd64. On Apple silicon, Docker Desktop runs it under emulation. For an image native to your machine, build it from the repository root:
+
+```bash
+docker build -f deploy/Dockerfile -t slipstream:local .
+```
+
+Then run it as above, with `slipstream:local` in place of `rjaadi001/slipstream:alpha-1.0`.
 
 The image:
 
@@ -90,7 +92,7 @@ Logs: `docker logs slipstream`. Health: `docker inspect --format '{{.State.Healt
 
 ## Docker Compose
 
-`deploy/compose.yaml` defines one service, `slipstream`, built from `deploy/Dockerfile` and tagged `slipstream:local`:
+`deploy/compose.yaml` defines one service, `slipstream`, running the published image `rjaadi001/slipstream:alpha-1.0`:
 
 - port `127.0.0.1:4780:4780`;
 - the named volume `slipstream-data` on `/data`. Compose prefixes volume names with the project name, which defaults to the compose file's directory, so `docker volume ls` lists it as `deploy_slipstream-data`;
@@ -99,9 +101,15 @@ Logs: `docker logs slipstream`. Health: `docker inspect --format '{{.State.Healt
 - commented entries for `PORT`, `HOST`, `DATA_DIR`, `SLIPSTREAM_PASSCODE`, `TZ` and `TRUST_PROXY`.
 
 ```bash
-docker compose -f deploy/compose.yaml up -d      # build if needed, then start
+docker compose -f deploy/compose.yaml up -d      # pull if needed, then start
 docker compose -f deploy/compose.yaml logs -f    # follow the logs
 docker compose -f deploy/compose.yaml down       # stop and remove the container; the volume stays
+```
+
+To build the image from this checkout instead, add `deploy/compose.build.yaml`, which builds `deploy/Dockerfile` and tags the result `slipstream:local`:
+
+```bash
+docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
 To set a variable, uncomment its line under `environment:` and run `up -d` again. To reach the instance from other devices, change the port entry to `"4780:4780"` and set a passcode.
@@ -118,13 +126,17 @@ To set a variable, uncomment its line under `environment:` and run `up -d` again
 
 Two optional files are not in the kustomization: `ingress.yaml` and `secret.example.yaml`. `Recreate` stops the old pod before the new one starts, so only one process opens the database at a time.
 
-### 1. Build the image and load it into the cluster
+### 1. The image
+
+`deploy/k8s/deployment.yaml` runs the published image `rjaadi001/slipstream:alpha-1.0`, which the nodes pull from Docker Hub (linux/amd64). Go on to step 2, unless you want your own build.
+
+For your own build, build the image and make it available to the nodes:
 
 ```bash
 docker build -f deploy/Dockerfile -t slipstream:local .
 ```
 
-Then make it available to the nodes. For example:
+For example:
 
 ```bash
 kind load docker-image slipstream:local                         # kind
@@ -132,15 +144,17 @@ minikube image load slipstream:local                            # minikube
 docker save slipstream:local | sudo k3s ctr images import -     # k3s
 ```
 
-For a cluster that pulls from a registry, push the image there and point the kustomization at it:
+Then point the kustomization at it:
 
 ```yaml
 # deploy/k8s/kustomization.yaml
 images:
-  - name: slipstream
-    newName: registry.example.com/slipstream
-    newTag: "0.1.0"
+  - name: rjaadi001/slipstream
+    newName: slipstream
+    newTag: local
 ```
+
+For a cluster that pulls from a registry, push the image there and use its name and tag as `newName` and `newTag`.
 
 ### 2. Apply the manifests
 
@@ -212,21 +226,31 @@ npm ci && npm run build
 # then restart the server
 ```
 
-Docker:
+Docker, with the published image: run the newer tag in place of the old one.
+
+```bash
+docker pull rjaadi001/slipstream:<new-tag>
+docker rm -f slipstream
+docker run -d --name slipstream -p 127.0.0.1:4780:4780 -v slipstream-data:/data -e PUBLIC_URL=http://localhost:4780 rjaadi001/slipstream:<new-tag>
+```
+
+Docker, with your own build:
 
 ```bash
 git pull
 docker build -f deploy/Dockerfile -t slipstream:local .
 docker rm -f slipstream
-docker run -d --name slipstream -p 127.0.0.1:4780:4780 -v slipstream-data:/data slipstream:local
+docker run -d --name slipstream -p 127.0.0.1:4780:4780 -v slipstream-data:/data -e PUBLIC_URL=http://localhost:4780 slipstream:local
 ```
 
-Compose:
+Compose: `git pull` brings `deploy/compose.yaml` with the newest tag (or set the tag under `image:` yourself), then:
 
 ```bash
-git pull
-docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml up -d
+# your own build: docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
+
+Kubernetes with the published image: set the new tag in `deploy/k8s/deployment.yaml` (or as `newTag` under `images:` in the kustomization), and apply again. The new tag rolls out a new pod.
 
 Kubernetes with the local image: build and load the image as in step 1, then restart the Deployment, since the tag `slipstream:local` stays the same:
 

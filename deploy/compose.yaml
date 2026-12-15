@@ -1,9 +1,8 @@
+# The published image. To build it from this checkout instead, add compose.build.yaml:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up -d --build
 services:
   slipstream:
-    image: slipstream:local
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
+    image: rjaadi001/slipstream:alpha-1.0
     ports:
       - "127.0.0.1:4780:4780"
     volumes:

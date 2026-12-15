@@ -6,23 +6,35 @@ Slipstream is a self-hosted task manager for one person, modelled on the flight 
 
 ## Quick start
 
-From a clone of this repository, with Node.js 22.13 or later:
+With Docker, from the published image ([`rjaadi001/slipstream`](https://hub.docker.com/r/rjaadi001/slipstream) on Docker Hub, linux/amd64):
 
 ```bash
-npm ci && npm run build && npm start
+docker run -d --name slipstream \
+  -p 127.0.0.1:4780:4780 \
+  -v slipstream-data:/data \
+  -e PUBLIC_URL=http://localhost:4780 \
+  rjaadi001/slipstream:alpha-1.0
 ```
 
-Open <http://localhost:4780>. The server listens on `127.0.0.1:4780` and keeps its data in `./data`.
+Open <http://localhost:4780>. The data is kept in the named volume `slipstream-data`.
 
-With Docker Compose:
+With Docker Compose, from a clone of this repository, the same image:
 
 ```bash
 docker compose -f deploy/compose.yaml up -d
 ```
 
-This builds the image `slipstream:local`, starts it with port 4780 published on `127.0.0.1` and `PUBLIC_URL=http://localhost:4780`, and stores the data in a named volume.
+This starts `rjaadi001/slipstream:alpha-1.0` with port 4780 published on `127.0.0.1` and `PUBLIC_URL=http://localhost:4780`, and stores the data in a named volume.
 
-For Kubernetes, see [Install: Kubernetes](docs/install.md#kubernetes).
+From a clone, with Node.js 22.13 or later:
+
+```bash
+npm ci && npm run build && npm start
+```
+
+The server listens on `127.0.0.1:4780` and keeps its data in `./data`.
+
+To build the image yourself, and for Kubernetes, see [Install](docs/install.md).
 
 ## Features
 

@@ -23,7 +23,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: slipstream
-          image: slipstream:local
+          image: rjaadi001/slipstream:alpha-1.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 4780
