@@ -124,6 +124,8 @@
 
 <style>
   .bsw-row {
+    /* Twice the block padding, so every chip keeps 6 px clear all round: a focus outline (6 px) never meets a neighbour's ring (3 px) */
+    --bsw-gap: 12px;
     grid-row: 1;
     position: relative;
     min-width: 0;
@@ -134,7 +136,7 @@
   .bsw {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--bsw-gap);
     padding: 6px 16px;
     overflow-x: auto;
     overflow-y: hidden;
@@ -164,7 +166,7 @@
     top: 0;
     left: 0;
     display: flex;
-    gap: 8px;
+    gap: var(--bsw-gap);
     inline-size: max-content;
     visibility: hidden;
     pointer-events: none;
